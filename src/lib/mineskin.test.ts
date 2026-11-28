@@ -50,7 +50,7 @@ function uploadInVirtualTime(
       yield* Effect.promise(
         () =>
           new Promise<void>((resolve) => {
-            setTimeout(resolve);
+            setTimeout(resolve, 0);
           }),
       );
       yield* TestClock.adjust(1000);

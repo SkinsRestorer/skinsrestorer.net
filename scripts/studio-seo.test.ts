@@ -11,7 +11,7 @@ function localized(path: string, language: string) {
 }
 
 function attribute(tag: string, name: string) {
-  return tag.match(new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`, "iu"))?.[2];
+  return new RegExp(`\\s${name}\\s*=\\s*(["'])(.*?)\\1`, "iu").exec(tag)?.[2];
 }
 
 function languageLinks(markup: string) {
@@ -54,10 +54,10 @@ void test(
           );
           assert.equal(response.status, 200, path);
           const html = await response.text();
-          const head = html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/iu)?.[1];
+          const head = /<head\b[^>]*>([\s\S]*?)<\/head>/iu.exec(html)?.[1];
           assert.ok(head, `Missing server-rendered head: ${path}`);
           assert.equal(
-            attribute(html.match(/<html\b[^>]*>/iu)?.[0] ?? "", "lang"),
+            attribute(/<html\b[^>]*>/iu.exec(html)?.[0] ?? "", "lang"),
             language,
             path,
           );
@@ -86,7 +86,7 @@ void test(
           assert.equal(meta.get("og:url"), siteUrl + path, path);
           const description = meta.get("description");
           assert.ok(description, `Missing description: ${path}`);
-          const title = head.match(/<title\b[^>]*>([\s\S]*?)<\/title>/iu)?.[1];
+          const title = /<title\b[^>]*>([\s\S]*?)<\/title>/iu.exec(head)?.[1];
           assert.ok(title, `Missing title: ${path}`);
           return { language, entry, title, description };
         }),
@@ -126,7 +126,7 @@ void test(
     const sitemap = await sitemapResponse.text();
     const entries = new Map(
       [...sitemap.matchAll(/<url\b[^>]*>([\s\S]*?)<\/url>/gu)].map(
-        ([, markup = ""]) => [markup.match(/<loc>(.*?)<\/loc>/u)?.[1], markup],
+        ([, markup = ""]) => [/<loc>(.*?)<\/loc>/u.exec(markup)?.[1], markup],
       ),
     );
     for (const language of languages) {

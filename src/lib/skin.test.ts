@@ -28,6 +28,9 @@ function imageFixture(cached = false) {
         listeners.delete(entry);
       });
     },
+    get src() {
+      return this.value;
+    },
     set src(value: string) {
       this.value = value;
       if (!cached || !value) return;
@@ -36,9 +39,6 @@ function imageFixture(cached = false) {
     },
     removeAttribute() {
       this.value = "";
-    },
-    get src() {
-      return this.value;
     },
   };
   const service = {

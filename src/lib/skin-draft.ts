@@ -40,7 +40,7 @@ function base64ToBytes(value: string) {
  */
 export function browserStorage(): KeyValueStorage | undefined {
   try {
-    const storage = window.localStorage;
+    const storage = globalThis.localStorage;
     storage.getItem(DRAFT_KEY);
     return storage;
   } catch {

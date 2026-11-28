@@ -43,7 +43,7 @@ export function moveGridFocus(
     ...grid.querySelectorAll<HTMLButtonElement>("button[data-skin-id]"),
   ];
   const index = buttons.findIndex((button) => button === event.currentTarget);
-  if (index < 0) return;
+  if (index === -1) return;
   const columns = getComputedStyle(grid)
     .gridTemplateColumns.split(" ")
     .filter(Boolean).length;

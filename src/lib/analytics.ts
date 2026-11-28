@@ -14,7 +14,7 @@ interface PostHogClient extends Pick<
   PostHog,
   "capture" | "opt_in_capturing" | "opt_out_capturing" | "stopSessionRecording"
 > {
-  init(token: string, config: Partial<PostHogConfig>): unknown;
+  init: (token: string, config: Partial<PostHogConfig>) => unknown;
 }
 
 interface AnalyticsOptions {
@@ -285,7 +285,7 @@ export const analytics = createAnalytics({
 
 if (browser) {
   // Another tab changed the choice, or the visitor cleared site data.
-  window.addEventListener("storage", (event) => {
+  globalThis.addEventListener("storage", (event: StorageEvent) => {
     if (event.key === CONSENT_STORAGE_KEY || event.key === null)
       analytics.syncStoredConsent();
   });

@@ -54,9 +54,9 @@ export function useSkinGallery(enabled: boolean) {
   useEffect((): (() => void) | undefined => {
     if (!failed) return undefined;
     // A read is safe to repeat, so a restored connection loads it again.
-    window.addEventListener("online", retry);
+    globalThis.addEventListener("online", retry);
     return () => {
-      window.removeEventListener("online", retry);
+      globalThis.removeEventListener("online", retry);
     };
   }, [failed, retry]);
 
