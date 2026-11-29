@@ -150,11 +150,11 @@ function regionIndex(variant: SkinVariant): Int16Array {
   const cached = indexCache.get(variant);
   if (cached) return cached;
   const index = new Int16Array(SKIN_SIZE * SKIN_SIZE).fill(-1);
-  skinRegions(variant).forEach((region, id) => {
+  for (const [id, region] of skinRegions(variant).entries()) {
     for (let y = region.y; y < region.y + region.height; y++)
       for (let x = region.x; x < region.x + region.width; x++)
         index[y * SKIN_SIZE + x] = id;
-  });
+  }
   indexCache.set(variant, index);
   return index;
 }

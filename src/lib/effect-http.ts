@@ -94,10 +94,11 @@ export const readHttpBytes = Effect.fn("Http.readBytes")(function* (
             parts.push(part.value);
           }
         const bytes = new Uint8Array(size);
-        parts.reduce((offset, part) => {
+        let offset = 0;
+        for (const part of parts) {
           bytes.set(part, offset);
-          return offset + part.byteLength;
-        }, 0);
+          offset += part.byteLength;
+        }
         return {
           ok: response.ok,
           status: response.status,

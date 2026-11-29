@@ -6,6 +6,12 @@ import { encode } from "blurhash";
 import { Effect, Schema } from "effect";
 import sharp from "sharp";
 import type { StaticImageManifest } from "../../src/lib/static-images";
+import {
+  nodeFiles,
+  toolFilesLayer,
+  toolOperation as operation,
+  walkFiles,
+} from "./runtime";
 
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
 class StaticImageError extends Schema.TaggedError<
@@ -156,12 +162,6 @@ export function generateStaticImages({
   });
 }
 
-import {
-  nodeFiles,
-  toolFilesLayer,
-  toolOperation as operation,
-  walkFiles,
-} from "./runtime";
 const readBytes = nodeFiles.readBytes;
 const writeBytes = nodeFiles.writeBytes;
 const writeText = nodeFiles.writeText;

@@ -16,7 +16,7 @@ import {
 import { useT } from "@/lib/i18n-react";
 import { cn } from "@/lib/utils";
 
-const CookieConsentBanner = () => {
+function CookieConsentBanner() {
   const t = useT();
   const titleId = useId();
   const section = useRef<HTMLElement>(null);
@@ -142,7 +142,7 @@ const CookieConsentBanner = () => {
       </div>
     </section>
   );
-};
+}
 
 /** Reopen the consent banner from the site footer or the docs sidebar. */
 function CookieSettingsButton({ className }: { className?: string }) {

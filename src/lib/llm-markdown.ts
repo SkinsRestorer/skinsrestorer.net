@@ -26,7 +26,10 @@ export function formatExportedMarkdown(
       const marker = /^\s*(`{3,}|~{3,})/u.exec(line)?.[1];
       if (marker) {
         if (!fence) fence = marker;
-        else if (marker[0] === fence[0] && marker.length >= fence.length)
+        else if (
+          marker.startsWith(fence.charAt(0)) &&
+          marker.length >= fence.length
+        )
           fence = undefined;
         return line;
       }

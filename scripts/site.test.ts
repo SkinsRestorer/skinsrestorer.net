@@ -41,7 +41,7 @@ async function staticDocsMetadataPath(data: string[]) {
   const saved = {
     fetch: globalThis.fetch,
     document: globals.document,
-    environment: process.env["NODE_ENV"],
+    environment: process.env.NODE_ENV,
   };
   // Stop at the request. Decoding the response needs the Start runtime.
   const stop = new Error("Captured static cache request");
@@ -55,7 +55,7 @@ async function staticDocsMetadataPath(data: string[]) {
   );
   // The client reads the static cache only in a production browser.
   globals.document = {};
-  process.env["NODE_ENV"] = "production";
+  process.env.NODE_ENV = "production";
   try {
     // The route validator types this data, but the shared middleware type
     // does not see it, so call the client handler untyped.
@@ -75,8 +75,8 @@ async function staticDocsMetadataPath(data: string[]) {
   } finally {
     globalThis.fetch = saved.fetch;
     globals.document = saved.document;
-    if (saved.environment === undefined) delete process.env["NODE_ENV"];
-    else process.env["NODE_ENV"] = saved.environment;
+    if (saved.environment === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = saved.environment;
   }
   throw new Error("Static middleware did not request the cache");
 }
@@ -124,8 +124,8 @@ test(
         path,
       );
       const html = await response.text();
-      const title = html
-        .match(/<h1\b[^>]*>([\s\S]*?)<\/h1>/u)?.[1]
+      const title = /<h1\b[^>]*>([\s\S]*?)<\/h1>/u
+        .exec(html)?.[1]
         ?.replaceAll(/<[^>]+>/gu, "")
         .trim();
       assert.equal(title, heading, `Missing page heading: ${path}`);

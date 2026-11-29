@@ -21,12 +21,12 @@ import {
  * the same SkinLibraryError and the page keeps working without it.
  */
 export interface LibraryClient {
-  run<A, E>(
+  run: <A, E>(
     effect: Effect.Effect<A, E, SkinLibrary>,
     signal?: AbortSignal,
-  ): Promise<A>;
-  subscribe(listener: (event: LibraryEvent) => void): () => void;
-  dispose(): Promise<void>;
+  ) => Promise<A>;
+  subscribe: (listener: (event: LibraryEvent) => void) => () => void;
+  dispose: () => Promise<void>;
 }
 
 export function createLibraryClient(
@@ -86,7 +86,7 @@ export function browserLibrary(): LibraryClient | undefined {
     let factory: IDBFactory | undefined;
     try {
       // Some private browsing modes leave indexedDB unset.
-      const available: unknown = window.indexedDB;
+      const available: unknown = globalThis.indexedDB;
       factory = available instanceof IDBFactory ? available : undefined;
     } catch {
       factory = undefined;

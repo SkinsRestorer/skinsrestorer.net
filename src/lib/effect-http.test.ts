@@ -173,10 +173,10 @@ test("HTTP cancellation waits for response reader cleanup", async () => {
   );
   const controller = new AbortController();
   let settled = false;
-  const pending = Effect.runPromiseExit(
-    provide(readHttpText(url), () => Promise.resolve(new Response(body))),
-    { signal: controller.signal },
-  ).finally(() => {
+  const respond = () => Promise.resolve(new Response(body));
+  const pending = Effect.runPromiseExit(provide(readHttpText(url), respond), {
+    signal: controller.signal,
+  }).finally(() => {
     settled = true;
   });
   await started;

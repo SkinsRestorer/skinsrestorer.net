@@ -354,18 +354,18 @@ export async function decodePng(
           height: Math.ceil((height - y0) / dy),
         }))
       : [{ x0: 0, y0: 0, dx: 1, dy: 1, width, height }];
-  const expected = passes.reduce(
-    (n, pass) =>
-      pass.width && pass.height
-        ? n + pass.height * (1 + Math.ceil((pass.width * bitsPerPixel) / 8))
-        : n,
-    0,
-  );
+  let expected = 0;
+  for (const pass of passes) {
+    if (pass.width && pass.height)
+      expected +=
+        pass.height * (1 + Math.ceil((pass.width * bitsPerPixel) / 8));
+  }
   const joined = new Uint8Array(data.reduce((n, part) => n + part.length, 0));
-  data.reduce((at, part) => {
+  let at = 0;
+  for (const part of data) {
     joined.set(part, at);
-    return at + part.length;
-  }, 0);
+    at += part.length;
+  }
   const raw = await transform(
     joined,
     new DecompressionStream("deflate"),
@@ -432,7 +432,9 @@ export async function decodePng(
         } else if (colorType === 0 || colorType === 4) {
           const raw16 = depth === 16 ? sample16(row, px * c) : -1;
           const gray = scale(sample(row, px * c));
-          r = g = b = gray;
+          r = gray;
+          g = gray;
+          b = gray;
           if (colorType === 4) a = sample(row, px * c + 1);
           else if (
             transparentGray !== undefined &&

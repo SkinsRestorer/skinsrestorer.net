@@ -84,7 +84,7 @@ export const docsClientLoader =
     id: "docs-page",
     // fumadocs calls this as a hook (`useRenderer`) inside its page renderer.
     component: function useDocsPageContent(
-      { default: MDX, toc, frontmatter },
+      { default: MdxContent, toc, frontmatter },
       page,
     ) {
       const t = useT();
@@ -148,7 +148,7 @@ export const docsClientLoader =
           </div>
           <DocsBody lang={page.contentLocale}>
             <PageLinks links={page.links}>
-              <MDX components={mdxComponents} />
+              <MdxContent components={mdxComponents} />
             </PageLinks>
           </DocsBody>
           <Feedback

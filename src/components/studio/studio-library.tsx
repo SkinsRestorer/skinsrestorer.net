@@ -324,7 +324,7 @@ export function StudioLibrary(props: {
               size="sm"
               variant="outline"
               onClick={() => {
-                window.location.reload();
+                globalThis.location.reload();
               }}
             >
               <RotateCcw data-icon="inline-start" />

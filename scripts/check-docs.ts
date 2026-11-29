@@ -135,19 +135,21 @@ export const reviewWebsiteSources = Effect.fn("Docs.reviewWebsiteSources")(
       const raw = yield* fs.readText(inventoryFile);
       const reviewed: Record<string, string> = release.websiteSources;
       // Replace only the changed hashes, so the formatted file keeps its layout.
-      const updated = yield* toolTry("update website source inventory", () =>
-        hashes.reduce((text, [file, hash]) => {
+      const updated = yield* toolTry("update website source inventory", () => {
+        let text = raw;
+        for (const [file, hash] of hashes) {
           const previous = reviewed[file];
-          if (previous === hash) return text;
+          if (previous === hash) continue;
           const entry = `${encodeJson(file)}: ${encodeJson(previous)}`;
           if (text.split(entry).length !== 2)
             throw new Error(`Cannot find the inventory entry for ${file}`);
-          return text.replace(
+          text = text.replace(
             entry,
             `${encodeJson(file)}: ${encodeJson(hash)}`,
           );
-        }, raw),
-      );
+        }
+        return text;
+      });
       yield* fs.writeText(inventoryFile, updated);
     }
     return changed;

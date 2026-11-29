@@ -157,7 +157,9 @@ export function SelectedSkinView(props: {
             title={t("common.copyGalleryLink")}
             onClick={() =>
               void navigator.clipboard
-                .writeText(new URL(galleryLink, window.location.origin).href)
+                .writeText(
+                  new URL(galleryLink, globalThis.location.origin).href,
+                )
                 .then(
                   () => {
                     setCopied(true);

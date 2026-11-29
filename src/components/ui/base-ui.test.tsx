@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Button } from "./button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./tabs";
 import { ToggleGroup, ToggleGroupItem } from "./toggle-group";
 
@@ -17,7 +18,6 @@ test("vertical tabs pass their orientation to the accessible tab list", () => {
   );
   assert.match(html, /aria-orientation="vertical"/u);
 });
-import { Button } from "./button";
 
 test("composes a link button without adding a nested button", () => {
   const html = renderToStaticMarkup(

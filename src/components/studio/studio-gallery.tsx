@@ -317,9 +317,9 @@ const GalleryThumbnail = memo(function GalleryThumbnail({
     const retry = () => {
       setFailed(false);
     };
-    window.addEventListener("online", retry);
+    globalThis.addEventListener("online", retry);
     return () => {
-      window.removeEventListener("online", retry);
+      globalThis.removeEventListener("online", retry);
     };
   }, [failed]);
   return (

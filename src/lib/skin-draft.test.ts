@@ -68,15 +68,15 @@ test("full storage stays readable, and blocked storage is reported", async () =>
       "QuotaExceededError",
     );
   };
-  const scope = globalThis as { window?: unknown };
-  const previous = scope.window;
+  const scope = globalThis as { localStorage?: unknown };
+  const previous = scope.localStorage;
   try {
-    scope.window = { localStorage: full };
+    scope.localStorage = full;
     const storage = required(browserStorage(), "storage");
     assert.equal((await readDraft(storage)).status, "found");
-    scope.window = { localStorage: blockedStorage };
+    scope.localStorage = blockedStorage;
     assert.equal(browserStorage(), undefined);
   } finally {
-    scope.window = previous;
+    scope.localStorage = previous;
   }
 });

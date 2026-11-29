@@ -3,9 +3,9 @@ import { browserStorage, lastLocale, type Locale } from "@/lib/i18n";
 import { useLocale } from "@/lib/i18n-react";
 
 function subscribe(onChange: () => void) {
-  window.addEventListener("storage", onChange);
+  globalThis.addEventListener("storage", onChange);
   return () => {
-    window.removeEventListener("storage", onChange);
+    globalThis.removeEventListener("storage", onChange);
   };
 }
 

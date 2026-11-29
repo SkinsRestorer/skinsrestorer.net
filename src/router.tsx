@@ -12,7 +12,7 @@ export function getRouter() {
     // Hydration skips route beforeLoad, so load the page's catalog here.
     // If it cannot load, the page still hydrates, with English text.
     hydrate: () =>
-      loadMessages(splitLocalePath(window.location.pathname).locale).catch(
+      loadMessages(splitLocalePath(globalThis.location.pathname).locale).catch(
         () => undefined,
       ),
   });

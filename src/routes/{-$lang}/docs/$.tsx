@@ -120,7 +120,7 @@ export const Route = createFileRoute("/{-$lang}/docs/$")({
     if (typeof window !== "undefined" && !hasDocsContent(page.path)) {
       // This tab predates the deploy that added the page's file. Load the new
       // build, as for any other missing chunk.
-      window.dispatchEvent(
+      globalThis.dispatchEvent(
         new Event("vite:preloadError", { cancelable: true }),
       );
     }

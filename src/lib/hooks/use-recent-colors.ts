@@ -34,9 +34,9 @@ export function useRecentColors() {
     const changed = (event: StorageEvent) => {
       if (event.key === null || event.key === RECENT_COLORS_KEY) load();
     };
-    window.addEventListener("storage", changed);
+    globalThis.addEventListener("storage", changed);
     return () => {
-      window.removeEventListener("storage", changed);
+      globalThis.removeEventListener("storage", changed);
     };
   }, []);
 

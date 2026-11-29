@@ -83,8 +83,8 @@ const SESSION_LOCK = "skinsrestorer-session:";
 
 /** The parts of the Web Locks API that mark live editor sessions. */
 export interface SessionLocks {
-  request(name: string, callback: () => Promise<void>): Promise<void>;
-  query(): Promise<LockManagerSnapshot>;
+  request: (name: string, callback: () => Promise<void>) => Promise<void>;
+  query: () => Promise<LockManagerSnapshot>;
 }
 
 interface EditorSessionOptions {
@@ -323,10 +323,9 @@ export class EditorSession {
   private enqueue<A>(task: () => Promise<A>) {
     const result = this.queue.then(task);
     // The queue only orders tasks. Each caller handles its own result.
-    this.queue = result.then(
-      (): undefined => undefined,
-      (): undefined => undefined,
-    );
+    this.queue = result
+      .then((): undefined => undefined)
+      .catch((): undefined => undefined);
     return result;
   }
 

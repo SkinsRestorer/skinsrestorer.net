@@ -97,10 +97,10 @@ function usePrefetchSkinView() {
     const prefetch = () => {
       loadSkinView().catch(() => {});
     };
-    if (typeof window.requestIdleCallback === "function") {
-      const id = window.requestIdleCallback(prefetch, { timeout: 10_000 });
+    if (typeof globalThis.requestIdleCallback === "function") {
+      const id = globalThis.requestIdleCallback(prefetch, { timeout: 10_000 });
       return () => {
-        window.cancelIdleCallback(id);
+        globalThis.cancelIdleCallback(id);
       };
     }
     const timer = setTimeout(prefetch, 2000);
@@ -278,7 +278,7 @@ export function SkinStudio(props: {
 
   // A phone drawer has no place on wider screens.
   useEffect(() => {
-    const wide = window.matchMedia("(min-width: 640px)");
+    const wide = globalThis.matchMedia("(min-width: 640px)");
     const close = () => {
       if (wide.matches) setDrawer(false);
     };
@@ -359,7 +359,7 @@ export function SkinStudio(props: {
 
   const openGallery = () => {
     if (source !== "gallery") url.changeSource("gallery");
-    if (window.matchMedia("(max-width: 639px)").matches) setDrawer(true);
+    if (globalThis.matchMedia("(max-width: 639px)").matches) setDrawer(true);
   };
   /** A click adds a history entry, so Back returns to the earlier skin. */
   const chooseGallery = (skin: GallerySkin) => {

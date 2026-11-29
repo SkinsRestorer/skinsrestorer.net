@@ -152,7 +152,7 @@ test("preview downloads run at most six at a time", async () => {
   );
   while (release.length < 6)
     await new Promise((resolve) => {
-      setTimeout(resolve);
+      setTimeout(resolve, 0);
     });
   await new Promise((resolve) => {
     setTimeout(resolve, 10);
@@ -160,11 +160,9 @@ test("preview downloads run at most six at a time", async () => {
   assert.equal(peak, 6);
   // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- the released loads decrement `active` between iterations.
   while (release.length > 0 || active > 0) {
-    release.splice(0).forEach((resolve) => {
-      resolve();
-    });
+    for (const resolve of release.splice(0)) resolve();
     await new Promise((resolve) => {
-      setTimeout(resolve);
+      setTimeout(resolve, 0);
     });
   }
   const exits = await pending;

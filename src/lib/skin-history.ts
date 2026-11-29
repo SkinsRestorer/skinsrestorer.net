@@ -42,13 +42,13 @@ export class PatchBuilder {
     const indices: number[] = [];
     const before: number[] = [];
     const after: number[] = [];
-    this.indices.forEach((pixel, i) => {
+    for (const [i, pixel] of this.indices.entries()) {
       const at = pixel * 4;
-      if (samePixel(this.pixels, at, this.before, i * 4)) return;
+      if (samePixel(this.pixels, at, this.before, i * 4)) continue;
       indices.push(pixel);
       before.push(...this.before.slice(i * 4, i * 4 + 4));
       after.push(...this.pixels.subarray(at, at + 4));
-    });
+    }
     if (indices.length === 0) return undefined;
     return {
       indices: Uint16Array.from(indices),
@@ -75,9 +75,9 @@ export function applyPatch(
   direction: "undo" | "redo",
 ) {
   const source = direction === "undo" ? patch.before : patch.after;
-  patch.indices.forEach((pixel, i) => {
+  for (const [i, pixel] of patch.indices.entries()) {
     pixels.set(source.subarray(i * 4, i * 4 + 4), pixel * 4);
-  });
+  }
 }
 
 export const HISTORY_LIMIT = 100;

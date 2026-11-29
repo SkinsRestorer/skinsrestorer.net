@@ -80,14 +80,14 @@ let stopWatching: (() => void) | undefined;
 const handler = createStaleChunkHandler({
   isNavigating: () => isPageLoading(router?.state),
   reload: () => {
-    window.location.reload();
+    globalThis.location.reload();
   },
   storage: () => sessionStorage,
   now: () => Date.now(),
 });
 
 if (typeof window !== "undefined") {
-  window.addEventListener("vite:preloadError", (event) => {
+  globalThis.addEventListener("vite:preloadError", (event) => {
     handler.onPreloadError(event);
   });
 }

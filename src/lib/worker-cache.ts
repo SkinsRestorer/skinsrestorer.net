@@ -1,7 +1,7 @@
 /** The part of the Cache API that the site uses. */
 export interface SharedCache {
-  match(key: string): Promise<Response | undefined>;
-  put(key: string, response: Response): Promise<void>;
+  match: (key: string) => Promise<Response | undefined>;
+  put: (key: string, response: Response) => Promise<void>;
 }
 
 function isSharedCache(value: unknown): value is SharedCache {

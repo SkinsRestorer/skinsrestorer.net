@@ -43,9 +43,9 @@ export function paintOverlay(target: Uint8Array, overlay: HoverOverlay) {
       (channel(3) > 0 && light > 140
         ? ([0, 0, 0] as const)
         : ([255, 255, 255] as const));
-    ink.forEach((value, c) => {
+    for (const [c, value] of ink.entries()) {
       target[at + c] = Math.round(channel(c) * (1 - amount) + value * amount);
-    });
+    }
     target[at + 3] = Math.max(channel(3), minAlpha);
   };
   for (const index of overlay.mirror) tint(index, 0.35, 150);

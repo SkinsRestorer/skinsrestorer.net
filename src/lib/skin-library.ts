@@ -398,12 +398,12 @@ export class SkinLibrary extends Context.Service<
 
 /** The parts of BroadcastChannel the library uses. */
 export interface LibraryChannel {
-  postMessage(message: unknown): void;
-  addEventListener(
+  postMessage: (message: unknown) => void;
+  addEventListener: (
     type: "message",
     listener: (event: { readonly data?: unknown }) => void,
-  ): void;
-  close(): void;
+  ) => void;
+  close: () => void;
 }
 
 export interface LibraryOptions {
