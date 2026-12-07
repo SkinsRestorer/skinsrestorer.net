@@ -921,7 +921,7 @@
     "src/lib/skin-library.ts": "bf473b067aa5ca1f2e22aeec98ac290867d340ba43340d703787090a558d208d",
     "src/lib/skin-library-client.ts": "1b9c2fc988019fff826a1c8fc6dfe110e5f49623569edb6637b1b8dd76c3adf1",
     "src/lib/editor-session.ts": "929cb90514bd04d969763027185faedefa86d6d20ce33c1b99c6733a84443403",
-    "src/components/studio/skin-studio.tsx": "0048e2d83c8f15bc2edd2cc5758250343634751bd3108cd020d88700757cbce9",
+    "src/components/studio/skin-studio.tsx": "6aba2a3d43af796cf2cf0eb6adfecda880cc090680fcec571c1222a25f8d9aec",
     "src/components/studio/studio-library.tsx": "c66ae41351b9036bd8e90c036ed95bab2de88e0bf4ac30f14ea7b4ef1724785b",
     "src/components/studio/studio-editor.tsx": "3c9dc2db96ab54b030c824863a358bbbe1e748f1234e75f45d7ecf28027444d2",
     "src/components/studio/draft-recovery.tsx": "7c81d049eca2e8a574e18b7bf829569b3d4bde99d3e989cfcfcf87df141ad366",

@@ -499,13 +499,13 @@ export function SkinStudio(props: {
       {close && <div className="flex justify-end">{close}</div>}
       <TabsList className="w-full" aria-label={t("common.skinSources")}>
         <TabsTrigger
-          className="h-auto w-full min-w-0 whitespace-normal"
+          className="relative h-auto w-full min-w-0 whitespace-normal"
           value="library"
         >
           {t("common.library")}
         </TabsTrigger>
         <TabsTrigger
-          className="h-auto w-full min-w-0 whitespace-normal"
+          className="relative h-auto w-full min-w-0 whitespace-normal"
           value="gallery"
         >
           {t("common.gallery")}
