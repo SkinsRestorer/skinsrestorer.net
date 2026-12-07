@@ -262,6 +262,6 @@ test("a loaded image is used while it is still attached", async () => {
     ).pipe(Effect.provideService(SkinImages, service)),
   );
   assert.equal(seen, "https://textures.minecraft.net/texture/a");
-  assert.equal(image.crossOrigin, "Anonymous");
+  assert.equal(image.crossOrigin, "anonymous");
   assert.equal(image.src, "");
 });
