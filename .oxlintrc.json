@@ -454,7 +454,8 @@
     "effecttsgo/scope-in-layer-effect": "error",
     "effecttsgo/try-catch-in-effect-gen": "error",
     "effecttsgo/unknown-in-effect-catch": "error",
-    "eslint/no-useless-assignment": "error"
+    "eslint/no-useless-assignment": "error",
+    "effecttsgo/promise-race-in-effect": "error"
   },
   "overrides": [
     {
