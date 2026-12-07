@@ -194,14 +194,14 @@ export async function runTool<A, E>(
         process.exit(signalExitCodes[signal]);
       }
       received = signal;
-      Effect.runFork(Fiber.interrupt(fiber));
+      fiber.pipe(Fiber.interrupt, Effect.runFork);
     };
     process.on(signal, handler);
     return () => {
       process.off(signal, handler);
     };
   });
-  const exit = await Effect.runPromise(Fiber.await(fiber));
+  const exit = await fiber.pipe(Fiber.await, Effect.runPromise);
   for (const remove of handlers) remove();
 
   if (Exit.isSuccess(exit)) {

@@ -17,7 +17,7 @@ import {
 
 const serverLoader = createServerFn({ method: "GET" })
   .validator(
-    Schema.toStandardSchemaV1(Schema.mutable(Schema.Array(Schema.String))),
+    Schema.String.pipe(Schema.Array, Schema.mutable, Schema.toStandardSchemaV1),
   )
   .middleware([staticFunctionMiddleware])
   .handler(async ({ data: [language, ...slugs] }) => {

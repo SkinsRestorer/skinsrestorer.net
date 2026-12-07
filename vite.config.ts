@@ -42,7 +42,10 @@ const staticApiPaths = locales.flatMap((locale) => [
 export default defineConfig(({ command }) => {
   const posthogKey =
     command === "build"
-      ? Effect.runSync(Config.option(Config.String("POSTHOG_PERSONAL_API_KEY")))
+      ? Config.String("POSTHOG_PERSONAL_API_KEY").pipe(
+          Config.option,
+          Effect.runSync,
+        )
       : Option.none();
   return {
     server: { port: 3000, headers: securityHeaders },
@@ -95,10 +98,10 @@ export default defineConfig(({ command }) => {
                   enabled: true,
                   releaseName: "skinsrestorer.net",
                   releaseVersion:
-                    Option.getOrUndefined(
-                      Effect.runSync(
-                        Config.option(Config.String("GITHUB_SHA")),
-                      ),
+                    Config.String("GITHUB_SHA").pipe(
+                      Config.option,
+                      Effect.runSync,
+                      Option.getOrUndefined,
                     ) ??
                     execFileSync("git", ["rev-parse", "HEAD"], {
                       encoding: "utf8",

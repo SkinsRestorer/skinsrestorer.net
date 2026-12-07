@@ -342,16 +342,12 @@ test("Axolotl uploads wait for generation and time out without resubmitting", as
   let calls = 0;
   const outcome = await Effect.runPromise(
     Effect.gen(function* () {
-      const upload = yield* Effect.forkChild(
-        Effect.result(
-          uploadMineSkinFileEffect({
-            file,
-            variant: "classic",
-            capeUuid: "cape-id",
-            useCapeProxy: true,
-          }),
-        ),
-      );
+      const upload = yield* uploadMineSkinFileEffect({
+        file,
+        variant: "classic",
+        capeUuid: "cape-id",
+        useCapeProxy: true,
+      }).pipe(Effect.result, Effect.forkChild);
       // Small reads time out after 10 seconds. A generating upload does not.
       yield* TestClock.adjust(60_000);
       assert.equal(upload.pollUnsafe(), undefined);
@@ -377,9 +373,10 @@ test("queue polling stops after its deadline without resubmitting", async () => 
   const methods: (string | undefined)[] = [];
   const outcome = await Effect.runPromise(
     Effect.gen(function* () {
-      const upload = yield* Effect.forkChild(
-        Effect.result(uploadMineSkinFileEffect({ file, variant: "classic" })),
-      );
+      const upload = yield* uploadMineSkinFileEffect({
+        file,
+        variant: "classic",
+      }).pipe(Effect.result, Effect.forkChild);
       yield* TestClock.adjust(119_999);
       assert.equal(upload.pollUnsafe(), undefined);
       yield* TestClock.adjust(1);
@@ -471,9 +468,10 @@ test("persistent queue read failures say the accepted job may still finish", asy
     const methods: (string | undefined)[] = [];
     const outcome = await Effect.runPromise(
       Effect.gen(function* () {
-        const upload = yield* Effect.forkChild(
-          Effect.result(uploadMineSkinFileEffect({ file, variant: "classic" })),
-        );
+        const upload = yield* uploadMineSkinFileEffect({
+          file,
+          variant: "classic",
+        }).pipe(Effect.result, Effect.forkChild);
         yield* TestClock.adjust(60_000);
         return yield* Fiber.join(upload);
       }).pipe(

@@ -165,26 +165,29 @@ export function useStudioUrlImports(options: {
 
   // Only a changed reference starts an import. Clearing it, or returning to
   // an entry for the same skin, keeps the current selection.
-  const appliedReference = useRef<StudioSearch>({});
+  const { texture, skin } = search;
+  const appliedReference = useRef<{
+    texture?: string | undefined;
+    skin?: string | undefined;
+  }>({});
   useEffect(() => {
     const before = appliedReference.current;
-    appliedReference.current = search;
-    if (search.texture) {
-      if (search.texture !== before.texture)
-        importTexture(search.texture, true);
-    } else if (search.skin) {
-      if (search.skin !== before.skin) openGallerySkin(search.skin);
+    appliedReference.current = { texture, skin };
+    if (texture) {
+      if (texture !== before.texture) importTexture(texture, true);
+    } else if (skin) {
+      if (skin !== before.skin) openGallerySkin(skin);
     } else if (urlImport.current) cancelImport();
     // The URL owns these imports; newer choices cancel them.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [search.texture, search.skin]);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies
+  }, [texture, skin]);
 
   useEffect(() => {
     if (!wantedGallery || gallery.state.status !== "ready") return;
     // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- A pending URL import resumes when the external catalog arrives.
     openGallerySkin(wantedGallery);
     // Only the catalog arriving resolves the waiting link.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies
   }, [gallery.state, wantedGallery]);
 
   return {

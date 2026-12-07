@@ -20,13 +20,13 @@ const MINESKIN_JOB_DEADLINE = "2 minutes";
 const MINESKIN_POLL_INTERVAL = "1 second";
 // Job reads are idempotent, so transient failures retry after 1, 2, and 4 s.
 const MINESKIN_POLL_RETRIES = 3;
-const errorsSchema = Schema.optional(
-  Schema.Array(Schema.Struct({ message: Schema.optional(Schema.String) })),
-);
+const errorsSchema = Schema.Struct({
+  message: Schema.optional(Schema.String),
+}).pipe(Schema.Array, Schema.optional);
 const skinSchema = Schema.Struct({
   uuid: Schema.String,
   url: Schema.optional(Schema.String),
-  name: Schema.optional(Schema.NullOr(Schema.String)),
+  name: Schema.String.pipe(Schema.NullOr, Schema.optional),
   texture: Schema.Struct({
     data: Schema.Struct({ value: Schema.String, signature: Schema.String }),
   }),
@@ -61,7 +61,7 @@ const axolotlResponseSchema = Schema.Struct({
   error: Schema.optional(Schema.String),
   success: Schema.optional(Schema.Boolean),
   errors: errorsSchema,
-  skin: Schema.optional(Schema.NullOr(axolotlSkinSchema)),
+  skin: axolotlSkinSchema.pipe(Schema.NullOr, Schema.optional),
 });
 const capeSchema = Schema.Struct({
   uuid: Schema.String,
@@ -72,7 +72,7 @@ const capeSchema = Schema.Struct({
 const capesSchema = Schema.Struct({
   success: Schema.optional(Schema.Boolean),
   errors: errorsSchema,
-  capes: Schema.optional(Schema.Array(capeSchema)),
+  capes: capeSchema.pipe(Schema.Array, Schema.optional),
 });
 const grantsSchema = Schema.Struct({
   success: Schema.optional(Schema.Boolean),

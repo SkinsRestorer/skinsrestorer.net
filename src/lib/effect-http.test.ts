@@ -21,8 +21,9 @@ test("HTTP deadline aborts pending headers without waiting for the transport", a
   const outcome = await Effect.runPromise(
     provide(
       Effect.gen(function* () {
-        const pending = yield* Effect.forkChild(
-          Effect.result(readHttpText(url)),
+        const pending = yield* readHttpText(url).pipe(
+          Effect.result,
+          Effect.forkChild,
         );
         yield* TestClock.adjust(10_000);
         return yield* Fiber.join(pending);
@@ -47,8 +48,9 @@ test("body deadlines cancel and unlock a stalled response", async () => {
   const result = await Effect.runPromise(
     provide(
       Effect.gen(function* () {
-        const pending = yield* Effect.forkChild(
-          Effect.result(readHttpText(url)),
+        const pending = yield* readHttpText(url).pipe(
+          Effect.result,
+          Effect.forkChild,
         );
         yield* TestClock.adjust(10_000);
         return yield* Fiber.join(pending);
@@ -300,7 +302,7 @@ test("an unread cloned body is aborted only after the deadline", async () => {
         Effect.gen(function* () {
           const read = yield* Effect.forkChild(readHttpText(url));
           yield* Effect.promise(() => started);
-          const stopping = yield* Effect.forkChild(Fiber.interrupt(read));
+          const stopping = yield* read.pipe(Fiber.interrupt, Effect.forkChild);
           yield* TestClock.adjust(9999);
           assert.equal(transportSignal?.aborted, false);
           yield* TestClock.adjust(1);
@@ -340,9 +342,11 @@ test("long request deadlines apply to the request only", async () => {
   const outcome = await Effect.runPromise(
     provide(
       Effect.gen(function* () {
-        const pending = yield* Effect.forkChild(
-          Effect.result(readHttpText(url, {}, { timeoutMs: 90_000 })),
-        );
+        const pending = yield* readHttpText(
+          url,
+          {},
+          { timeoutMs: 90_000 },
+        ).pipe(Effect.result, Effect.forkChild);
         yield* TestClock.adjust(89_999);
         assert.equal(pending.pollUnsafe(), undefined);
         yield* TestClock.adjust(1);

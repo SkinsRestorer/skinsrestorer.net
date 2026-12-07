@@ -98,7 +98,7 @@ export function useEditorHistoryEntry(onClose: () => void) {
         ignoreBlocker: true,
       });
     // closeEditor and navigate are stable for this purpose.
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies
   }, [editorMark, editorLocation, mode]);
 
   return { mode, openEditor, exitEdit };

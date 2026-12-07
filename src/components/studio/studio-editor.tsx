@@ -201,6 +201,7 @@ export function StudioEditor(props: {
   // A straight line continues the last stroke of the same tool and layer.
   useEffect(() => {
     store.resetLineAnchor();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- Tool and layer changes invalidate the current line anchor.
   }, [store, tool, layer]);
   const scale = zoom === "fit" ? fitScale : zoom;
   // The check reads every pixel, so it runs once for each pixel or model
@@ -208,7 +209,7 @@ export function StudioEditor(props: {
   // other editor state changes.
   const issues = useMemo(
     () => checkSkin(store.pixels, snapshot.variant),
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- `revision` marks pixel changes in the mutable `store.pixels`.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps, react/memo-dependencies -- `revision` marks pixel changes in the mutable `store.pixels`.
     [store, snapshot.revision, snapshot.variant],
   );
   const highlightedPixels = useMemo(

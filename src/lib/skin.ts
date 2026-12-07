@@ -67,7 +67,7 @@ export function withSkinImageEffect<A>(
       ({ image, listeners }) =>
         Effect.callback<A, SkinImageError>((resume) => {
           const { signal } = listeners;
-          image.crossOrigin = "Anonymous";
+          image.crossOrigin = "anonymous";
           image.addEventListener(
             "load",
             () => {

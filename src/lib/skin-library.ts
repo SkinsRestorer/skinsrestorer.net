@@ -506,7 +506,7 @@ function transaction<A, E = never>(
       try {
         tx = db().transaction(stores, mode, { durability });
       } catch (cause) {
-        finish(Effect.fail(storageError(cause)));
+        storageError(cause).pipe(Effect.fail, finish);
         return undefined;
       }
       const fail = (error: E) => {
@@ -527,7 +527,7 @@ function transaction<A, E = never>(
         } catch {
           // The transaction already finished.
         }
-        finish(Effect.fail(storageError(cause)));
+        storageError(cause).pipe(Effect.fail, finish);
         return undefined;
       }
       tx.addEventListener("complete", () => {
