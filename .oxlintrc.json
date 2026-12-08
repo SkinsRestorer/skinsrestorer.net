@@ -128,60 +128,34 @@
         "deny": ["[*]:*", "*:[*]:*", "*:*!"],
         "contracts": [
           {
+            // The highlighted plan on the pricing page.
             "pattern": "^Card$",
             "allow": [
               "layout",
-              "hover:shadow-lg",
-              "transition-shadow",
-              "duration-200",
-              "shadow-lg",
-              "shadow-xl",
-              "shadow-primary/5",
               "border-primary/50",
-              "bg-background/80",
-              "backdrop-blur-sm"
+              "shadow-lg",
+              "shadow-primary/5"
             ]
           },
           {
-            "pattern": "^CardHeader$",
-            "allow": ["layout", "spacing"]
-          },
-          {
-            "pattern": "^CardContent$",
-            "allow": ["layout", "spacing"]
-          },
-          {
+            // The donation footer spaces its button and link.
             "pattern": "^CardFooter$",
-            "allow": ["layout", "spacing"]
+            "allow": ["layout", "gap-3"]
           },
           {
+            // Plan names on the pricing page.
             "pattern": "^CardTitle$",
-            "allow": ["layout", "text-lg", "text-xl"]
+            "allow": ["layout", "text-xl"]
           },
           {
-            "pattern": "^TabsContent$",
-            "allow": ["layout", "text-xs", "text-muted-foreground"]
-          },
-          {
+            // A muted info icon button beside a field label.
             "pattern": "^Button$",
-            "allow": [
-              "layout",
-              "px-8",
-              "text-lg",
-              "font-semibold",
-              "bg-background/80",
-              "backdrop-blur-sm",
-              "border-2",
-              "text-muted-foreground"
-            ]
-          },
-          {
-            "pattern": "^AccordionContent$",
             "allow": ["layout", "text-muted-foreground"]
           },
           {
-            "pattern": "^HoverCardContent$",
-            "allow": ["layout", "text-sm"]
+            // FAQ answers on the home page.
+            "pattern": "^AccordionContent$",
+            "allow": ["layout", "text-muted-foreground"]
           }
         ]
       }

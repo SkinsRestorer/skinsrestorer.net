@@ -28,10 +28,12 @@ export function DocsLink({ href = "", ...props }: ComponentProps<"a">) {
   return (
     <HoverCard>
       <HoverCardTrigger render={<Link href={found.url} {...props} />} />
-      <HoverCardContent className="text-sm">
-        <p className="font-medium">{found.title}</p>
+      <HoverCardContent>
+        <p className="text-sm font-medium">{found.title}</p>
         {found.description ? (
-          <p className="text-fd-muted-foreground">{found.description}</p>
+          <p className="text-sm text-fd-muted-foreground">
+            {found.description}
+          </p>
         ) : null}
       </HoverCardContent>
     </HoverCard>

@@ -7,8 +7,8 @@ import { Option, Schema } from "effect";
 // here in the same change. See AGENTS.md, UI lint policy.
 const BASELINE: Record<keyof ReturnType<typeof countExceptions>, number> = {
   overrideFiles: 2,
-  contractAllowances: 25,
-  contractCategories: 3,
+  contractAllowances: 7,
+  contractCategories: 0,
   arbitraryValueAllowances: 0,
   rawColorAllowances: 7,
   disableComments: 2,
