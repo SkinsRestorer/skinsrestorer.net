@@ -22,7 +22,7 @@ import {
 } from "@/lib/docs-tree";
 import type { Locale } from "@/lib/i18n";
 import { useLocale } from "@/lib/i18n-react";
-import { abortable } from "@/lib/latest-effect";
+import { abortable, type PromiseRejection } from "@/lib/latest-effect";
 
 // Shown before the reader types: the pages most readers come for.
 const suggestedPaths = [
@@ -31,7 +31,7 @@ const suggestedPaths = [
   "/docs/reference/commands-permissions",
 ];
 
-type TreeResult = AsyncResult.AsyncResult<SerializedDocsTree, unknown>;
+type TreeResult = AsyncResult.AsyncResult<SerializedDocsTree, PromiseRejection>;
 
 /**
  * The prerendered tree of one locale. Closing the dialog or switching the

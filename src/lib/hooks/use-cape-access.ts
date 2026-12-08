@@ -44,8 +44,8 @@ const keyCheckAtom = (t: Translator) =>
             Effect.tapError((error) =>
               Effect.sync(() => {
                 toast.error(
-                  error instanceof Error
-                    ? t.error(error)
+                  error.cause instanceof Error
+                    ? t.error(error.cause)
                     : t("capes.failedVerifyCapeSupport"),
                 );
               }),

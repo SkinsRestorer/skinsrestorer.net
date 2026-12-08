@@ -411,8 +411,8 @@ export function SkinStudio(props: {
             store.selectSkin(skin);
             dropSkinReference();
           },
-          onFailure: (cause) => {
-            toast.error(t.error(cause));
+          onFailure: (error) => {
+            toast.error(t.error(error.cause));
           },
         }),
       ),
@@ -436,8 +436,8 @@ export function SkinStudio(props: {
             openEditor(current.origin === "gallery");
             void analytics.capture("skin_edit_opened", { page: props.entry });
           },
-          onFailure: (cause) => {
-            toast.error(t.error(cause));
+          onFailure: (error) => {
+            toast.error(t.error(error.cause));
           },
         }),
       ),

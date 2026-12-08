@@ -143,7 +143,7 @@ const listingAtom = Atom.family((client: LibraryClient) =>
       ),
       Effect.match({
         onSuccess: (listing): LibraryState => ({ status: "ready", listing }),
-        onFailure: (cause): LibraryState => ({
+        onFailure: ({ cause }): LibraryState => ({
           status: "unavailable",
           message: errorMessage(cause),
           reload: needsReload(cause),

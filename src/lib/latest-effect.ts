@@ -1,15 +1,25 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
 /**
+ * A rejected Promise. `cause` is the rejection reason, unchanged, so callers
+ * translate the Promise API's own error.
+ */
+// oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
+export class PromiseRejection extends Schema.TaggedError<
+  PromiseRejection,
+  { readonly brand: unique symbol }
+>()("PromiseRejection", { cause: Schema.Unknown }) {}
+
+/**
  * A Promise read as an Effect. Interrupting the Effect aborts the signal, and
- * the rejection reason stays the typed error.
+ * a rejection fails with `PromiseRejection`.
  */
 export function abortable<A>(work: (signal: AbortSignal) => PromiseLike<A>) {
-  // The Promise APIs reject with their own typed errors, which callers
-  // translate as they are.
-  // oxlint-disable-next-line effecttsgo/unknown-in-effect-catch
-  return Effect.tryPromise({ try: work, catch: (cause) => cause });
+  return Effect.tryPromise({
+    try: work,
+    catch: (cause) => PromiseRejection.make({ cause }),
+  });
 }
 
 /**

@@ -272,9 +272,9 @@ export class SkinSelectionStore {
           signal,
         );
       }).pipe(
-        Effect.catch((cause) =>
+        Effect.catch((error) =>
           Effect.sync(() => {
-            fail(cause);
+            fail(error.cause);
           }),
         ),
       ),
@@ -386,7 +386,7 @@ export class SkinSelectionStore {
             if (this.state.variant !== variant) return;
             this.update(token, { revision: skin.revision });
           },
-          onFailure: (cause) => {
+          onFailure: ({ cause }) => {
             this.variantPending = false;
             if (cause instanceof SkinNotFoundError)
               this.update(token, {

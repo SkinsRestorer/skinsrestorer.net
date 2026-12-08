@@ -117,7 +117,7 @@ export class StudioGeneration {
               result: generationResult(input, response),
             });
           },
-          onFailure: (cause) => {
+          onFailure: ({ cause }) => {
             this.set({
               status: "failed",
               input,
