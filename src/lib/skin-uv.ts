@@ -7,6 +7,7 @@ import {
   type SkinPart,
   type SkinRegion,
 } from "./skin-regions";
+import { Number } from "effect";
 
 /**
  * three.js BoxGeometry groups its faces as +x, -x, +y, -y, +z, -z. skinview3d
@@ -22,7 +23,7 @@ const boxSideFaces: readonly SkinFace[] = [
 ];
 
 const clamp = (value: number, min: number, size: number) =>
-  Math.min(min + size - 1, Math.max(min, value));
+  Number.clamp(value, { minimum: min, maximum: min + size - 1 });
 
 /**
  * Convert a ray hit on a skin box to a texture pixel. A box side has two

@@ -7,6 +7,7 @@ import {
   type Rgba,
 } from "@/lib/skin-paint";
 import type { SkinEditorStore } from "@/lib/skin-editor-store";
+import { Number } from "effect";
 
 /** "paint" applies the tool; "move" leaves pointers to scroll or rotate the view. */
 export type EditorInteraction = "paint" | "move";
@@ -47,7 +48,7 @@ export function wheelScale(
   // wheel notch, zoom about as far as a 100 px notch in other browsers.
   const unit = [1, 33, 800][event.deltaMode] ?? 1;
   const next = scale * 2 ** ((-event.deltaY * unit) / WHEEL_HALVING);
-  return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, next));
+  return Number.clamp(next, { minimum: MIN_ZOOM, maximum: MAX_ZOOM });
 }
 
 export const toolLabels: Record<PaintTool, MessageKey> = {

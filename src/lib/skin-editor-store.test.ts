@@ -14,6 +14,7 @@ import {
 } from "./skin-paint";
 import { mirrorPixel, SKIN_SIZE } from "./skin-regions";
 import { required } from "./utils";
+import { Number } from "effect";
 
 const red = [200, 10, 10, 120] as const;
 
@@ -318,7 +319,11 @@ test("mirror painting never touches a hidden counterpart or the 3D lock's other 
   for (const index of changed) {
     const x = index % 64;
     const y = Math.floor(index / 64);
-    assert.ok(x >= 4 && x <= 7 && y >= 20 && y <= 31, `${x},${y}`);
+    assert.ok(
+      Number.between(x, { minimum: 4, maximum: 7 }) &&
+        Number.between(y, { minimum: 20, maximum: 31 }),
+      `${x},${y}`,
+    );
   }
 });
 

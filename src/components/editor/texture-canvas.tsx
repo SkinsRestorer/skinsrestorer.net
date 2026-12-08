@@ -22,6 +22,7 @@ import {
 import { brushArea, type PixelRect } from "@/lib/skin-paint";
 import { changedRect } from "@/lib/skin-document";
 import { useT } from "@/lib/i18n-react";
+import { Number as Num } from "effect";
 
 interface TextureCanvasProps extends EditorSurfaceProps {
   /** Size of one skin pixel in CSS pixels. */
@@ -256,7 +257,7 @@ export function TextureCanvas(props: TextureCanvasProps) {
 
   useEffect(() => {
     const observer = new MutationObserver(() => {
-      setThemeRevision((n) => n + 1);
+      setThemeRevision(Num.increment);
     });
     observer.observe(document.documentElement, {
       attributes: true,
@@ -611,14 +612,14 @@ export function TextureCanvas(props: TextureCanvasProps) {
               event.preventDefault();
               const stride = event.shiftKey ? 4 : 1;
               const next = {
-                x: Math.min(
-                  SKIN_SIZE - 1,
-                  Math.max(0, cursor.x + step[0] * stride),
-                ),
-                y: Math.min(
-                  SKIN_SIZE - 1,
-                  Math.max(0, cursor.y + step[1] * stride),
-                ),
+                x: Num.clamp(cursor.x + step[0] * stride, {
+                  minimum: 0,
+                  maximum: SKIN_SIZE - 1,
+                }),
+                y: Num.clamp(cursor.y + step[1] * stride, {
+                  minimum: 0,
+                  maximum: SKIN_SIZE - 1,
+                }),
               };
               setCursor(next);
               revealPixel(event.currentTarget, next.x, next.y);

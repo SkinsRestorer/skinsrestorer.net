@@ -13,6 +13,7 @@ import { releaseSkinViewer } from "@/lib/release-skin-viewer";
 import { ensureHttpsTextureUrl } from "@/lib/textures";
 import { useT } from "@/lib/i18n-react";
 import { cn } from "@/lib/utils";
+import { Number } from "effect";
 
 const FRONT = -0.5;
 const BACK = Math.PI + 0.5;
@@ -85,7 +86,7 @@ export function SkinView(props: {
     };
     redrawRef.current = redraw;
     current.controls.addEventListener("change", redraw);
-    setReady((n) => n + 1);
+    setReady(Number.increment);
     const resize = new ResizeObserver(() => {
       if (frame.clientWidth && frame.clientHeight)
         current.setSize(frame.clientWidth, frame.clientHeight);

@@ -1,6 +1,7 @@
 "use client";
 
 import { message, type Message } from "@/lib/messages";
+import { Number } from "effect";
 
 import {
   Box,
@@ -402,7 +403,10 @@ export function ModelCanvas(
   const zoom = (factor: number) => {
     const viewer = viewerRef.current;
     if (viewer)
-      viewer.zoom = Math.min(2.5, Math.max(0.4, viewer.zoom * factor));
+      viewer.zoom = Number.clamp(viewer.zoom * factor, {
+        minimum: 0.4,
+        maximum: 2.5,
+      });
     hover.current?.redraw();
   };
 
@@ -520,7 +524,7 @@ export function ModelCanvas(
               size="sm"
               onClick={() => {
                 setFailure(null);
-                setAttempt((n) => n + 1);
+                setAttempt(Number.increment);
               }}
             >
               {t("common.tryAgain")}

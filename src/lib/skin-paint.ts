@@ -11,6 +11,7 @@ import {
   type SkinPart,
   type SkinRegion,
 } from "./skin-regions";
+import { Number } from "effect";
 
 export type PaintTool = "pencil" | "eraser" | "shade" | "eyedropper" | "fill";
 /** Tools that paint a stroke from pointer down to pointer up. */
@@ -98,10 +99,10 @@ export function toolColor(
  * size has no center pixel, so it reaches one pixel further up and left.
  */
 export function brushSquare(x: number, y: number, size: number): PixelRect {
-  const width = Math.max(
-    BRUSH_SIZES.min,
-    Math.min(BRUSH_SIZES.max, Math.round(size)),
-  );
+  const width = Number.clamp(Math.round(size), {
+    minimum: BRUSH_SIZES.min,
+    maximum: BRUSH_SIZES.max,
+  });
   const before = Math.floor(width / 2);
   return { x: x - before, y: y - before, width, height: width };
 }
@@ -202,10 +203,10 @@ export function shadeColor(
     else if (max === g) hue = (b - r) / chroma + 2;
     else hue = (r - g) / chroma + 4;
   }
-  const next = Math.min(
-    1,
-    Math.max(0, lightness + (mode === "lighten" ? step : -step)),
-  );
+  const next = Number.clamp(lightness + (mode === "lighten" ? step : -step), {
+    minimum: 0,
+    maximum: 1,
+  });
   const c = (1 - Math.abs(2 * next - 1)) * saturation;
   const x = c * (1 - Math.abs((hue % 2) - 1));
   const m = next - c / 2;
@@ -222,7 +223,7 @@ export function shadeColor(
               ? [x, 0, c]
               : [c, 0, x];
   const channel = (value: number) =>
-    Math.min(255, Math.max(0, Math.round((value + m) * 255)));
+    Number.clamp(Math.round((value + m) * 255), { minimum: 0, maximum: 255 });
   return [channel(r1), channel(g1), channel(b1), color[3]];
 }
 

@@ -1,6 +1,7 @@
 "use client";
 
 import type { Message, MessageKey } from "@/lib/messages";
+import { Number } from "effect";
 
 import { useHotkeys, type UseHotkeyDefinition } from "@tanstack/react-hotkeys";
 import { useBlocker } from "@tanstack/react-router";
@@ -324,15 +325,15 @@ export function StudioEditor(props: {
     setShortcutNote(t("editor.settingValue", { setting: t(setting), value }));
   };
   const resize = (step: number) => {
-    const next = Math.max(
-      BRUSH_SIZES.min,
-      Math.min(BRUSH_SIZES.max, size + step),
-    );
+    const next = Number.clamp(size + step, {
+      minimum: BRUSH_SIZES.min,
+      maximum: BRUSH_SIZES.max,
+    });
     setSize(next);
     announce("editor.size", t("editor.sizePx", { size: next }));
   };
   const zoomTo = useCallback((next: number) => {
-    setZoom(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, next)));
+    setZoom(Number.clamp(next, { minimum: MIN_ZOOM, maximum: MAX_ZOOM }));
   }, []);
   // Buttons and keys announce the new zoom. A pinch or wheel zooms in many
   // small steps, so it stays quiet.
@@ -340,7 +341,10 @@ export function StudioEditor(props: {
     announce("editor.textureZoom", t("editor.zoomScale", { scale: next }));
   };
   const zoomBy = (step: number) => {
-    const next = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, scale + step));
+    const next = Number.clamp(scale + step, {
+      minimum: MIN_ZOOM,
+      maximum: MAX_ZOOM,
+    });
     setZoom(next);
     announceZoom(next);
   };
@@ -471,7 +475,12 @@ export function StudioEditor(props: {
     const observer = new ResizeObserver(() => {
       const width = frame.clientWidth;
       if (width > 0)
-        setFitScale(Math.max(3, Math.min(8, Math.floor(width / SKIN_SIZE))));
+        setFitScale(
+          Number.clamp(Math.floor(width / SKIN_SIZE), {
+            minimum: 3,
+            maximum: 8,
+          }),
+        );
     });
     observer.observe(frame);
     return () => {

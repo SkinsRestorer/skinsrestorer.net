@@ -24,6 +24,7 @@ import {
   skinRegions,
 } from "./skin-regions";
 import { required } from "./utils";
+import { Number as Num } from "effect";
 
 function settings(overrides: Partial<PaintSettings> = {}): PaintSettings {
   return {
@@ -109,7 +110,11 @@ test("a large brush stays inside the face under the pointer", () => {
   assert.equal(pixels.length, 16);
   for (const index of pixels) {
     const [x, y] = xy(index);
-    assert.ok(x >= 8 && x <= 11 && y >= 8 && y <= 11, `${x},${y}`);
+    assert.ok(
+      Num.between(x, { minimum: 8, maximum: 11 }) &&
+        Num.between(y, { minimum: 8, maximum: 11 }),
+      `${x},${y}`,
+    );
   }
   // On an unused pixel the brush does nothing, even if it overlaps a face.
   assert.deepEqual(brushPixels("classic", settings({ size: 8 }), 0, 0), []);
@@ -146,7 +151,7 @@ test("a mirrored brush is the reflection of the clipped square, with each pixel 
   );
   assert.equal(new Set(wide).size, wide.length);
   assert.deepEqual(
-    [...new Set(wide.map((i) => xy(i)[0]))].toSorted((a, b) => a - b),
+    [...new Set(wide.map((i) => xy(i)[0]))].toSorted(Num.Order),
     [10, 11, 12, 13],
   );
   // Right arm front (44..47, 20..31) mirrors to the left arm front (36..39, 52..63).
