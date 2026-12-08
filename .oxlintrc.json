@@ -125,7 +125,7 @@
         // Arbitrary variants and variant-scoped `!` fight a primitive's own
         // classes. Contracts inherit this list. Plain `w-full!` normalizes to
         // `w-full` in this rule, so no-restricted-classes below covers `!`.
-        "deny": ["[*]:*", "*:[*]:*", "*:*!"],
+        "deny": ["[*:*", "*-[*:*", "*:[*]:*", "*:*!"],
         "contracts": [
           {
             // The highlighted plan on the pricing page.
