@@ -31,6 +31,16 @@ After making changes, run `bun run check` and fix all errors.
 - Compose existing shadcn/ui components before writing custom primitives. Use `Field`, `InputGroup`, and `Item` where appropriate.
 - Fix application consumers before changing `components/ui`. Change a shared primitive only for a demonstrated component defect.
 
+## UI lint policy
+
+`@shadcn/lint` and `better-tailwindcss` enforce these rules in `.oxlintrc.json`.
+
+- Use a component's variants and sizes before you add a `className` restyle. If several call sites need the same restyle, add a variant in `components/ui`.
+- Do not use arbitrary variants such as `[&>svg]:size-4` on components, or the important modifier (`gap-0!`). They fight the primitive's own classes.
+- Use theme tokens and scale values. Do not use raw colors or arbitrary values such as `p-[13px]`.
+- Allow specific classes in a `shadcn/no-restyle` contract, not whole categories.
+- Every lint exception needs a reason comment: per-file overrides, contract allowances, and `oxlint-disable` comments.
+
 ## Design skills
 
 - For visual design work, use `frontend-design`.

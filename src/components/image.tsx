@@ -64,7 +64,11 @@ export function Image({
       none: "object-none",
       "scale-down": "object-scale-down",
     }[objectFit],
+    // Unpic sets background-size, width, and height as inline styles, so
+    // only an important class can override them.
+    // oxlint-disable-next-line better-tailwindcss/no-restricted-classes -- see above
     objectFit === "contain" && "bg-contain! bg-center",
+    // oxlint-disable-next-line better-tailwindcss/no-restricted-classes -- see above
     fill && "size-full!",
     className,
   );

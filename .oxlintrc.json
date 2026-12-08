@@ -43,6 +43,9 @@
   },
   "ignorePatterns": ["src/routeTree.gen.ts", ".cloudflare/**"],
   "settings": {
+    "shadcn": {
+      "note": "See AGENTS.md, UI lint policy."
+    },
     "better-tailwindcss": {
       "entryPoint": "src/style.css"
     }
@@ -119,6 +122,10 @@
       "error",
       {
         "allow": ["layout"],
+        // Arbitrary variants and variant-scoped `!` fight a primitive's own
+        // classes. Contracts inherit this list. Plain `w-full!` normalizes to
+        // `w-full` in this rule, so no-restricted-classes below covers `!`.
+        "deny": ["[*]:*", "*:[*]:*", "*:*!"],
         "contracts": [
           {
             "pattern": "^Card$",
@@ -429,6 +436,17 @@
     "better-tailwindcss/no-duplicate-classes": "error",
     "better-tailwindcss/no-deprecated-classes": "error",
     "better-tailwindcss/enforce-canonical-classes": "error",
+    "better-tailwindcss/no-restricted-classes": [
+      "error",
+      {
+        "restrict": [
+          {
+            "pattern": "^!|!$",
+            "message": "Do not use the important modifier (!). Use a component variant or fix the conflicting class instead. See AGENTS.md, UI lint policy."
+          }
+        ]
+      }
+    ],
     "effecttsgo/catch-unfailable-effect": "error",
     "effecttsgo/effect-fn-iife": "error",
     "effecttsgo/effect-gen-uses-adapter": "error",
@@ -569,6 +587,8 @@
       }
     },
     {
+      // Takumi renders this JSX to a PNG on the server. It has no stylesheet,
+      // so inline styles are its only styling input.
       "files": ["src/lib/docs-og.tsx"],
       "rules": {
         "shadcn/no-inline-styles": "off"
@@ -605,6 +625,7 @@
         "shadcn/no-restyle": "off",
         "shadcn/require-static-classes": "off",
         "shadcn/no-inline-styles": "off",
+        "better-tailwindcss/no-restricted-classes": "off",
         "react/only-export-components": "off",
         "react/no-array-index-key": "off",
         "react/jsx-no-constructed-context-values": "off",
