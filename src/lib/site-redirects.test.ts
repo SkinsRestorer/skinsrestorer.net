@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Record } from "effect";
 
 // Pin the configured links so the tests do not depend on the checked-in .env.
 // The module reads them once, when it loads.
@@ -8,7 +9,7 @@ const pinned = {
   VITE_DISCORD_LINK: "https://discord.example/invite",
   VITE_DONATE_LINK: "https://skinsrestorer.net/pricing",
 };
-const saved = Object.keys(pinned).map((key) => ({
+const saved = Record.keys(pinned).map((key) => ({
   key,
   value: process.env[key],
 }));

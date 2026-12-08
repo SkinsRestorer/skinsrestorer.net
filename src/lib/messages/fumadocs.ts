@@ -1,6 +1,7 @@
 import type { Translations } from "fumadocs-ui/i18n";
 import { localeNames, type Locale } from "../i18n";
 import { translate, type MessageKey } from ".";
+import { Record as Rec } from "effect";
 
 // Fumadocs qualifies message keys with their UI context.
 const keys = {
@@ -71,8 +72,8 @@ const keys = {
 
 export function fumadocsMessages(locale: Locale): Partial<Translations> {
   return {
-    ...Object.fromEntries(
-      Object.entries(keys).map(([externalKey, key]) => [
+    ...Rec.fromEntries(
+      Rec.toEntries(keys).map(([externalKey, key]) => [
         externalKey,
         translate(locale, key),
       ]),

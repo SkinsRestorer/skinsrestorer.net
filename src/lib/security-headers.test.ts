@@ -6,6 +6,7 @@ import { splitLocalePath } from "./i18n";
 import { GALLERY_URL } from "./skin-gallery";
 import { TEXTURE_HOST } from "./skin-texture";
 import { cspReportPath, securityHeaders } from "./security-headers";
+import { Record } from "effect";
 
 interface Rule {
   pattern: string;
@@ -68,7 +69,7 @@ function directives() {
 const rules = parseHeadersFile(headersFile);
 
 test("prerendered assets receive the same security headers as the worker", () => {
-  for (const [name, value] of Object.entries(securityHeaders)) {
+  for (const [name, value] of Record.toEntries(securityHeaders)) {
     assert.equal(headerFor(rules, "/docs/installation", name), value, name);
     assert.equal(headerFor(rules, "/assets/index.js", name), value, name);
   }

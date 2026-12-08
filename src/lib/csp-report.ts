@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Record as Rec } from "effect";
 import { readHttpBytes } from "./effect-http";
 import { POSTHOG_HOST } from "./posthog-hosts";
 
@@ -37,7 +37,7 @@ function sanitize(value: unknown): unknown {
   if (Array.isArray(value)) return value.map((item) => sanitize(item));
   if (!isRecord(value)) return value;
   const result: Record<string, unknown> = {};
-  for (const [key, field] of Object.entries(value)) {
+  for (const [key, field] of Rec.toEntries(value)) {
     if (!droppedFields.has(key)) result[key] = sanitize(field);
   }
   return result;

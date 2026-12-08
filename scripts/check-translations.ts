@@ -1,4 +1,4 @@
-import { Console, Effect } from "effect";
+import { Console, Effect, Record } from "effect";
 import { catalogs } from "../src/lib/messages/catalogs";
 import {
   findDuplicateValues,
@@ -18,7 +18,7 @@ const check = Effect.gen(function* () {
   const sources = yield* Effect.forEach(paths, (file) => files.readText(file), {
     concurrency: 8,
   });
-  const keys = Object.keys(catalogs.en);
+  const keys = Record.keys(catalogs.en);
   const errors = [
     ...validateCatalogs(catalogs),
     ...validateRichNames(catalogs.en, richMessages),
@@ -35,7 +35,7 @@ const check = Effect.gen(function* () {
       operation: "validate translations",
       cause: new Error(errors.join("\n")),
     });
-  return `Validated ${keys.length} translation keys in ${Object.keys(catalogs).length} locales.`;
+  return `Validated ${keys.length} translation keys in ${Record.keys(catalogs).length} locales.`;
 });
 if (import.meta.main)
   await runTool(check, (summary) => {

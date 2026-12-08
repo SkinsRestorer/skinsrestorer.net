@@ -3,12 +3,13 @@
  * reaches the app bundle.
  */
 import type { KeyValueStorage } from "@/lib/skin-draft";
+import { Record as Rec } from "effect";
 
 /** Web storage kept in a map, which tests can read and change directly. */
 export function memoryStorage(
   initial: Record<string, string> = {},
 ): KeyValueStorage & { data: Map<string, string> } {
-  const data = new Map(Object.entries(initial));
+  const data = new Map(Rec.toEntries(initial));
   return {
     data,
     getItem: (key) => data.get(key) ?? null,

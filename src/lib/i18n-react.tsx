@@ -25,6 +25,7 @@ import {
   type Message,
 } from "./messages";
 import type { RichMessageKey, RichMessageValues } from "./rich-messages";
+import { Record as Rec } from "effect";
 
 export const LocaleContext = createContext<Locale>("en");
 
@@ -107,15 +108,13 @@ function renderRich(nodes: readonly RichNode[], values: RichValues): ReactNode {
   const rendered = nodes.map((node): ReactNode => {
     if (typeof node === "string") return node;
     if ("placeholder" in node) {
-      const value = Object.hasOwn(values, node.placeholder)
+      const value = Rec.has(values, node.placeholder)
         ? values[node.placeholder]
         : undefined;
       return value === undefined ? `{${node.placeholder}}` : value;
     }
     const chunks = renderRich(node.children, values);
-    const wrapper = Object.hasOwn(values, node.tag)
-      ? values[node.tag]
-      : undefined;
+    const wrapper = Rec.has(values, node.tag) ? values[node.tag] : undefined;
     return isValidElement(wrapper)
       ? cloneElement(wrapper, undefined, chunks)
       : chunks;

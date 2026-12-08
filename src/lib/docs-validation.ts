@@ -1,4 +1,5 @@
 import { parseDocument } from "yaml";
+import { Record as Rec } from "effect";
 
 export interface ConfigProperty {
   key: string;
@@ -82,7 +83,7 @@ export function validateConfig(
       errors.push(`${key || "configuration"}: unknown key or invalid section`);
       return;
     }
-    for (const [name, child] of Object.entries(node)) {
+    for (const [name, child] of Rec.toEntries(node)) {
       visit(child, key ? `${key}.${name}` : name);
     }
   }

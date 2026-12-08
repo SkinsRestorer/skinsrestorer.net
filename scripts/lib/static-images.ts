@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { join, relative } from "node:path";
 import { blurhashToDataUri } from "@unpic/placeholder";
 import { encode } from "blurhash";
-import { Effect, Schema } from "effect";
+import { Effect, Record, Schema } from "effect";
 import sharp from "sharp";
 import type { StaticImageManifest } from "../../src/lib/static-images";
 import {
@@ -149,7 +149,7 @@ export function generateStaticImages({
         }),
       { concurrency: 2 },
     );
-    const manifest = Object.fromEntries(entries);
+    const manifest = Record.fromEntries(entries);
     const json = yield* Schema.encodeEffect(
       Schema.fromJsonString(Schema.Unknown, { space: 2 }),
     )(manifest);

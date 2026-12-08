@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ariaShortcuts, editorShortcuts } from "./editor-shortcuts";
+import { Record } from "effect";
 
 test("aria-keyshortcuts use ARIA key names for each platform", () => {
   assert.equal(ariaShortcuts(["undo"], "windows"), "Control+Z");
@@ -12,6 +13,6 @@ test("aria-keyshortcuts use ARIA key names for each platform", () => {
 });
 
 test("every editor key is bound to one command only", () => {
-  const keys = Object.values(editorShortcuts).flat();
+  const keys = Record.values(editorShortcuts).flat();
   assert.equal(new Set(keys).size, keys.length);
 });

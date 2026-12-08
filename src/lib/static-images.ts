@@ -1,3 +1,5 @@
+import { Record as Rec } from "effect";
+
 export interface StaticImageMetadata {
   width: number;
   height: number;
@@ -33,11 +35,7 @@ export function getStaticImage(
   manifest: StaticImageManifest,
   src: string,
 ): StaticImageMetadata | undefined {
-  if (
-    !src.startsWith("/") ||
-    src.startsWith("//") ||
-    !Object.hasOwn(manifest, src)
-  ) {
+  if (!src.startsWith("/") || src.startsWith("//") || !Rec.has(manifest, src)) {
     return undefined;
   }
   return manifest[src];

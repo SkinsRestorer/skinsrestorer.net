@@ -22,6 +22,7 @@ import {
   type Message,
 } from "./messages";
 import { getPageHead } from "./seo";
+import { Record } from "effect";
 
 const noop = () => {};
 
@@ -165,10 +166,10 @@ const placeholders = (text: string) =>
   [...text.matchAll(/\{(\w+)\}/gu)].map(([, name = ""]) => name).toSorted();
 
 test("translation catalogs keep every message and interpolation parameter in each locale", () => {
-  const keys = Object.keys(catalogs.en).toSorted();
-  for (const catalog of Object.values(catalogs)) {
-    assert.deepEqual(Object.keys(catalog).toSorted(), keys);
-    for (const [message, value] of Object.entries(catalog)) {
+  const keys = Record.keys(catalogs.en).toSorted();
+  for (const catalog of Record.values(catalogs)) {
+    assert.deepEqual(Record.keys(catalog).toSorted(), keys);
+    for (const [message, value] of Record.toEntries(catalog)) {
       assert.ok(value.trim(), message);
       assert.ok(isMessageKey(message), message);
       assert.deepEqual(

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Record as Rec } from "effect";
 
 const baseUrl = process.env["SITE_TEST_URL"];
 const siteUrl = "https://skinsrestorer.net";
@@ -25,7 +26,7 @@ function languageLinks(markup: string) {
 
 function expectedAlternatives(path: string) {
   return {
-    ...Object.fromEntries(
+    ...Rec.fromEntries(
       languages.map((language) => [
         language,
         siteUrl + localized(path, language),

@@ -12,6 +12,7 @@ import { localizedSitePages } from "../src/lib/site-pages";
 import { staticFunctionMiddleware } from "@tanstack/start-static-server-functions";
 import { fromJSON, type SerovalJSON } from "seroval";
 import { docsMetadataFunctionId } from "./static-docs";
+import { Record } from "effect";
 
 // Run against `bun run preview` with `bun run test:site` after building.
 const baseUrl = process.env["SITE_TEST_URL"];
@@ -277,7 +278,7 @@ test(
     );
     assert.equal(searchIndex.type, "i18n");
     // Each locale has its own index file.
-    assert.deepEqual(Object.keys(searchIndex.data), ["en"]);
+    assert.deepEqual(Record.keys(searchIndex.data), ["en"]);
     const client = createDocsSearchClient(
       "en",
       new URL(docsSearchUrl("en"), baseUrl).href,

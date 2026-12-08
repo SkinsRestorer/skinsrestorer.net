@@ -2,6 +2,7 @@ import { splitLocalePath } from "@/lib/i18n";
 import { createMiddleware, createStart } from "@tanstack/react-start";
 import { getSiteRedirect, redirectLocation } from "@/lib/site-redirects";
 import { securityHeaders } from "@/lib/security-headers";
+import { Record } from "effect";
 
 const siteMiddleware = createMiddleware().server(async ({ request, next }) => {
   const url = new URL(request.url);
@@ -14,7 +15,7 @@ const siteMiddleware = createMiddleware().server(async ({ request, next }) => {
     });
   }
   const result = await next();
-  for (const [name, value] of Object.entries(securityHeaders)) {
+  for (const [name, value] of Record.toEntries(securityHeaders)) {
     result.response.headers.set(name, value);
   }
   const { path, locale } = splitLocalePath(url.pathname);

@@ -1,3 +1,5 @@
+import { Record as Rec } from "effect";
+
 const parameters = (text: string) =>
   [...text.matchAll(/\{(\w+)\}/gu)]
     .map(([, name = ""]) => name)
@@ -53,13 +55,13 @@ export function validateCatalogs(
   const errors: string[] = [];
   const english = catalogs["en"];
   if (!english) return ["Missing English catalog."];
-  const keys = Object.keys(english);
+  const keys = Rec.keys(english);
   for (const key of keys) {
     if (!/^[a-z][a-z0-9]*(?:\.[a-zA-Z0-9]+)+$/u.test(key))
       errors.push(`Invalid translation key: ${key}`);
   }
-  for (const [locale, catalog] of Object.entries(catalogs)) {
-    for (const [key, source] of Object.entries(english)) {
+  for (const [locale, catalog] of Rec.toEntries(catalogs)) {
+    for (const [key, source] of Rec.toEntries(english)) {
       const value = catalog[key];
       if (typeof value !== "string" || !value.trim()) {
         errors.push(`${locale}: missing translation for ${key}`);
@@ -73,8 +75,8 @@ export function validateCatalogs(
       else if (structure !== richStructure(source))
         errors.push(`${locale}: rich-text tags differ for ${key}`);
     }
-    for (const key of Object.keys(catalog)) {
-      if (!Object.hasOwn(english, key))
+    for (const key of Rec.keys(catalog)) {
+      if (!Rec.has(english, key))
         errors.push(`${locale}: unknown translation key ${key}`);
     }
   }
@@ -89,7 +91,7 @@ export function validateRichNames(
   english: Record<string, string>,
   declared: Record<string, readonly string[]>,
 ): string[] {
-  return Object.entries(declared).flatMap(([key, names]) => {
+  return Rec.toEntries(declared).flatMap(([key, names]) => {
     const source = english[key];
     if (source === undefined) return [`Unknown rich message key: ${key}`];
     const expected = richNames(source).join(",");
@@ -121,10 +123,7 @@ export function findUnusedKeys(
 export function findDuplicateValues(
   english: Record<string, string>,
 ): [value: string, keys: string[]][] {
-  const keysByValue = Map.groupBy(
-    Object.entries(english),
-    ([, value]) => value,
-  );
+  const keysByValue = Map.groupBy(Rec.toEntries(english), ([, value]) => value);
   return [...keysByValue].flatMap(([value, entries]) =>
     entries.length > 1 ? [[value, entries.map(([key]) => key)]] : [],
   );

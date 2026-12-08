@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
-import { Effect, Schema } from "effect";
+import { Effect, Record, Schema } from "effect";
 import sharp from "sharp";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -116,7 +116,7 @@ void test("generate static variants, reserve oriented dimensions, and preserve s
       assert.equal(manifest[src]?.variants, undefined, src);
       assert.equal(manifest[src]?.background, undefined, src);
     }
-    for (const metadata of Object.values(manifest)) {
+    for (const metadata of Record.values(manifest)) {
       for (const variant of metadata.variants ?? []) {
         const actual = await sharp(
           join(publicDirectory, variant.src),
@@ -181,7 +181,7 @@ void test("generate static variants, reserve oriented dimensions, and preserve s
 
 void test("render static placeholders and responsive URLs while preserving remote and opt-out sources", () => {
   const images: StaticImageManifest = imageMetadata;
-  const entry = Object.entries(images).find(
+  const entry = Record.toEntries(images).find(
     ([, image]) => image.background && image.variants?.length,
   );
   assert.ok(entry, "an opaque static asset has generated metadata");

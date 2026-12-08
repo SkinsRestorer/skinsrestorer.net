@@ -1,6 +1,6 @@
 import { docFileInfo, localizePath, splitLocalePath } from "../src/lib/i18n";
 import { localizedSitePages } from "../src/lib/site-pages";
-import { Console, Effect, Result, Schema } from "effect";
+import { Console, Effect, Record as Rec, Result, Schema } from "effect";
 import {
   runTool,
   ToolFiles,
@@ -104,7 +104,7 @@ export function websiteSourceHash(source: string) {
 const websiteSourceHashes = Effect.fn("Docs.websiteSourceHashes")(function* () {
   const fs = yield* ToolFiles;
   return yield* Effect.forEach(
-    Object.keys(release.websiteSources),
+    Rec.keys(release.websiteSources),
     (file) =>
       Effect.flatMap(fs.readText(file), (source) =>
         toolTry(

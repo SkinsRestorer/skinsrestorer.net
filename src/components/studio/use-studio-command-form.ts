@@ -57,6 +57,7 @@ export function useStudioCommandForm(props: {
   });
   function optionErrors(value: StudioOptions) {
     const fields = studioOptionErrors(value, purposeRef.current);
+    // oxlint-disable-next-line effecttsgo/prefer-effect-record -- Record.keys rejects Partial records under exactOptionalPropertyTypes.
     return Object.keys(fields).length > 0 ? { fields } : undefined;
   }
   const options = useSelector(form.store, (formState) => formState.values);

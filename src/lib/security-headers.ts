@@ -4,6 +4,7 @@
  */
 
 import { POSTHOG_HOST, POSTHOG_UI_HOST } from "./posthog-hosts";
+import { Record } from "effect";
 
 // Browsers send violation reports to the site, which removes page addresses'
 // query and fragment before it forwards them (src/routes/api/csp-report.ts).
@@ -58,7 +59,7 @@ const cspDirectives = {
   "report-to": ["csp"],
 };
 
-const contentSecurityPolicy = Object.entries(cspDirectives)
+const contentSecurityPolicy = Record.toEntries(cspDirectives)
   .map(([name, sources]) => `${name} ${sources.join(" ")}`)
   .join("; ");
 

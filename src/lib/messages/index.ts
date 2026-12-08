@@ -1,5 +1,6 @@
 import en from "./en.json";
 import type { Locale } from "../i18n";
+import { Record as Rec } from "effect";
 
 export type MessageKey = keyof typeof en;
 export type MessageValues = Readonly<Record<string, string | number>>;
@@ -81,7 +82,7 @@ export function translate(
   // A catalog that has not loaded yet falls back to English, never a key.
   const text = (loaded[locale] ?? en)[key];
   return text.replaceAll(/\{(\w+)\}/gu, (match, name: string) =>
-    Object.hasOwn(values, name) ? String(values[name]) : match,
+    Rec.has(values, name) ? String(values[name]) : match,
   );
 }
 
@@ -120,7 +121,7 @@ export function isMessageValues(value: unknown): value is MessageValues {
   return (
     typeof value === "object" &&
     value !== null &&
-    Object.values(value).every(
+    Rec.values(value).every(
       (item) => typeof item === "string" || typeof item === "number",
     )
   );
@@ -152,7 +153,11 @@ export function errorFields(cause: unknown, fallback: MessageKey) {
 }
 
 export function isMessageKey(value: unknown): value is MessageKey {
-  return typeof value === "string" && Object.hasOwn(en, value);
+  return (
+    typeof value === "string" &&
+    // oxlint-disable-next-line effecttsgo/prefer-effect-record -- the key is unchecked input, and Record.has accepts only known keys.
+    Object.hasOwn(en, value)
+  );
 }
 
 export function createTranslator(locale: Locale) {

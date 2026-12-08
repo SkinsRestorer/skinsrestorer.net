@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { Option, Schema } from "effect";
+import { Option, Record as Rec, Schema } from "effect";
 
 // UI lint exceptions may only shrink. When you remove one, lower its number
 // here in the same change. See AGENTS.md, UI lint policy.
@@ -98,7 +98,7 @@ function countExceptions(
   return {
     overrideFiles: (config.overrides ?? [])
       .filter((override) =>
-        Object.entries(override.rules ?? {}).some(
+        Rec.toEntries(override.rules ?? {}).some(
           ([rule, level]) => UI_RULE.test(rule) && level === "off",
         ),
       )
@@ -177,8 +177,8 @@ test("UI lint exceptions do not grow past the baseline", async () => {
     }),
     (path) => readFileSync(path, "utf8"),
   );
-  const limits = new Map(Object.entries(BASELINE));
-  for (const [kind, count] of Object.entries(
+  const limits = new Map(Rec.toEntries(BASELINE));
+  for (const [kind, count] of Rec.toEntries(
     countExceptions(config, sources, styles),
   )) {
     const limit = limits.get(kind) ?? 0;

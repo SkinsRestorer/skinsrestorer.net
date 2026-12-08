@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { Console, Effect, Schema } from "effect";
+import { Console, Effect, Record, Schema } from "effect";
 import release from "../documentation/verified-release.json";
 import { readHttpText } from "../src/lib/effect-http";
 import { runTool, toolTry } from "./lib/runtime";
@@ -35,7 +35,7 @@ export const checkDocsUpstream = Effect.fn("Docs.checkUpstream")(function* (
       throw new Error("GitHub returned an incomplete source tree");
     return decoded;
   });
-  const known = new Set(Object.keys(release.sources));
+  const known = new Set<string>(Record.keys(release.sources));
   const changed = tree.tree
     .filter(
       (item) =>
@@ -48,7 +48,7 @@ export const checkDocsUpstream = Effect.fn("Docs.checkUpstream")(function* (
     )
     .map((item) => `${item.path}: new configuration source`);
   const results = yield* Effect.forEach(
-    Object.entries(release.sources),
+    Record.toEntries(release.sources),
     ([file, expected]) =>
       Effect.gen(function* () {
         const response = yield* readHttpText(

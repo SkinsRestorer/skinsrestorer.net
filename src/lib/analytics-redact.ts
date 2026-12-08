@@ -1,3 +1,4 @@
+import { Record as Rec } from "effect";
 // Editor links can carry the skin in the query string or the fragment.
 const textureParam = /([?&#]texture=)[^&#\s"'\\]*/giu;
 // A Mojang texture URL names the skin by its hash in the path. Match it
@@ -32,7 +33,7 @@ export function redactEditorParams(value: string | object): string | object {
     return items;
   }
   if (isRecord(value)) {
-    for (const key of Object.keys(value)) value[key] = redactValue(value[key]);
+    for (const key of Rec.keys(value)) value[key] = redactValue(value[key]);
   }
   return value;
 }
