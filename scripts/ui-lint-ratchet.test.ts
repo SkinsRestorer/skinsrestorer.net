@@ -7,11 +7,13 @@ import { Option, Schema } from "effect";
 // here in the same change. See AGENTS.md, UI lint policy.
 const BASELINE: Record<keyof ReturnType<typeof countExceptions>, number> = {
   overrideFiles: 2,
-  contractAllowances: 7,
+  contractAllowances: 3,
   contractCategories: 0,
   arbitraryValueAllowances: 0,
   rawColorAllowances: 7,
   disableComments: 2,
+  applyArbitraryValues: 0,
+  applyRawColors: 0,
 };
 
 const UI_RULE = /^(?:shadcn\/|better-tailwindcss\/no-restricted-classes$)/u;
@@ -56,7 +58,36 @@ function ruleOptions(config: LintConfig, rule: string) {
   return Option.getOrUndefined(decodeRuleOptions(config.rules[rule]))?.[1];
 }
 
-function countExceptions(config: LintConfig, sources: string[]) {
+const palette =
+  "slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose";
+const rawColor = new RegExp(
+  `^[a-z-]+-(?:(?:${palette})-\\d{2,3}|black|white|\\[#[^\\]]*\\])(?:/\\S+)?$`,
+  "u",
+);
+
+/** Counts arbitrary values and raw palette colors in CSS `@apply` rules. */
+function countApplyViolations(css: string) {
+  const counts = { arbitrary: 0, rawColors: 0 };
+  for (const [, list = ""] of css.matchAll(/@apply\s+([^;}]+)/gu)) {
+    for (const token of list.trim().split(/\s+/u)) {
+      if (token.includes("[")) counts.arbitrary += 1;
+      // Drop variants such as `hover:` but keep colons inside brackets.
+      const utility = token
+        .replace(/^(?:[^[\]:]*(?:\[[^\]]*\])?[^[\]:]*:)+/u, "")
+        .replaceAll(/^!|!$/gu, "");
+      if (rawColor.test(utility)) counts.rawColors += 1;
+    }
+  }
+  return counts;
+}
+
+function countExceptions(
+  config: LintConfig,
+  sources: string[],
+  styles: string[] = [],
+) {
+  // The shadcn rules cannot see classes inside CSS `@apply`.
+  const applied = styles.map((style) => countApplyViolations(style));
   const allowances = (ruleOptions(config, "shadcn/no-restyle")?.contracts ?? [])
     .flatMap((contract) => contract.allow ?? [])
     .filter((entry) => entry !== "layout");
@@ -81,6 +112,8 @@ function countExceptions(config: LintConfig, sources: string[]) {
       (sum, source) => sum + (source.match(DISABLE_COMMENT)?.length ?? 0),
       0,
     ),
+    applyArbitraryValues: applied.reduce((sum, c) => sum + c.arbitrary, 0),
+    applyRawColors: applied.reduce((sum, c) => sum + c.rawColors, 0),
   };
 }
 
@@ -108,13 +141,19 @@ test("counts each kind of UI lint exception", () => {
     "// oxlint-disable-next-line shadcn/no-inline-styles -- reason\n",
     "// oxlint-disable-next-line eslint/no-console -- reason\n",
   ];
-  assert.deepEqual(countExceptions(config, sources), {
+  const styles = [
+    "body { @apply bg-background text-foreground hover:text-primary/80; }",
+    "a { @apply hover:text-gray-500 p-[3px] bg-[#fff]; }",
+  ];
+  assert.deepEqual(countExceptions(config, sources, styles), {
     overrideFiles: 2,
     contractAllowances: 2,
     contractCategories: 1,
     arbitraryValueAllowances: 1,
     rawColorAllowances: 0,
     disableComments: 1,
+    applyArbitraryValues: 2,
+    applyRawColors: 2,
   });
 });
 
@@ -131,9 +170,16 @@ test("UI lint exceptions do not grow past the baseline", async () => {
     }),
     (path) => readFileSync(path, "utf8"),
   );
+  const styles = await Array.fromAsync(
+    new Bun.Glob("src/**/*.css").scan({
+      cwd: new URL("..", import.meta.url).pathname,
+      absolute: true,
+    }),
+    (path) => readFileSync(path, "utf8"),
+  );
   const limits = new Map(Object.entries(BASELINE));
   for (const [kind, count] of Object.entries(
-    countExceptions(config, sources),
+    countExceptions(config, sources, styles),
   )) {
     const limit = limits.get(kind) ?? 0;
     assert.ok(

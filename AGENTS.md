@@ -29,7 +29,7 @@ After making changes, run `bun run check` and fix all errors.
 
 - For shadcn/ui work, use the `shadcn` skill and component documentation.
 - Compose existing shadcn/ui components before writing custom primitives. Use `Field`, `InputGroup`, and `Item` where appropriate.
-- Fix application consumers before changing `components/ui`. Change a shared primitive only for a demonstrated component defect.
+- Edit `components/ui` freely. Turn a repeated pattern into a variant or prop instead of a call-site restyle. Change an existing default only on purpose, and check its other consumers.
 
 ## UI lint policy
 
@@ -39,6 +39,7 @@ After making changes, run `bun run check` and fix all errors.
 - Do not use arbitrary variants such as `[&>svg]:size-4` on components, or the important modifier (`gap-0!`). They fight the primitive's own classes.
 - Use theme tokens and scale values. Do not use raw colors or arbitrary values such as `p-[13px]`.
 - Allow specific classes in a `shadcn/no-restyle` contract, not whole categories.
+- The shadcn rules cannot see classes inside CSS `@apply`. Use theme tokens there too: no arbitrary values and no raw palette colors.
 - Every lint exception needs a reason comment: per-file overrides, contract allowances, and `oxlint-disable` comments.
 
 ## Design skills

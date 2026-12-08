@@ -128,24 +128,9 @@
         "deny": ["[*:*", "*-[*:*", "*:[*]:*", "*:*!"],
         "contracts": [
           {
-            // The highlighted plan on the pricing page.
-            "pattern": "^Card$",
-            "allow": [
-              "layout",
-              "border-primary/50",
-              "shadow-lg",
-              "shadow-primary/5"
-            ]
-          },
-          {
             // The donation footer spaces its button and link.
             "pattern": "^CardFooter$",
             "allow": ["layout", "gap-3"]
-          },
-          {
-            // Plan names on the pricing page.
-            "pattern": "^CardTitle$",
-            "allow": ["layout", "text-xl"]
           },
           {
             // A muted info icon button beside a field label.
