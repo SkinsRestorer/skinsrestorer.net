@@ -326,6 +326,11 @@
     "effecttsgo/service-not-as-class": "error",
     "effecttsgo/type-union-to-schema-union": "error",
     "effecttsgo/unnecessary-arrow-block": "error",
+    "effecttsgo/instance-of-schema": "error",
+    "effecttsgo/schema-sync": "error",
+    "effecttsgo/new-promise": "error",
+    "effecttsgo/prefer-effect-number": "error",
+    "effecttsgo/prefer-effect-record": "error",
 
     // Restriction rules promoted to errors.
     "eslint/no-implicit-globals": "error",
@@ -483,10 +488,8 @@
         "src/components/localized-search-dialog.tsx",
         "src/lib/hooks/use-cape-access.ts",
         "src/lib/hooks/use-latest-effect.ts",
-        "src/lib/hooks/use-latest-effect.dom.test.tsx",
         "src/lib/hooks/use-skin-gallery.ts",
         "src/lib/hooks/use-skin-library.ts",
-        "src/lib/hooks/use-skin-library.dom.test.tsx",
         "src/lib/latest-effect.ts"
       ],
       "rules": {
@@ -643,7 +646,17 @@
       "files": ["**/*.test.ts", "**/*.test.tsx"],
       "rules": {
         // Each test runs its own Effect program, so providing layers there is an entry point.
-        "effecttsgo/strict-effect-provide": "off"
+        "effecttsgo/strict-effect-provide": "off",
+        // Tests build fixtures and await native callbacks directly; they are not application code.
+        "effecttsgo/schema-sync": "off",
+        "effecttsgo/new-promise": "off"
+      }
+    },
+    {
+      // Build scripts and tool configs decode inputs at their synchronous entry points.
+      "files": ["scripts/**", "*.config.ts"],
+      "rules": {
+        "effecttsgo/schema-sync": "off"
       }
     }
   ]

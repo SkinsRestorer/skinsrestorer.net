@@ -917,18 +917,18 @@
     "src/lib/mineskin.ts": "664452708788d962cd30ec4e4183d83c1ce154bf789a502042423f76d3d2000b",
     "src/lib/hooks/use-cape-access.ts": "fce1f8a30839740d66175a6bdb2b9515c5539c95b445539fc1aa4c0cd3293c33",
     "src/lib/hooks/use-skin-selection.ts": "d72cb78dfda0b998533c4efc8aa6b4037c18062371a275e67695d0957a7069d3",
-    "src/lib/skin-selection.ts": "61f6ef8fa2f6c5652b1d3ffda812b12b12f06a4b11f73b95b3cd322c47a26eb6",
+    "src/lib/skin-selection.ts": "9be430257eef55c1c32576499c6991223361d14cad720ee722b1f0c631c1379e",
     "src/lib/skin-library.ts": "03a9a0c7a981ff1776cf295ebc520a41aa4b7fa30bee7c1f660a29339bf984fc",
     "src/lib/skin-library-client.ts": "1b9c2fc988019fff826a1c8fc6dfe110e5f49623569edb6637b1b8dd76c3adf1",
-    "src/lib/editor-session.ts": "929cb90514bd04d969763027185faedefa86d6d20ce33c1b99c6733a84443403",
+    "src/lib/editor-session.ts": "cf3dced4b2acf1b93b108afc517bdd25354c7aa80753dc33c7c1f73af5218d58",
     "src/components/studio/skin-studio.tsx": "fa05f989662abac3cfaa626c10b019a3f0132c8df0b7be8f341f56b4064f47ef",
     "src/components/studio/studio-library.tsx": "c66ae41351b9036bd8e90c036ed95bab2de88e0bf4ac30f14ea7b4ef1724785b",
-    "src/components/studio/studio-editor.tsx": "3c9dc2db96ab54b030c824863a358bbbe1e748f1234e75f45d7ecf28027444d2",
+    "src/components/studio/studio-editor.tsx": "eed24fc71cf1e401568cd6b72bdb1fcc7a1e97bbbda45ee9e79035e99f30bbc7",
     "src/components/studio/draft-recovery.tsx": "7c81d049eca2e8a574e18b7bf829569b3d4bde99d3e989cfcfcf87df141ad366",
     "src/components/advanced-options.tsx": "9a0789017f818133baf967d67040fb45b00ab1efe86ba1085704f8800fae5d81",
     "src/components/cape-support-fields.tsx": "4324e900c11c18eea871c48bec6cd00a6e085b88077259921d7c4ddaaa9a827f",
     "src/lib/effect-http.ts": "795580f7e8df919dc11d8c30877e2ff05c96df943d88a25910cb3881bdc89545",
-    "src/lib/latest-effect.ts": "620d447de4ff5fa8ed7223b9b1b2ed444499f57b1e354d00f5d52fe04cdcd56f",
+    "src/lib/latest-effect.ts": "a7e935ef1a934829c8f2c555d72bfe75172e052f047556a6d98b836e5a25dea4",
     "src/lib/hooks/use-latest-effect.ts": "bef839045ba1e5f208479ff9ff139cf59569a549794ccb6367af5f4f05af427c",
     "src/lib/hooks/use-studio-generation.ts": "ba6b1f57addbe38984ed2f06ff1965213c80b9eccc4f109ab1b5192ee1ef0b07",
     "src/lib/studio-generation.ts": "02b8349fb67f73184c345c143740707866ddbc7d22e36ceb88db644e476148a2",
@@ -940,6 +940,6 @@
     "src/lib/skin-draft.ts": "052a6542ff740c6d3f6a0ebc57fa95581f4ccdc952a9c778b1df28afeb935731",
     "src/components/studio/studio-gallery.tsx": "2d17db56f2778de09733603324eaa194ed125e708b810e8bf70470efd2eb73ae",
     "src/components/studio/gallery-keys.ts": "2453973010c72ce958de7a1364251c1a1c6d1f74fc622fd7c28299c54fd046d5",
-    "src/lib/skin-gallery.ts": "2a3c8bdf40db1119708c1a624518d540e75edb974210ef351273d9abacc784b9"
+    "src/lib/skin-gallery.ts": "596f45ffbfac4f0b99c8ad65d81395c87fcd8c000d775c1367248787250e587e"
   }
 }
