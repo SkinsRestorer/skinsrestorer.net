@@ -8,7 +8,7 @@ import sharp from "sharp";
 import type { StaticImageManifest } from "../../src/lib/static-images";
 import {
   nodeFiles,
-  toolFilesLayer,
+  ToolFiles,
   toolOperation as operation,
   walkFiles,
 } from "./runtime";
@@ -169,4 +169,4 @@ const makeDirectory = nodeFiles.makeDirectory;
 const exists = nodeFiles.exists;
 const removeFile = nodeFiles.remove;
 const listFiles = (directory: string) =>
-  walkFiles(directory).pipe(Effect.provide(toolFilesLayer));
+  walkFiles(directory).pipe(Effect.provideService(ToolFiles, nodeFiles));

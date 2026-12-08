@@ -203,9 +203,11 @@ export function readHttpJson<A>(
   });
 }
 
-export const httpClientLayer = Layer.succeed(HttpClient, {
+export const httpClient = HttpClient.of({
   fetch: (input, init) => fetch(input, init),
 });
+
+export const httpClientLayer = Layer.succeed(HttpClient, httpClient);
 
 /** Promise interop belongs to framework, browser, and command entry points. */
 export async function runHttpEffect<A, E>(

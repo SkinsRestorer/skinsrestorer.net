@@ -927,7 +927,7 @@
     "src/components/studio/draft-recovery.tsx": "7c81d049eca2e8a574e18b7bf829569b3d4bde99d3e989cfcfcf87df141ad366",
     "src/components/advanced-options.tsx": "9a0789017f818133baf967d67040fb45b00ab1efe86ba1085704f8800fae5d81",
     "src/components/cape-support-fields.tsx": "4324e900c11c18eea871c48bec6cd00a6e085b88077259921d7c4ddaaa9a827f",
-    "src/lib/effect-http.ts": "b4870ec4960a9bcdfc72d821d0793c7ba9a6c262624fa6148c2ca217c13d9f1e",
+    "src/lib/effect-http.ts": "795580f7e8df919dc11d8c30877e2ff05c96df943d88a25910cb3881bdc89545",
     "src/lib/latest-effect.ts": "7f8bb3f15e933f776bf45364f1570d3c52bdb50163ddb4f277416eb57ef37503",
     "src/lib/hooks/use-latest-effect.ts": "bef839045ba1e5f208479ff9ff139cf59569a549794ccb6367af5f4f05af427c",
     "src/lib/hooks/use-studio-generation.ts": "ba6b1f57addbe38984ed2f06ff1965213c80b9eccc4f109ab1b5192ee1ef0b07",

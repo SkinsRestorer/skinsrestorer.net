@@ -4,7 +4,7 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useMemo } from "react";
-import { httpClientLayer } from "../effect-http";
+import { HttpClient, httpClient } from "../effect-http";
 import { loadGalleryEffect, type GallerySkin } from "../skin-gallery";
 
 export type GalleryState =
@@ -28,7 +28,7 @@ const galleryAtom = Atom.make(
     loadedCatalog
       ? Effect.succeed(loadedCatalog)
       : loadGalleryEffect().pipe(
-          Effect.provide(httpClientLayer),
+          Effect.provideService(HttpClient, httpClient),
           Effect.tap((skins) =>
             Effect.sync(() => {
               loadedCatalog = skins;

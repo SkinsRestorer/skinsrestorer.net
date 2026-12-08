@@ -5,12 +5,7 @@ import { Console, Effect, Schema } from "effect";
 import { fromCrossJSON, toJSONAsync, type SerovalNode } from "seroval";
 import { type Plugin, preview } from "vite";
 import { readHttpText, runHttpEffect } from "../src/lib/effect-http.ts";
-import {
-  nodeFiles,
-  ToolError,
-  toolFilesLayer,
-  walkFiles,
-} from "./lib/runtime.ts";
+import { nodeFiles, ToolError, ToolFiles, walkFiles } from "./lib/runtime.ts";
 
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
@@ -77,7 +72,7 @@ export function staticDocsMetadata(): Plugin {
                 if (!origin)
                   throw new Error("Metadata preview URL is unavailable");
                 const files = yield* walkFiles(output).pipe(
-                  Effect.provide(toolFilesLayer),
+                  Effect.provideService(ToolFiles, nodeFiles),
                 );
                 const pages = files
                   .map((file) => relative(output, file).replaceAll("\\", "/"))
