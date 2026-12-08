@@ -257,10 +257,6 @@
     "typescript/consistent-type-definitions": ["error", "interface"],
     // Consistent return can require an explicit return undefined.
     "unicorn/no-useless-undefined": "off",
-    // These utilities have a direct calling convention.
-    "effecttsgo/missing-pipeable-signature": "off",
-    // Conflicts with the configured type-aware nullish coalescing rule and JSX truthiness.
-    "effecttsgo/strict-boolean-expressions": "off",
 
     // Style rules promoted to errors.
     "eslint/default-param-last": "error",
@@ -454,7 +450,6 @@
     "effecttsgo/scope-in-layer-effect": "error",
     "effecttsgo/try-catch-in-effect-gen": "error",
     "effecttsgo/unknown-in-effect-catch": "error",
-    "eslint/no-useless-assignment": "error",
     "effecttsgo/promise-race-in-effect": "error"
   },
   "overrides": [
