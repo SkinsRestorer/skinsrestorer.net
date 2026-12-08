@@ -1,5 +1,5 @@
 import { errorMessage, message, type Message } from "@/lib/messages";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { encodePngSync } from "./png";
 import type { SkinVariant } from "./skin";
 import {
@@ -272,6 +272,7 @@ export class EditorSession {
     const locks = this.locks;
     if (!locks) return undefined;
     let release!: () => void;
+    // oxlint-disable-next-line effecttsgo/new-promise -- Web Locks holds the lock until the callback's Promise settles, and release() must settle it synchronously.
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
@@ -435,7 +436,7 @@ export class EditorSession {
       } catch (cause) {
         // A failed read, such as a busy disk, ends this attempt. Without the
         // skin, Discard would keep the draft's pixels as if they were saved.
-        if (cause instanceof SkinLibraryError && cause.reason !== "damaged")
+        if (Schema.is(SkinLibraryError)(cause) && cause.reason !== "damaged")
           throw cause;
         // The skin was removed or cannot be read. Continue the draft as new
         // work, so saving creates a skin instead of failing.
@@ -470,7 +471,7 @@ export class EditorSession {
       }
     } catch (cause) {
       unlock();
-      if (!(cause instanceof SkinNotFoundError)) throw cause;
+      if (!Schema.is(SkinNotFoundError)(cause)) throw cause;
       this.forget(draft.id);
       return "missing";
     }
@@ -527,7 +528,7 @@ export class EditorSession {
         ),
       );
     } catch (cause) {
-      if (!(cause instanceof SkinNotFoundError)) throw cause;
+      if (!Schema.is(SkinNotFoundError)(cause)) throw cause;
     }
     this.forget(draft.id);
     return skin;
@@ -813,9 +814,9 @@ export class EditorSession {
         };
       });
     } catch (cause) {
-      if (cause instanceof SkinChangedError)
+      if (Schema.is(SkinChangedError)(cause))
         return { kind: "changed", skin: cause.skin };
-      if (cause instanceof SkinNotFoundError) return { kind: "removed" };
+      if (Schema.is(SkinNotFoundError)(cause)) return { kind: "removed" };
       return { kind: "failed", message: errorMessage(cause) };
     } finally {
       this.set({ busy: false });
@@ -826,7 +827,7 @@ export class EditorSession {
 /** The database did not open, so no later write can work. */
 function isLibraryGone(cause: unknown) {
   return (
-    cause instanceof SkinLibraryError &&
+    Schema.is(SkinLibraryError)(cause) &&
     (cause.reason === "unavailable" || cause.reason === "newer")
   );
 }

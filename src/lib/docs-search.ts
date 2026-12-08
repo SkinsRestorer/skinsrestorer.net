@@ -1,5 +1,5 @@
 import { createFromSource } from "fumadocs-core/search/server";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import type { Locale } from "./i18n";
 import { source } from "./source";
 
@@ -14,7 +14,7 @@ const searchAPI = createFromSource(source, {
   search: { groupBy: { properties: ["page_id"], maxResult: 3 } },
 });
 
-const decodeExport = Schema.decodeUnknownSync(
+const decodeExport = Schema.decodeUnknownEffect(
   Schema.Struct({
     type: Schema.Literal("i18n"),
     data: Schema.Record(Schema.String, Schema.Unknown),
@@ -22,10 +22,15 @@ const decodeExport = Schema.decodeUnknownSync(
 );
 
 /** Export one locale, so the browser downloads and builds only its index. */
-export async function getDocsSearchIndex(locale: Locale) {
-  const exported = decodeExport(await searchAPI.export());
-  return Response.json({
-    type: "i18n",
-    data: { [locale]: exported.data[locale] },
-  });
+export function getDocsSearchIndex(locale: Locale) {
+  return Effect.runPromise(
+    Effect.gen(function* () {
+      const raw = yield* Effect.promise(() => searchAPI.export());
+      const exported = yield* decodeExport(raw);
+      return Response.json({
+        type: "i18n",
+        data: { [locale]: exported.data[locale] },
+      });
+    }),
+  );
 }

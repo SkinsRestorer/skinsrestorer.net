@@ -1,5 +1,5 @@
 import { errorMessage, message, type Message } from "@/lib/messages";
-import { Effect } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { abortable, LatestEffect } from "./latest-effect";
 import { readPngSize } from "./png";
 import type { SkinImageError, SkinVariant } from "./skin";
@@ -177,11 +177,15 @@ export class SkinSelectionStore {
     if (!first) return;
     this.select(first, { origin: "file" });
     if (rest.length === 0 || !this.deps.library) return;
-    const firstKept = new Promise<boolean>((resolve) => {
-      this.firstKept = { token: this.token, done: resolve };
-    });
+    const firstKept = Deferred.makeUnsafe<boolean>();
+    this.firstKept = {
+      token: this.token,
+      done: (kept) => {
+        Deferred.doneUnsafe(firstKept, Effect.succeed(kept));
+      },
+    };
     void Promise.all([
-      firstKept,
+      firstKept.pipe(Deferred.await, Effect.runPromise),
       Promise.allSettled(rest.map((file) => this.keepFile(file))),
     ]).then(([keptFirst, results]) => {
       const kept =
@@ -388,7 +392,7 @@ export class SkinSelectionStore {
           },
           onFailure: ({ cause }) => {
             this.variantPending = false;
-            if (cause instanceof SkinNotFoundError)
+            if (Schema.is(SkinNotFoundError)(cause))
               this.update(token, {
                 keep: { kind: "removed" },
                 skinId: undefined,

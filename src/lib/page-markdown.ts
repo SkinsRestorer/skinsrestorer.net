@@ -26,7 +26,7 @@ export async function loadMarkdown(url: string) {
             ),
       ),
       Effect.mapError((cause) =>
-        cause instanceof MarkdownLoadError
+        Schema.is(MarkdownLoadError)(cause)
           ? cause
           : MarkdownLoadError.make({ url, cause }),
       ),

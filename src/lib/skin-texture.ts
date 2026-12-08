@@ -73,7 +73,7 @@ const downloadTextureEffect = Effect.fn("Skin.downloadTexture")(function* (
   const { hash, url } = yield* Effect.try({
     try: () => parseTextureReference(reference),
     catch: (cause) =>
-      cause instanceof TextureImportError
+      Schema.is(TextureImportError)(cause)
         ? cause
         : TextureImportError.make({
             ...messageFields("texture.invalidTexture"),

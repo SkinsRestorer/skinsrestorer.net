@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Deferred, Effect, Schema } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
 /**
@@ -39,19 +39,13 @@ export class LatestEffect {
   private readonly atom = Atom.keepAlive(latestEffectAtom());
 
   /** Start `job`. The Promise settles when the job ends or is interrupted. */
-  run(job: Effect.Effect<void>) {
-    return new Promise<void>((resolve) => {
-      this.registry.set(
-        this.atom,
-        job.pipe(
-          Effect.ensuring(
-            Effect.sync(() => {
-              resolve();
-            }),
-          ),
-        ),
-      );
-    });
+  run(job: Effect.Effect<void>): Promise<void> {
+    const done = Deferred.makeUnsafe<undefined>();
+    this.registry.set(
+      this.atom,
+      job.pipe(Effect.ensuring(Deferred.succeed(done, undefined))),
+    );
+    return done.pipe(Deferred.await, Effect.runPromise);
   }
 
   cancel() {

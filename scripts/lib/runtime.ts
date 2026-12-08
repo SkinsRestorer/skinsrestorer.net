@@ -14,6 +14,7 @@ import {
   Cause,
   Console,
   Context,
+  Deferred,
   Effect,
   Exit,
   Fiber,
@@ -118,21 +119,19 @@ export function withTemporaryDirectory<A, E, R>(
  * Windows does not kill grandchildren with their parent, so a killed
  * `cmd.exe` would leave the JVM it started running.
  */
-async function killTree(pid: number | undefined, kill: () => void) {
-  if (process.platform !== "win32" || pid === undefined) {
-    kill();
-    return;
-  }
-  await new Promise<void>((resolve) => {
+function killTree(pid: number | undefined, kill: () => void) {
+  if (process.platform !== "win32" || pid === undefined)
+    return Effect.sync(kill);
+  return Effect.callback<undefined>((resume) => {
     const taskkill = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
       stdio: "ignore",
     });
     taskkill.once("error", () => {
       kill();
-      resolve();
+      resume(Effect.undefined);
     });
     taskkill.once("close", () => {
-      resolve();
+      resume(Effect.undefined);
     });
   });
 }
@@ -146,28 +145,30 @@ export const runChild = Effect.fn("Docs.runChild")(function* (
   return yield* Effect.acquireUseRelease(
     toolTry("start compiler", () => {
       const child = spawn(command, args, { cwd, stdio: "inherit" });
-      const exit = new Promise<number>((resolve, reject) => {
-        child.once("error", reject);
-        child.once("close", (code) => {
-          resolve(code ?? 1);
-        });
+      // Listen before an early spawn error can be emitted.
+      const exit = Deferred.makeUnsafe<number, Error>();
+      child.once("error", (cause) => {
+        Deferred.doneUnsafe(exit, Effect.fail(cause));
       });
-      // Register rejection handling before an early spawn error can escape.
-      void exit.catch(() => {});
+      child.once("close", (code) => {
+        Deferred.doneUnsafe(exit, Effect.succeed(code ?? 1));
+      });
       return { child, exit };
     }),
     ({ exit }) =>
-      Effect.tryPromise({
-        try: () => exit,
-        catch: (cause) => ToolError.make({ operation: "run compiler", cause }),
-      }),
+      exit.pipe(
+        Deferred.await,
+        Effect.mapError((cause) =>
+          ToolError.make({ operation: "run compiler", cause }),
+        ),
+      ),
     ({ child, exit }) =>
-      Effect.promise(async () => {
+      Effect.gen(function* () {
         if (child.exitCode === null && child.signalCode === null)
-          await killTree(child.pid, () => {
+          yield* killTree(child.pid, () => {
             child.kill("SIGKILL");
           });
-        await exit.catch(() => {});
+        yield* exit.pipe(Deferred.await, Effect.ignore);
       }),
   );
 });

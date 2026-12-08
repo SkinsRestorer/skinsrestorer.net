@@ -8,7 +8,7 @@ import {
 } from "@/lib/messages";
 
 import { useAtom, useAtomValue } from "@effect/atom-react";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { analytics } from "@/lib/analytics";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
@@ -75,7 +75,7 @@ const migrationAtom = Atom.keepAlive(
 /** Another tab upgraded or closed the database for this page. */
 function needsReload(cause: unknown) {
   return (
-    cause instanceof SkinLibraryError &&
+    Schema.is(SkinLibraryError)(cause) &&
     (cause.reason === "closed" || cause.reason === "newer")
   );
 }

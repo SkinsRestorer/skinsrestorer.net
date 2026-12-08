@@ -36,6 +36,8 @@ const catalogSchema = Schema.Struct({
   skins: Schema.Array(Schema.Unknown),
 });
 
+const decodeCatalog = Schema.decodeUnknownOption(catalogSchema);
+
 const decodeEntry = Schema.decodeUnknownOption(
   Schema.Struct({
     skinId: Schema.String,
@@ -46,7 +48,7 @@ const decodeEntry = Schema.decodeUnknownOption(
 );
 
 // The base64 `value` of a gallery entry: Minecraft's textures property.
-const decodeTextures = Schema.decodeUnknownSync(
+const decodeTextures = Schema.decodeUnknownOption(
   Schema.fromJsonString(
     Schema.Struct({
       textures: Schema.Struct({
@@ -69,7 +71,9 @@ export interface GalleryCatalog {
 
 /** Decode catalog metadata, accepting only Minecraft texture URLs. */
 export function parseGalleryCatalog(input: unknown): GalleryCatalog {
-  return galleryEntries(Schema.decodeUnknownSync(catalogSchema)(input));
+  const catalog = decodeCatalog(input);
+  if (catalog._tag === "None") throw new Error("Invalid gallery catalog.");
+  return galleryEntries(catalog.value);
 }
 
 /** One checked entry, or undefined when it is invalid or unsafe. */
@@ -87,7 +91,9 @@ function galleryEntry(input: unknown): GallerySkin | undefined {
   )
     return undefined;
   try {
-    const texture = decodeTextures(atob(skin.value)).textures.SKIN;
+    const textures = decodeTextures(atob(skin.value));
+    if (textures._tag === "None") return undefined;
+    const texture = textures.value.textures.SKIN;
     const { url } = parseTextureReference(texture.url);
     const model = texture.metadata?.model;
     if (model !== undefined && model !== "slim" && model !== "classic")

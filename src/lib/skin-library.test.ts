@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { IDBFactory } from "fake-indexeddb";
 import { encodePngSync } from "./png";
 import { createTemplate, exportSkinPng, pixelOffset } from "./skin-document";
@@ -149,19 +149,19 @@ test("prepares exact bytes, hashes, and canonical keys outside transactions", as
 
 test("rejects files that are not skin PNGs or are larger than 5 MB", async () => {
   const notPng = await failure(prepare(new Blob(["hello"])));
-  assert.ok(notPng instanceof SkinLibraryError);
+  assert.ok(Schema.is(SkinLibraryError)(notPng));
   assert.equal(notPng.reason, "invalid");
   const wide = await failure(
     prepare(
       new Blob([encodePngSync(new Uint8ClampedArray(64 * 16 * 4), 64, 16)]),
     ),
   );
-  assert.ok(wide instanceof SkinLibraryError);
+  assert.ok(Schema.is(SkinLibraryError)(wide));
   assert.match(wide.message, /64×16/u);
   const large = await failure(
     prepare(new Blob([new Uint8Array(5 * 1024 * 1024 + 1)])),
   );
-  assert.ok(large instanceof SkinLibraryError);
+  assert.ok(Schema.is(SkinLibraryError)(large));
   assert.match(large.message, /5 MB/u);
 });
 
@@ -310,7 +310,7 @@ test("two tabs keep separate drafts and saves conflict on pixels and on model", 
       }),
     ),
   );
-  assert.ok(conflict instanceof SkinChangedError);
+  assert.ok(Schema.is(SkinChangedError)(conflict));
   assert.equal(conflict.skin.current.variant, "slim");
   // The failed save left tab A's draft in place.
   const after = await runIn(a, (library) => library.list);
@@ -358,7 +358,7 @@ test("a recovered draft moves to a new session owned by the editor", async () =>
       library.continueSession("old", { ...old, id: "x" }),
     ),
   );
-  assert.ok(missing instanceof SkinNotFoundError);
+  assert.ok(Schema.is(SkinNotFoundError)(missing));
 });
 
 test("removing a skin removes its sessions, and undo restores both", async () => {
@@ -392,7 +392,7 @@ test("removing a skin removes its sessions, and undo restores both", async () =>
       }),
     ),
   );
-  assert.ok(missing instanceof SkinNotFoundError);
+  assert.ok(Schema.is(SkinNotFoundError)(missing));
   await runIn(b, (library) => library.restore(removed));
   const listing = await runIn(a, (library) => library.list);
   assert.equal(listing.skins[0]?.id, skin.id);
@@ -500,7 +500,7 @@ test("damaged records are reported and can be removed, never overwritten", async
   const damaged = await failure(
     runIn(client, (library) => library.get("broken")),
   );
-  assert.ok(damaged instanceof SkinLibraryError);
+  assert.ok(Schema.is(SkinLibraryError)(damaged));
   assert.equal(damaged.reason, "damaged");
   const [record] = listing.damaged;
   assert.ok(record);
@@ -523,7 +523,7 @@ test("unavailable, newer, and full storage fail with typed errors", async () => 
   );
   clients.push(blocked);
   const unavailable = await failure(runIn(blocked, (library) => library.list));
-  assert.ok(unavailable instanceof SkinLibraryError);
+  assert.ok(Schema.is(SkinLibraryError)(unavailable));
   assert.equal(unavailable.reason, "unavailable");
 
   const { factory, tab } = browser();
@@ -535,13 +535,13 @@ test("unavailable, newer, and full storage fail with typed errors", async () => 
     };
   });
   const newer = await failure(runIn(tab(), (library) => library.list));
-  assert.ok(newer instanceof SkinLibraryError);
+  assert.ok(Schema.is(SkinLibraryError)(newer));
   assert.equal(newer.reason, "newer");
 
   const full = browser();
   const client = full.tab(quotaFactory(full.factory));
   const error = await failure(addSkin(client, await prepare(await skinPng(1))));
-  assert.ok(error instanceof SkinLibraryError);
+  assert.ok(Schema.is(SkinLibraryError)(error));
   assert.equal(error.reason, "full");
   // Nothing was half written.
   const listing = await runIn(full.tab(), (library) => library.list);
