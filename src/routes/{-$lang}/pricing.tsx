@@ -69,7 +69,7 @@ function PricingPage() {
                 <div className="flex size-10 items-center justify-center rounded-lg bg-muted">
                   <Users className="size-5" />
                 </div>
-                <CardTitle className="text-xl">
+                <CardTitle size="lg">
                   <h2>{t("pricing.free")}</h2>
                 </CardTitle>
               </div>
@@ -106,14 +106,14 @@ function PricingPage() {
           </Card>
 
           {/* Supporter Plan */}
-          <Card className="relative flex flex-col border-primary/50 shadow-lg shadow-primary/5">
+          <Card variant="featured" className="relative flex flex-col">
             <div className="absolute inset-x-0 -top-px mx-auto h-px w-3/4 bg-linear-to-r from-transparent via-primary to-transparent" />
             <CardHeader>
               <div className="mb-2 flex items-center gap-3">
                 <div className="flex size-10 items-center justify-center rounded-lg bg-primary/10">
                   <Heart className="size-5 text-primary" />
                 </div>
-                <CardTitle className="text-xl">
+                <CardTitle size="lg">
                   <h2>{t("pricing.supporter")}</h2>
                 </CardTitle>
               </div>
@@ -199,7 +199,7 @@ function PricingPage() {
             <CardHeader>
               <div className="mb-2 flex items-center gap-3">
                 <SiKofi aria-hidden className="size-5" />
-                <CardTitle className="text-xl">
+                <CardTitle size="lg">
                   <h3>Ko-fi</h3>
                 </CardTitle>
               </div>
@@ -224,7 +224,7 @@ function PricingPage() {
             <CardHeader>
               <div className="mb-2 flex items-center gap-3">
                 <SiBitcoin aria-hidden className="size-5" />
-                <CardTitle className="text-xl">
+                <CardTitle size="lg">
                   <h3>{t("pricing.crypto")}</h3>
                 </CardTitle>
               </div>
