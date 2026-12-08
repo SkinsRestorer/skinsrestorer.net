@@ -33,7 +33,7 @@ After making changes, run `bun run check` and fix all errors.
 
 ## UI lint policy
 
-`@shadcn/lint` and `better-tailwindcss` enforce these rules in `.oxlintrc.json`.
+`@shadcn/lint` and `better-tailwindcss` enforce these rules in `.oxlintrc.json`. `scripts/ui-lint-ratchet.test.ts` fails when an exception list grows. Lower its baseline when you remove an exception.
 
 - Use a component's variants and sizes before you add a `className` restyle. If several call sites need the same restyle, add a variant in `components/ui`.
 - Do not use arbitrary variants such as `[&>svg]:size-4` on components, or the important modifier (`gap-0!`). They fight the primitive's own classes.
