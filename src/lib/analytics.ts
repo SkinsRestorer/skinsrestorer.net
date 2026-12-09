@@ -73,12 +73,15 @@ function postHogConfig(): Partial<PostHogConfig> {
   };
 }
 
+// PostHog names its entries ph_<token>_* and ph_<feature>_<token>, such as
+// ph_conv_<token>.
 function removePostHogEntries(storage: Storage, token: string) {
-  const prefix = `ph_${token}_`;
   const keys = Array.from({ length: storage.length }, (_, index) =>
     storage.key(index),
   );
-  for (const key of keys) if (key?.startsWith(prefix)) storage.removeItem(key);
+  for (const key of keys) {
+    if (key?.startsWith("ph_") && key.includes(token)) storage.removeItem(key);
+  }
 }
 
 /**
