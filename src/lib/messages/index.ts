@@ -108,6 +108,7 @@ interface LocalizedErrorFields {
 
 // oxlint-disable-next-line effecttsgo/extends-native-error -- This is the base for synchronous UI errors and preserves subclass identity.
 export class MessageError extends Error implements LocalizedErrorFields {
+  override readonly name: string = "MessageError";
   readonly messageKey: MessageKey;
   readonly messageValues?: MessageValues;
   constructor(key: MessageKey, values?: MessageValues) {

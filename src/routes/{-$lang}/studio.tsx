@@ -15,14 +15,16 @@ export const Route = createFileRoute("/{-$lang}/studio")({
       titleKey: "studio.title",
       descriptionKey: "seo.studioDescription",
     }),
-  component: function Page() {
-    const search = Route.useSearch();
-    // Prerendered HTML has no query: apply it after hydration.
-    const hydrated = useHydrated();
-    return (
-      <HomeLayout>
-        <SkinStudio entry="studio" search={hydrated ? search : noSearch} />
-      </HomeLayout>
-    );
-  },
+  component: StudioPage,
 });
+
+function StudioPage() {
+  const search = Route.useSearch();
+  // Prerendered HTML has no query: apply it after hydration.
+  const hydrated = useHydrated();
+  return (
+    <HomeLayout>
+      <SkinStudio entry="studio" search={hydrated ? search : noSearch} />
+    </HomeLayout>
+  );
+}

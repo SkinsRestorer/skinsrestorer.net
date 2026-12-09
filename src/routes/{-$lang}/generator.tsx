@@ -15,14 +15,16 @@ export const Route = createFileRoute("/{-$lang}/generator")({
       titleKey: "generator.title",
       descriptionKey: "generator.description",
     }),
-  component: function Page() {
-    const search = Route.useSearch();
-    // Prerendered HTML has no query: apply it after hydration.
-    const hydrated = useHydrated();
-    return (
-      <HomeLayout>
-        <SkinStudio entry="generator" search={hydrated ? search : noSearch} />
-      </HomeLayout>
-    );
-  },
+  component: GeneratorPage,
 });
+
+function GeneratorPage() {
+  const search = Route.useSearch();
+  // Prerendered HTML has no query: apply it after hydration.
+  const hydrated = useHydrated();
+  return (
+    <HomeLayout>
+      <SkinStudio entry="generator" search={hydrated ? search : noSearch} />
+    </HomeLayout>
+  );
+}

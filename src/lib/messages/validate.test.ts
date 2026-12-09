@@ -116,6 +116,7 @@ test("unused key detection reads quoted keys", () => {
     "const label = 'home.title';",
   ];
   assert.deepEqual(findUnusedKeys(keys, sources), ["home.old"]);
+  // oxlint-disable-next-line eslint/no-template-curly-in-string -- The string is source text that contains a template literal.
   assert.deepEqual(findUnusedKeys(["editor.face"], ["t(`editor.${next}`)"]), [
     "editor.face",
   ]);

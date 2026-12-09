@@ -9,11 +9,11 @@ import { useLatestEffect } from "./use-latest-effect";
 registerDom();
 
 function deferred<A>() {
-  let resolve!: (value: A) => void;
-  const promise = new Promise<A>((yes) => {
-    resolve = yes;
+  let settle!: (value: A) => void;
+  const promise = new Promise<A>((resolve) => {
+    settle = resolve;
   });
-  return { promise, resolve };
+  return { promise, resolve: settle };
 }
 
 let latest: ReturnType<typeof useLatestEffect> | undefined;

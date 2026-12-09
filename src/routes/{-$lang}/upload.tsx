@@ -15,14 +15,16 @@ export const Route = createFileRoute("/{-$lang}/upload")({
       titleKey: "upload.title",
       descriptionKey: "seo.uploadDescription",
     }),
-  component: function Page() {
-    const search = Route.useSearch();
-    // Prerendered HTML has no query: apply it after hydration.
-    const hydrated = useHydrated();
-    return (
-      <HomeLayout>
-        <SkinStudio entry="upload" search={hydrated ? search : noSearch} />
-      </HomeLayout>
-    );
-  },
+  component: UploadPage,
 });
+
+function UploadPage() {
+  const search = Route.useSearch();
+  // Prerendered HTML has no query: apply it after hydration.
+  const hydrated = useHydrated();
+  return (
+    <HomeLayout>
+      <SkinStudio entry="upload" search={hydrated ? search : noSearch} />
+    </HomeLayout>
+  );
+}
