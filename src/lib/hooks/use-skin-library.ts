@@ -97,7 +97,9 @@ export function downloadSkin(png: Blob, name: string) {
   setTimeout(() => {
     URL.revokeObjectURL(url);
   }, 0);
-  void analytics.capture("skin_library_action", { action: "download" });
+  void analytics.capture("skin_library_action_completed", {
+    action: "download",
+  });
 }
 
 /**
@@ -186,13 +188,13 @@ export function useSkinLibrary() {
 
   const act = useCallback(
     async <A>(
-      action: AnalyticsEvents["skin_library_action"]["action"],
+      action: AnalyticsEvents["skin_library_action_completed"]["action"],
       run: (client: LibraryClient) => Promise<A>,
     ): Promise<A | undefined> => {
       if (!client) return undefined;
       try {
         const result = await run(client);
-        void analytics.capture("skin_library_action", { action });
+        void analytics.capture("skin_library_action_completed", { action });
         return result;
       } catch (cause) {
         toast.error(t.error(cause));

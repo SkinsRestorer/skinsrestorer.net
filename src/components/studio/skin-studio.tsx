@@ -335,7 +335,9 @@ export function SkinStudio(props: {
     store.selectSkin(skin);
     dropSkinReference();
     setDrawer(false);
-    void analytics.capture("skin_library_action", { action: "select" });
+    void analytics.capture("skin_library_action_completed", {
+      action: "select",
+    });
   };
 
   const selectFiles = (files: readonly File[]) => {

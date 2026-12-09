@@ -15,17 +15,24 @@ export type OutboundCategory =
 
 /**
  * Every custom PostHog event the site sends, with its properties. Names
- * follow `object_action` in the past tense. The older names stay as they are,
- * so their history keeps working in PostHog.
+ * follow `object_action` in the past tense. Events sent before December 2026
+ * use older names: docs_page_rated was on_rate_docs,
+ * language_suggestion_answered was language_suggestion, and
+ * skin_library_action_completed was skin_library_action. Query both names
+ * for history across the rename.
  */
 export interface AnalyticsEvents {
-  on_rate_docs: {
+  docs_page_rated: {
     url: string;
     version: string;
     opinion: "good" | "bad";
     message: string;
   };
-  language_suggestion: { from: Locale; to: Locale; outcome: LanguageAnswer };
+  language_suggestion_answered: {
+    from: Locale;
+    to: Locale;
+    outcome: LanguageAnswer;
+  };
   skin_command_generated: {
     /** The generation status, or "stopped" when the visitor stopped waiting. */
     outcome: string;
@@ -35,7 +42,7 @@ export interface AnalyticsEvents {
     page: StudioEntry;
     duration_ms: number;
   };
-  skin_library_action: {
+  skin_library_action_completed: {
     action:
       | "select"
       | "download"

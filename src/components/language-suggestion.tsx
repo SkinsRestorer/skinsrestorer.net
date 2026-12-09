@@ -53,7 +53,7 @@ export function LanguageSuggestion() {
       if (settled) return;
       settled = true;
       recordLanguageAnswer(storage, outcome);
-      void analytics.capture("language_suggestion", {
+      void analytics.capture("language_suggestion_answered", {
         from: locale,
         to: target,
         outcome,

@@ -124,7 +124,7 @@ export function Feedback({
     const feedback = { opinion, message: message.trim() };
     setSending(true);
     setFailed(false);
-    const sent = await analytics.capture("on_rate_docs", {
+    const sent = await analytics.capture("docs_page_rated", {
       url,
       version,
       ...feedback,

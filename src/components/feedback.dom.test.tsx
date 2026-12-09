@@ -118,7 +118,7 @@ test("a rating with a message is sent, remembered, and thanked", async () => {
 
     assert.deepEqual(sent, [
       {
-        event: "on_rate_docs",
+        event: "docs_page_rated",
         properties: {
           url,
           version,
