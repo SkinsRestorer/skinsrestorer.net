@@ -277,6 +277,7 @@ export default function IndexPage() {
     <div className="flex w-full flex-col">
       <section
         aria-labelledby="home-title"
+        data-analytics-placement="home_hero"
         className="mx-auto grid w-full max-w-6xl items-center gap-10 px-4 pt-10 pb-16 sm:px-6 md:pt-14 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-14 lg:px-8 lg:pt-16 lg:pb-20"
       >
         <div className="flex flex-col items-start gap-6">
@@ -326,6 +327,7 @@ export default function IndexPage() {
       <section
         id="installation"
         aria-labelledby="installation-title"
+        data-analytics-placement="home_installation"
         className="scroll-mt-20 border-y bg-muted/40"
       >
         <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-16 sm:px-6 lg:px-8">
@@ -424,6 +426,7 @@ export default function IndexPage() {
 
       <section
         aria-labelledby="commands-title"
+        data-analytics-placement="home_commands"
         className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-16 sm:px-6 lg:px-8"
       >
         <SectionHeading
@@ -500,7 +503,11 @@ export default function IndexPage() {
         </div>
       </section>
 
-      <section aria-labelledby="faq-title" className="border-t">
+      <section
+        aria-labelledby="faq-title"
+        data-analytics-placement="home_faq"
+        className="border-t"
+      >
         <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 py-16 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] lg:items-start lg:px-8">
           <SectionHeading id="faq-title" title={t("home.questions")}>
             {t.rich("home.faqIntro", {
@@ -511,7 +518,11 @@ export default function IndexPage() {
         </div>
       </section>
 
-      <section aria-labelledby="community-title" className="border-t">
+      <section
+        aria-labelledby="community-title"
+        data-analytics-placement="home_community"
+        className="border-t"
+      >
         <div className="mx-auto grid w-full max-w-6xl gap-12 px-4 py-16 sm:px-6 lg:grid-cols-2 lg:items-start lg:px-8">
           <div className="flex flex-col items-start gap-6">
             <SectionHeading id="community-title" title={t("home.builtOpen")}>

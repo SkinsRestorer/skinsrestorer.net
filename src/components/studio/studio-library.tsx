@@ -346,6 +346,7 @@ export function StudioLibrary(props: {
                   ref={emptyAction}
                   size="sm"
                   onClick={props.commands.upload}
+                  data-no-dead-click
                 >
                   <Upload data-icon="inline-start" />
                   {t("library.uploadPng")}

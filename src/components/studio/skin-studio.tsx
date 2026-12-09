@@ -724,7 +724,8 @@ export function SkinStudio(props: {
                       </EmptyTitle>
                     </EmptyHeader>
                     <div className="flex flex-wrap justify-center gap-2">
-                      <Button onClick={commands.upload}>
+                      {/* The native file picker changes nothing on the page. */}
+                      <Button onClick={commands.upload} data-no-dead-click>
                         <Upload data-icon="inline-start" />
                         {t("studio.uploadSkin")}
                       </Button>
@@ -740,6 +741,7 @@ export function SkinStudio(props: {
                         <Button
                           variant="outline"
                           onClick={commands.openSkinFile}
+                          data-no-dead-click
                         >
                           <FileArchive data-icon="inline-start" />
                           {t("library.openSkinFile")}

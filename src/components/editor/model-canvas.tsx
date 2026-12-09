@@ -535,6 +535,8 @@ export function ModelCanvas(
           key={attempt}
           ref={canvasRef}
           hidden={!!failure}
+          // Dragging turns the model on the canvas, which PostHog cannot see.
+          data-no-dead-click
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The model is drawn on a WebGL canvas, so it cannot be an <img>.
           role="img"
           aria-label={

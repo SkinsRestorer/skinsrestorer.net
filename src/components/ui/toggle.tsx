@@ -10,7 +10,10 @@ const toggleVariants = cva(
     variants: {
       variant: {
         default: "bg-transparent",
-        outline: "border border-input bg-transparent hover:bg-muted",
+        // The pressed item needs more than the hover background, or visitors
+        // cannot tell which option is chosen and click it again.
+        outline:
+          "border border-input bg-transparent hover:bg-muted aria-pressed:bg-primary/10 aria-pressed:inset-ring aria-pressed:inset-ring-primary aria-pressed:hover:bg-primary/15",
       },
       size: {
         default:

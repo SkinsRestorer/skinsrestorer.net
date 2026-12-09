@@ -210,6 +210,8 @@ export function SkinView(props: {
       aria-roledescription={t("studio.3dModel")}
       aria-label={props.label}
       tabIndex={failed ? undefined : 0}
+      // Dragging turns the model on the canvas, which PostHog cannot see.
+      data-no-dead-click
       onKeyDown={(event) => {
         const step = { ArrowLeft: -0.3, ArrowRight: 0.3 }[event.key];
         const viewer = viewerRef.current;

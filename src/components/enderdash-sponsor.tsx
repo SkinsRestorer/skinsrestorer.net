@@ -29,6 +29,7 @@ export function EnderDashSponsor({
         className,
       )}
       aria-label={t("common.sponsor")}
+      data-analytics-placement={`sponsor_${placement.replace("-", "_")}`}
     >
       <Image
         src="/assets/sponsors/enderdash-logo.png"

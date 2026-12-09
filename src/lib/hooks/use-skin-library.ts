@@ -1,5 +1,6 @@
 "use client";
 
+import type { AnalyticsEvents } from "@/lib/analytics-events";
 import {
   errorMessage,
   message,
@@ -185,7 +186,7 @@ export function useSkinLibrary() {
 
   const act = useCallback(
     async <A>(
-      action: string,
+      action: AnalyticsEvents["skin_library_action"]["action"],
       run: (client: LibraryClient) => Promise<A>,
     ): Promise<A | undefined> => {
       if (!client) return undefined;

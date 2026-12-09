@@ -68,7 +68,7 @@ test("without a choice, PostHog is not loaded and events are not sent", async ()
   const { analytics, loads, allowed, calls } = setup();
   analytics.startIfAllowed();
   assert.equal(analytics.getConsent(), "pending");
-  assert.equal(await analytics.capture("on_rate_docs"), false);
+  assert.equal(await analytics.capture("editor_exported_png"), false);
   await settle();
   assert.equal(loads(), 0);
   assert.equal(allowed(), 0);
@@ -86,10 +86,10 @@ test("a stored decline keeps PostHog unloaded", async () => {
 test("a stored allow loads and initializes PostHog once", async () => {
   const { analytics, loads, calls, allowed } = setup("1");
   analytics.startIfAllowed();
-  assert.equal(await analytics.capture("on_rate_docs"), true);
+  assert.equal(await analytics.capture("editor_exported_png"), true);
   assert.equal(loads(), 1);
   assert.equal(allowed(), 1);
-  assert.deepEqual(calls, ["init phc_test", "capture on_rate_docs"]);
+  assert.deepEqual(calls, ["init phc_test", "capture editor_exported_png"]);
 });
 
 test("allowing stores the choice, notifies listeners, and starts PostHog", async () => {
@@ -114,7 +114,7 @@ test("declining after allowing stops capture, session replay, and Ahrefs", async
   analytics.decline();
   assert.equal(items.get(CONSENT_STORAGE_KEY), "0");
   assert.equal(declined(), 1);
-  assert.equal(await analytics.capture("on_rate_docs"), false);
+  assert.equal(await analytics.capture("editor_exported_png"), false);
   assert.deepEqual(calls, ["init phc_test", "opt_out", "stop_recording"]);
   // Allowing again restarts the same instance instead of a second init.
   analytics.allow();
@@ -143,7 +143,7 @@ test("a decline in another tab stops analytics in this tab", async () => {
   assert.equal(analytics.getConsent(), "denied");
   assert.equal(notified, 1);
   assert.equal(declined(), 1);
-  assert.equal(await analytics.capture("on_rate_docs"), false);
+  assert.equal(await analytics.capture("editor_exported_png"), false);
   assert.deepEqual(calls, ["init phc_test", "opt_out", "stop_recording"]);
   // The same value again changes nothing.
   analytics.syncStoredConsent();

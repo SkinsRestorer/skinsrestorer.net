@@ -1,4 +1,5 @@
 import type { PostHog, PostHogConfig } from "posthog-js";
+import type { AnalyticsEvent, AnalyticsProperties } from "./analytics-events";
 import { redactEditorParams } from "./analytics-redact";
 import {
   CONSENT_STORAGE_KEY,
@@ -41,6 +42,17 @@ function postHogConfig(): Partial<PostHogConfig> {
     opt_out_capturing_by_default: true,
     opt_out_persistence_by_default: true,
     capture_exceptions: true,
+    capture_dead_clicks: {
+      // PostHog sees DOM changes only. Rotating a WebGL model and opening the
+      // native file picker change nothing it can observe, so they made up
+      // most dead clicks. A custom list replaces the default selectors.
+      css_selector_ignorelist: [
+        ".ph-no-deadclick",
+        ".ph-no-capture",
+        "input[type=file]",
+        "[data-no-dead-click]",
+      ],
+    },
     // Keep navigation and actions without recording clicks on arbitrary content.
     autocapture: {
       dom_event_allowlist: ["click"],
@@ -191,7 +203,10 @@ export function createAnalytics(options: AnalyticsOptions) {
      * Send an event when the visitor allowed analytics. Resolves to whether
      * PostHog accepted it.
      */
-    capture: async (event: string, properties?: Record<string, unknown>) => {
+    capture: async <E extends AnalyticsEvent>(
+      event: E,
+      ...[properties]: AnalyticsProperties<E>
+    ) => {
       if (getConsent() !== "granted") return false;
       const posthog = await startPostHog();
       return posthog?.capture(event, properties) !== undefined;
