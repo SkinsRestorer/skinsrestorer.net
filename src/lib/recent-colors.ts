@@ -64,8 +64,12 @@ export function readRecentColors(
   )
     return { status: "corrupt" };
   let list: Rgba[] = [];
-  for (const color of colors.toReversed())
-    list = addRecentColor(list, [color[0], color[1], color[2], color[3]]);
+  // Oldest first. Chrome 109 has no toReversed.
+  for (let index = colors.length - 1; index >= 0; index--) {
+    const color = colors[index];
+    if (color)
+      list = addRecentColor(list, [color[0], color[1], color[2], color[3]]);
+  }
   return { status: "found", colors: list };
 }
 

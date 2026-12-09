@@ -48,13 +48,13 @@ export function SkinIssueAlerts(props: {
 
   const fix = (id: SkinIssueId, action: () => void) => {
     const index = issues.findIndex((issue) => issue.id === id);
-    pending.current = {
-      from: id,
-      next: [
-        ...issues.slice(index + 1),
-        ...issues.slice(0, index).toReversed(),
-      ].map((issue) => issue.id),
-    };
+    const next = issues.slice(index + 1).map((issue) => issue.id);
+    // The earlier issues follow, nearest first. Chrome 109 has no toReversed.
+    for (let before = index - 1; before >= 0; before--) {
+      const issue = issues[before];
+      if (issue) next.push(issue.id);
+    }
+    pending.current = { from: id, next };
     action();
   };
 

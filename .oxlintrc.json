@@ -566,14 +566,40 @@
       // Vite targets Safari 16.4, which lacks the static Response.json method.
       "files": ["src/**/*.{ts,tsx}"],
       "rules": {
-        "unicorn/prefer-response-static-json": "off"
+        "unicorn/prefer-response-static-json": "off",
+        // Vite does not polyfill methods. Chrome 109, the last release for
+        // Windows 7 and 8, has no ES2023 array copies, and PostHog showed
+        // saves failing there. Copy and loop instead.
+        "eslint/no-restricted-properties": [
+          "error",
+          {
+            "property": "toSorted",
+            "message": "Chrome 109 lacks toSorted. Pick values with a loop."
+          },
+          {
+            "property": "toReversed",
+            "message": "Chrome 109 lacks toReversed. Loop backward instead."
+          },
+          {
+            "property": "toSpliced",
+            "message": "Chrome 109 lacks toSpliced. Use slice instead."
+          }
+        ]
       }
     },
     {
       // Tests run in Bun, and the server entry runs in Cloudflare Workers.
       "files": ["src/**/*.test.{ts,tsx}", "src/server.ts"],
       "rules": {
-        "unicorn/prefer-response-static-json": "error"
+        "unicorn/prefer-response-static-json": "error",
+        "eslint/no-restricted-properties": "off"
+      }
+    },
+    {
+      // Only the translation check script runs these checks, in Bun.
+      "files": ["src/lib/messages/validate.ts"],
+      "rules": {
+        "eslint/no-restricted-properties": "off"
       }
     },
     {

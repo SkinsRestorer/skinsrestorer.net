@@ -749,12 +749,17 @@ const makeSkinLibrary = Effect.fn("SkinLibrary.make")(function* (
         if (!dedupe) insert();
         else
           onResult(store.index("key").getAll(skin.content.key), (values) => {
-            const match = values
-              .map((value) => decodeSkin(value))
-              .flatMap((decoded) =>
-                decoded._tag === "Some" ? [decoded.value] : [],
+            // Pick the most recently used copy. A loop instead of toSorted
+            // keeps saving working in Chrome 109, the last Windows 7 release.
+            let match: StoredSkin | undefined;
+            for (const value of values) {
+              const decoded = decodeSkin(value);
+              if (
+                decoded._tag === "Some" &&
+                (!match || decoded.value.lastUsedAt > match.lastUsedAt)
               )
-              .toSorted((a, b) => b.lastUsedAt - a.lastUsedAt)[0];
+                match = decoded.value;
+            }
             if (!match) {
               insert();
               return;

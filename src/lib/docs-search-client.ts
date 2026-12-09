@@ -65,9 +65,10 @@ export function rankDocsResults(
       ? 1
       : 0;
   };
-  return groups
-    .map((group, index) => ({ group, index, tier: tier(group) }))
-    .toSorted((a, b) => b.tier - a.tier || a.index - b.index)
+  const ranked = groups.map((group) => ({ group, tier: tier(group) }));
+  // Take each tier in the engine's order. Chrome 109 has no toSorted.
+  return [2, 1, 0]
+    .flatMap((level) => ranked.filter((item) => item.tier === level))
     .slice(0, maxSearchPages)
     .flatMap(({ group }) => group);
 }
