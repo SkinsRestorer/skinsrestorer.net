@@ -70,3 +70,10 @@ Use the installed Effect v4 APIs for fallible application and tooling workflows.
 - Use `scripts/lib/runtime.ts` for filesystem operations, temporary directories, and compiler processes. Reap a child process before removing its working directory.
 - Preserve the 120-second release cache when changing release reads. Keep documentation output order stable under bounded concurrency.
 - Run `bun run test`, `bun run typecheck`, `bun run check`, `bun run docs:java`, and `bun run build` for changes across these workflows.
+
+## Analytics consent
+
+- Ask for consent only for tracking that stores an identifier in the visitor's browser, such as a cookie, local storage, or session storage.
+- Load cookieless analytics, such as Ahrefs Web Analytics and Cloudflare Web Analytics, on every page for every visitor. Do not put them behind the consent banner or leave them off some pages.
+- Keep tracking that stores an identifier, such as PostHog with persistence, behind consent. When the visitor declines, stop it and delete what it stored.
+- Keep the privacy policy, cookie policy, and consent banner text in line with this rule.

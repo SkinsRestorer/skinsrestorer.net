@@ -13,7 +13,7 @@ function CookiePolicyPage() {
         <h1>Cookie Policy</h1>
         <p>
           <strong>Last updated:</strong>{" "}
-          <time dateTime="2026-11-23">November 23, 2026</time>
+          <time dateTime="2026-12-09">December 9, 2026</time>
         </p>
 
         <p>
@@ -138,17 +138,16 @@ function CookiePolicyPage() {
           followed by the project token and <code>_posthog</code>. They hold a
           random visitor ID and the current session, so PostHog can connect the
           pages you view during a visit. The cookie expires after 365 days.
-          Ahrefs Analytics, which also loads, handles your visit under the{" "}
-          <a href="https://ahrefs.com/privacy">Ahrefs privacy policy</a>.
         </p>
         <p>
           If you decline later, PostHog stops and deletes its cookie and storage
-          entries at once. If Ahrefs already runs on the page, the site reloads
-          the page to stop it.
+          entries at once.
         </p>
         <p>
-          Cloudflare Web Analytics counts page views and load times without
-          cookies, whatever you choose.
+          Cloudflare Web Analytics and Ahrefs Web Analytics count page views
+          without cookies or browser storage, whatever you choose. Ahrefs
+          handles your visit under the{" "}
+          <a href="https://ahrefs.com/privacy">Ahrefs privacy policy</a>.
         </p>
 
         <h2>3. Third-party content</h2>

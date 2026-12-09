@@ -8,7 +8,6 @@ import {
   readConsent,
   writeConsent,
 } from "./analytics-consent";
-import { splitLocalePath } from "./i18n";
 import { POSTHOG_HOST, POSTHOG_UI_HOST } from "./posthog-hosts";
 
 interface PostHogClient extends Pick<
@@ -24,10 +23,6 @@ interface AnalyticsOptions {
   storage: () => ConsentStorage | undefined;
   /** Import PostHog. The site calls it only after the visitor allows analytics. */
   loadPostHog: () => Promise<PostHogClient>;
-  /** Start the analytics that need no PostHog, such as Ahrefs. */
-  onAllowed?: () => void;
-  /** Stop the analytics that need no PostHog. */
-  onDeclined?: () => void;
 }
 
 function postHogConfig(): Partial<PostHogConfig> {
@@ -115,7 +110,7 @@ export function createAnalytics(options: AnalyticsOptions) {
     for (const listener of listeners) listener();
   };
 
-  /** Stop PostHog capture and replay, delete its storage, and stop Ahrefs. */
+  /** Stop PostHog capture and replay, and delete its storage. */
   const stopAnalytics = () => {
     if (started) {
       started.opt_out_capturing();
@@ -123,7 +118,6 @@ export function createAnalytics(options: AnalyticsOptions) {
       started.stopSessionRecording();
     } else if (options.token && typeof document !== "undefined")
       clearPostHogStorage(options.token);
-    options.onDeclined?.();
   };
 
   /** Import and initialize PostHog once, unless consent changed meanwhile. */
@@ -163,20 +157,18 @@ export function createAnalytics(options: AnalyticsOptions) {
     startIfAllowed: () => {
       if (getConsent() !== "granted") return;
       void startPostHog();
-      options.onAllowed?.();
     },
-    /** Start PostHog capture and Ahrefs Analytics. */
+    /** Start PostHog capture. */
     allow: () => {
       setConsent("granted");
       // PostHog already ran on this page and was stopped: start it again.
       // Both paths record the choice as an $opt_in event.
       if (started) started.opt_in_capturing();
       else void startPostHog().then((posthog) => posthog?.capture("$opt_in"));
-      options.onAllowed?.();
     },
     /**
-     * Stop PostHog capture, including session replay, delete its cookie and
-     * storage, and stop Ahrefs.
+     * Stop PostHog capture, including session replay, and delete its cookie
+     * and storage.
      */
     decline: () => {
       setConsent("denied");
@@ -196,7 +188,6 @@ export function createAnalytics(options: AnalyticsOptions) {
         // The other tab already recorded the $opt_in event.
         if (started) started.opt_in_capturing({ captureEventName: false });
         else void startPostHog();
-        options.onAllowed?.();
       } else if (consent === "denied") stopAnalytics();
     },
     /**
@@ -215,68 +206,33 @@ export function createAnalytics(options: AnalyticsOptions) {
 }
 
 const ahrefsKey = "aer4SuKmVEAedLgr3jfsYA";
-// These pages carry texture hashes in their address, and Ahrefs reports the
-// full page address when a form on them is submitted.
-const studioPaths = new Set(["/studio", "/upload", "/generator"]);
-let ahrefsScript: HTMLScriptElement | undefined;
-let trackingLocation = false;
-
-function isStudioPage() {
-  return studioPaths.has(splitLocalePath(location.pathname).path);
-}
 
 /**
- * Keep Ahrefs Analytics off the Studio pages and its page address redacted.
- * Ahrefs sends a page view after each pushState and popstate, using
- * data-page-location when it differs from the last address it sent.
+ * Load Ahrefs Analytics on every page. It sets no cookies and stores nothing
+ * in the browser, so it needs no consent. Ahrefs sends a page view after each
+ * pushState and popstate, using data-page-location when it differs from the
+ * last address it sent. The history wrappers and the popstate listener are
+ * added before the script loads, so they redact the address before Ahrefs
+ * reads it.
  */
-function syncAhrefs() {
-  if (ahrefsScript) {
-    // A loaded script cannot be stopped, so load a Studio page again without
-    // it. The address that Ahrefs reads stays unchanged, so it sends no page
-    // view for the Studio page.
-    if (isStudioPage()) location.reload();
-    else
-      ahrefsScript.dataset["pageLocation"] = redactEditorParams(location.href);
-    return;
-  }
-  // Ahrefs also sends the referrer, which can be a Studio address.
-  const referrer = document.referrer;
-  if (
-    isStudioPage() ||
-    analytics.getConsent() !== "granted" ||
-    redactEditorParams(referrer) !== referrer
-  )
-    return;
+function startAhrefs() {
   const script = document.createElement("script");
+  const redactLocation = () => {
+    script.dataset["pageLocation"] = redactEditorParams(location.href);
+  };
+  for (const method of ["pushState", "replaceState"] as const) {
+    const original = history[method];
+    history[method] = (...args: Parameters<History["pushState"]>) => {
+      original.apply(history, args);
+      redactLocation();
+    };
+  }
+  addEventListener("popstate", redactLocation);
   script.src = "https://analytics.ahrefs.com/analytics.js";
   script.dataset["key"] = ahrefsKey;
-  script.dataset["pageLocation"] = redactEditorParams(location.href);
   script.async = true;
-  ahrefsScript = script;
+  redactLocation();
   document.head.insertAdjacentElement("beforeend", script);
-}
-
-/**
- * Start Ahrefs after consent. The history wrappers and the popstate
- * listener are added before the script loads, so they run before the ones
- * that Ahrefs adds and update the address before Ahrefs reads it.
- */
-function enableAhrefs() {
-  if (!trackingLocation) {
-    trackingLocation = true;
-    for (const method of ["pushState", "replaceState"] as const) {
-      const original = history[method];
-      history[method] = (...args: Parameters<History["pushState"]>) => {
-        original.apply(history, args);
-        syncAhrefs();
-      };
-    }
-    addEventListener("popstate", () => {
-      syncAhrefs();
-    });
-  }
-  syncAhrefs();
 }
 
 const browser = typeof window !== "undefined";
@@ -291,11 +247,6 @@ export const analytics = createAnalytics({
     }
   },
   loadPostHog: () => import("posthog-js").then((module) => module.posthog),
-  onAllowed: enableAhrefs,
-  // A loaded Ahrefs script cannot be stopped, so load the page again without it.
-  onDeclined: () => {
-    if (ahrefsScript) location.reload();
-  },
 });
 
 if (browser) {
@@ -305,4 +256,5 @@ if (browser) {
       analytics.syncStoredConsent();
   });
   analytics.startIfAllowed();
+  startAhrefs();
 }

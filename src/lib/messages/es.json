@@ -133,7 +133,7 @@
   "common.viewMarkdown": "Ver Markdown",
   "consent.allowAnalyticsDetails": "Los detalles están en la <policy>Política de cookies</policy>.",
   "consent.currentChoiceAllowed": "Elección actual: analítica permitida.",
-  "consent.currentChoiceDeclined": "Elección actual: analítica rechazada. PostHog y Ahrefs no registran tus visitas.",
+  "consent.currentChoiceDeclined": "Elección actual: analítica rechazada. PostHog no registra tus visitas.",
   "consent.decline": "Rechazar",
   "consent.weUseAnalyticsCookiesSeeWhichPages": "Si permites la analítica, usamos cookies para ver qué páginas se visitan, grabar algunas visitas como repeticiones de sesión y recoger informes de errores. Así encontramos y corregimos problemas del sitio.",
   "consent.websiteAnalytics": "Analítica del sitio",

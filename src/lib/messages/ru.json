@@ -133,7 +133,7 @@
   "common.viewMarkdown": "Открыть Markdown",
   "consent.allowAnalyticsDetails": "Подробности в <policy>Политике файлов cookie</policy>.",
   "consent.currentChoiceAllowed": "Текущий выбор: аналитика разрешена.",
-  "consent.currentChoiceDeclined": "Текущий выбор: аналитика отклонена. PostHog и Ahrefs не отслеживают ваши посещения.",
+  "consent.currentChoiceDeclined": "Текущий выбор: аналитика отклонена. PostHog не отслеживает ваши посещения.",
   "consent.decline": "Отклонить",
   "consent.weUseAnalyticsCookiesSeeWhichPages": "Если вы разрешите аналитику, мы используем cookie, чтобы видеть, какие страницы посещают, записывать часть посещений как записи сессий и собирать отчёты об ошибках. Это помогает нам находить и исправлять ошибки сайта.",
   "consent.websiteAnalytics": "Аналитика сайта",

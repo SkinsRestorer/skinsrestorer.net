@@ -13,7 +13,7 @@ function PrivacyPolicyPage() {
         <h1>Privacy Policy</h1>
         <p>
           <strong>Last updated:</strong>{" "}
-          <time dateTime="2026-11-23">November 23, 2026</time>
+          <time dateTime="2026-12-09">December 9, 2026</time>
         </p>
 
         <p>
@@ -46,6 +46,15 @@ function PrivacyPolicyPage() {
           and load times to Cloudflare without cookies.
         </p>
         <p>
+          Ahrefs Web Analytics runs on every page through{" "}
+          <code>analytics.ahrefs.com</code>. It sets no cookies and stores
+          nothing in your browser. It receives the address of each page you
+          view, the referrer, and the addresses of links you click and forms you
+          submit. The site removes skin texture hashes from the page addresses
+          it reports, but an address sent with a form submission can still
+          contain one.
+        </p>
+        <p>
           The site&apos;s Content Security Policy tells your browser which
           content it may load. When your browser blocks something, it sends a
           report to skinsrestorer.net with the page, the blocked address, the
@@ -55,16 +64,15 @@ function PrivacyPolicyPage() {
           injected content.
         </p>
         <p>
-          Cloudflare Web Analytics and these reports do not depend on your
-          choice in the analytics banner.
+          Cloudflare Web Analytics, Ahrefs Web Analytics, and these reports do
+          not depend on your choice in the analytics banner.
         </p>
 
         <h2>3. Analytics with your consent</h2>
         <p>
           Until you select <strong>Allow analytics</strong>, and after you
-          select <strong>Decline</strong>, your browser does not load PostHog or
-          Ahrefs and sends nothing to them. If Ahrefs already runs on the page
-          when you decline, the site reloads the page to stop it.
+          select <strong>Decline</strong>, your browser does not load PostHog
+          and sends nothing to it.
         </p>
         <p>
           If you allow analytics, your browser sends this data to PostHog EU
@@ -95,13 +103,6 @@ function PrivacyPolicyPage() {
           changed, with mouse movement, clicks, and scrolling. Recordings mask
           the text you type into form fields and leave out the Studio editor
           panels, skin library, and skin gallery.
-        </p>
-        <p>
-          Ahrefs Analytics receives the address of each page you view, the
-          referrer, and the addresses of links you click and forms you submit.
-          It does not run on the Studio, upload, and generator pages. If you go
-          to one of them from another page, the site loads it again without
-          Ahrefs.
         </p>
         <p>
           Before any of this data leaves your browser, the site removes skin
@@ -152,8 +153,8 @@ function PrivacyPolicyPage() {
             contacts <code>eu.posthog.com</code>.
           </li>
           <li>
-            Ahrefs (<code>analytics.ahrefs.com</code>), only with your consent
-            and not on the Studio, upload, and generator pages
+            Ahrefs (<code>analytics.ahrefs.com</code>), on every page, for
+            traffic analytics without cookies
           </li>
           <li>
             GitHub, on the home page, for team member avatars from{" "}
@@ -195,7 +196,12 @@ function PrivacyPolicyPage() {
           </li>
           <li>
             To understand which pages and documentation help and where they fall
-            short, with PostHog and Ahrefs. This is based on your consent.
+            short, with PostHog. This is based on your consent.
+          </li>
+          <li>
+            To count visits and see how people find the site, with Ahrefs and
+            Cloudflare Web Analytics, which use no cookies. This is our
+            legitimate interest in running the site.
           </li>
           <li>To answer support requests that you send.</li>
         </ul>
