@@ -68,15 +68,12 @@ function PrivacyPolicyPage() {
           not depend on your choice in the analytics banner.
         </p>
 
-        <h2>3. Analytics with your consent</h2>
+        <h2>3. PostHog analytics</h2>
         <p>
-          Until you select <strong>Allow analytics</strong>, and after you
-          select <strong>Decline</strong>, your browser does not load PostHog
-          and sends nothing to it.
-        </p>
-        <p>
-          If you allow analytics, your browser sends this data to PostHog EU
-          Cloud through <code>t.skinsrestorer.net</code>:
+          Until you choose an option in the analytics banner, your browser does
+          not load PostHog and sends nothing to it. After you choose, your
+          browser sends this data to PostHog EU Cloud through{" "}
+          <code>t.skinsrestorer.net</code>:
         </p>
         <ul>
           <li>The pages you view, with the page address and referrer</li>
@@ -99,10 +96,19 @@ function PrivacyPolicyPage() {
           <li>Your browser, operating system, device type, and screen size</li>
         </ul>
         <p>
-          PostHog also records about 1 in 10 visits: how the page looked and
-          changed, with mouse movement, clicks, and scrolling. Recordings mask
-          the text you type into form fields and leave out the Studio editor
-          panels, skin library, and skin gallery.
+          If you select <strong>Allow analytics</strong>, PostHog stores a
+          random visitor ID in your browser, as the{" "}
+          <Link href="/cookie-policy">Cookie Policy</Link> describes, so it can
+          connect your visits. If you select <strong>Decline</strong>, PostHog
+          stores nothing in your browser and makes no recordings. It then groups
+          your events with a daily one-way hash of your IP address and browser
+          details, computed on its servers, instead of a visitor ID.
+        </p>
+        <p>
+          With analytics allowed, PostHog also records about 1 in 10 visits: how
+          the page looked and changed, with mouse movement, clicks, and
+          scrolling. Recordings mask the text you type into form fields and
+          leave out the Studio editor panels, skin library, and skin gallery.
         </p>
         <p>
           Before any of this data leaves your browser, the site removes skin
@@ -148,9 +154,9 @@ function PrivacyPolicyPage() {
             <code>cloudflareinsights.com</code>)
           </li>
           <li>
-            PostHog through <code>t.skinsrestorer.net</code>, only with your
-            consent. The PostHog toolbar, which only site staff open, also
-            contacts <code>eu.posthog.com</code>.
+            PostHog through <code>t.skinsrestorer.net</code>, after you choose
+            an option in the analytics banner. The PostHog toolbar, which only
+            site staff open, also contacts <code>eu.posthog.com</code>.
           </li>
           <li>
             Ahrefs (<code>analytics.ahrefs.com</code>), on every page, for
@@ -196,7 +202,9 @@ function PrivacyPolicyPage() {
           </li>
           <li>
             To understand which pages and documentation help and where they fall
-            short, with PostHog. This is based on your consent.
+            short, with PostHog. PostHog cookies, storage, and recordings are
+            based on your consent. Cookieless PostHog analytics after you
+            decline is based on our legitimate interest in running the site.
           </li>
           <li>
             To count visits and see how people find the site, with Ahrefs and
@@ -231,8 +239,8 @@ function PrivacyPolicyPage() {
           <li>Object to or limit how we use it</li>
           <li>Receive it in a portable format</li>
           <li>
-            Withdraw your analytics consent at any time, without affecting
-            processing that happened before
+            Withdraw your consent to analytics cookies at any time, without
+            affecting processing that happened before
           </li>
           <li>Complain to your local data protection authority</li>
         </ul>

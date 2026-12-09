@@ -12,7 +12,7 @@ import { POSTHOG_HOST, POSTHOG_UI_HOST } from "./posthog-hosts";
 
 interface PostHogClient extends Pick<
   PostHog,
-  "capture" | "opt_in_capturing" | "opt_out_capturing" | "stopSessionRecording"
+  "capture" | "opt_in_capturing" | "opt_out_capturing"
 > {
   init: (token: string, config: Partial<PostHogConfig>) => unknown;
 }
@@ -21,7 +21,7 @@ interface AnalyticsOptions {
   /** The PostHog project token. Without it, the site sends nothing. */
   token: string | undefined;
   storage: () => ConsentStorage | undefined;
-  /** Import PostHog. The site calls it only after the visitor allows analytics. */
+  /** Import PostHog. The site calls it only after the visitor answers the banner. */
   loadPostHog: () => Promise<PostHogClient>;
 }
 
@@ -32,10 +32,10 @@ function postHogConfig(): Partial<PostHogConfig> {
     defaults: "2025-05-24",
     // PostHog reads and writes the choice under the site's own key.
     consent_persistence_name: CONSENT_STORAGE_KEY,
-    // PostHog starts only after a stored "allow". If that choice cannot be
-    // read, for example because storage is blocked, PostHog stays off.
-    opt_out_capturing_by_default: true,
-    opt_out_persistence_by_default: true,
+    // "Allow" uses PostHog's cookie and storage. "Decline" stores nothing in
+    // the browser: PostHog captures without an identifier and groups events
+    // with a server-side hash. Without a choice, PostHog captures nothing.
+    cookieless_mode: "on_reject",
     capture_exceptions: true,
     capture_dead_clicks: {
       // PostHog sees DOM changes only. Rotating a WebGL model and opening the
@@ -73,12 +73,24 @@ function postHogConfig(): Partial<PostHogConfig> {
   };
 }
 
-/** Remove the PostHog cookie and storage entries that a previous visit left. */
+function removePostHogEntries(storage: Storage, token: string) {
+  const prefix = `ph_${token}_`;
+  const keys = Array.from({ length: storage.length }, (_, index) =>
+    storage.key(index),
+  );
+  for (const key of keys) if (key?.startsWith(prefix)) storage.removeItem(key);
+}
+
+/**
+ * Remove the PostHog cookie and storage entries. Opting out clears most of
+ * them, but PostHog keeps its tab ID in session storage, and a load failure
+ * leaves entries from an earlier visit.
+ */
 function clearPostHogStorage(token: string) {
   const name = `ph_${token}_posthog`;
   try {
-    localStorage.removeItem(name);
-    sessionStorage.removeItem(name);
+    removePostHogEntries(localStorage, token);
+    removePostHogEntries(sessionStorage, token);
   } catch {
     // Nothing to remove when storage is unavailable.
   }
@@ -92,9 +104,9 @@ function clearPostHogStorage(token: string) {
 }
 
 /**
- * Hold the analytics choice and start or stop PostHog to match it. PostHog
- * is imported only after the visitor allows analytics, so before a choice
- * and after "Decline" the browser does not load or contact PostHog.
+ * Hold the analytics choice and start PostHog in the matching mode. PostHog
+ * is imported only after the visitor answers the banner, so before a choice
+ * the browser does not load or contact PostHog.
  */
 export function createAnalytics(options: AnalyticsOptions) {
   const listeners = new Set<() => void>();
@@ -110,14 +122,20 @@ export function createAnalytics(options: AnalyticsOptions) {
     for (const listener of listeners) listener();
   };
 
-  /** Stop PostHog capture and replay, and delete its storage. */
-  const stopAnalytics = () => {
-    if (started) {
-      started.opt_out_capturing();
-      // Opting out drops new snapshots; this also stops the recorder.
-      started.stopSessionRecording();
-    } else if (options.token && typeof document !== "undefined")
+  const clearStorage = () => {
+    if (options.token && typeof document !== "undefined")
       clearPostHogStorage(options.token);
+  };
+
+  /**
+   * Switch PostHog to cookieless capture, stop session replay, and delete
+   * its storage.
+   */
+  const switchToCookieless = () => {
+    // In cookieless mode, opting out also discards the session recorder.
+    if (started) started.opt_out_capturing();
+    else void startPostHog();
+    clearStorage();
   };
 
   /** Import and initialize PostHog once, unless consent changed meanwhile. */
@@ -126,13 +144,15 @@ export function createAnalytics(options: AnalyticsOptions) {
     if (!token) return Promise.resolve(undefined);
     client ??= options.loadPostHog().then(
       (posthog) => {
-        if (getConsent() !== "granted") {
+        if (getConsent() === "pending") {
           client = undefined;
           return undefined;
         }
         if (!started) {
           posthog.init(token, postHogConfig());
           started = posthog;
+          // An earlier visit may have left entries before a decline.
+          if (getConsent() === "denied") clearStorage();
         }
         return posthog;
       },
@@ -153,9 +173,9 @@ export function createAnalytics(options: AnalyticsOptions) {
         listeners.delete(listener);
       };
     },
-    /** Start analytics on page load when the visitor allowed it before. */
-    startIfAllowed: () => {
-      if (getConsent() !== "granted") return;
+    /** Start analytics on page load when the visitor answered before. */
+    startIfAnswered: () => {
+      if (getConsent() === "pending") return;
       void startPostHog();
     },
     /** Start PostHog capture. */
@@ -164,20 +184,24 @@ export function createAnalytics(options: AnalyticsOptions) {
       // PostHog already ran on this page and was stopped: start it again.
       // Both paths record the choice as an $opt_in event.
       if (started) started.opt_in_capturing();
-      else void startPostHog().then((posthog) => posthog?.capture("$opt_in"));
+      else
+        void startPostHog().then((posthog) => {
+          // A decline while PostHog loaded makes this a cookieless start.
+          if (getConsent() === "granted") posthog?.capture("$opt_in");
+        });
     },
     /**
-     * Stop PostHog capture, including session replay, and delete its cookie
-     * and storage.
+     * Switch PostHog to cookieless capture, stop session replay, and delete
+     * its cookie and storage.
      */
     decline: () => {
       setConsent("denied");
-      stopAnalytics();
+      switchToCookieless();
     },
     /**
      * Apply a choice that another tab stored. Without this, a tab opened
-     * before the visitor declined elsewhere keeps PostHog running and writes
-     * its cookie again.
+     * before the visitor declined elsewhere keeps using PostHog's cookie and
+     * writes it again.
      */
     syncStoredConsent: () => {
       const previous = consent;
@@ -188,17 +212,17 @@ export function createAnalytics(options: AnalyticsOptions) {
         // The other tab already recorded the $opt_in event.
         if (started) started.opt_in_capturing({ captureEventName: false });
         else void startPostHog();
-      } else if (consent === "denied") stopAnalytics();
+      } else if (consent === "denied") switchToCookieless();
     },
     /**
-     * Send an event when the visitor allowed analytics. Resolves to whether
+     * Send an event once the visitor answered the banner. Resolves to whether
      * PostHog accepted it.
      */
     capture: async <E extends AnalyticsEvent>(
       event: E,
       ...[properties]: AnalyticsProperties<E>
     ) => {
-      if (getConsent() !== "granted") return false;
+      if (getConsent() === "pending") return false;
       const posthog = await startPostHog();
       return posthog?.capture(event, properties) !== undefined;
     },
@@ -255,6 +279,6 @@ if (browser) {
     if (event.key === CONSENT_STORAGE_KEY || event.key === null)
       analytics.syncStoredConsent();
   });
-  analytics.startIfAllowed();
+  analytics.startIfAnswered();
   startAhrefs();
 }

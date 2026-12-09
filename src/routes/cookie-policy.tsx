@@ -140,8 +140,11 @@ function CookiePolicyPage() {
           pages you view during a visit. The cookie expires after 365 days.
         </p>
         <p>
-          If you decline later, PostHog stops and deletes its cookie and storage
-          entries at once.
+          If you select <strong>Decline</strong>, PostHog stores nothing in your
+          browser. If you allowed analytics before, PostHog deletes its cookie
+          and storage entries at once. It then counts your visits without a
+          visitor ID, as the <Link href="/privacy-policy">Privacy Policy</Link>{" "}
+          explains.
         </p>
         <p>
           Cloudflare Web Analytics and Ahrefs Web Analytics count page views

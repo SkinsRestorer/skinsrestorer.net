@@ -189,19 +189,30 @@ test("a negative rating points to Discord and a GitHub report", () => {
   }
 });
 
-test("without analytics consent, a rating asks for it instead of a message", () => {
-  stubAnalytics("denied");
+test("before a cookie choice, a rating asks for one instead of a message", () => {
+  stubAnalytics("pending");
   const view = renderFeedback();
   try {
     click(button(view.container, "Yes"));
     assert.equal(view.container.querySelector("textarea"), null);
     assert.ok(
       view.container.textContent.includes(
-        "To send it, allow analytics in the cookie settings.",
+        "To send it, choose an option in the cookie settings.",
       ),
     );
     button(view.container, "Cookie settings");
     assert.deepEqual(sent, []);
+  } finally {
+    view.unmount();
+  }
+});
+
+test("after a decline, a rating still offers the message form", () => {
+  stubAnalytics("denied");
+  const view = renderFeedback();
+  try {
+    click(button(view.container, "Yes"));
+    assert.ok(view.container.querySelector("textarea"));
   } finally {
     view.unmount();
   }

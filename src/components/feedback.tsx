@@ -91,8 +91,10 @@ export function Feedback({
   const [message, setMessage] = useState("");
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
-  // Feedback goes to PostHog, so it can only be sent with analytics allowed.
-  const analyticsAllowed = useAnalyticsConsent() === "granted";
+  // Feedback goes to PostHog, which captures nothing until the visitor
+  // answers the cookie banner.
+  const consent = useAnalyticsConsent();
+  const consentAnswered = consent === "granted" || consent === "denied";
   // The form unmounts on submit, so focus moves to the thank-you message.
   const [submitted, setSubmitted] = useState(false);
   const thanksRef = useRef<HTMLDivElement>(null);
@@ -221,7 +223,7 @@ export function Feedback({
               </Button>
             </div>
           </div>
-        ) : analyticsAllowed ? (
+        ) : consentAnswered ? (
           <form
             className="flex flex-col gap-3"
             onSubmit={(event) => {

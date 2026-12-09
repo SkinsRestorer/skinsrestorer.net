@@ -29,9 +29,6 @@ function setup(stored?: string) {
     opt_out_capturing: () => {
       calls.push("opt_out");
     },
-    stopSessionRecording: () => {
-      calls.push("stop_recording");
-    },
   };
   const analytics = createAnalytics({
     token: "phc_test",
@@ -56,7 +53,7 @@ const settle = () =>
 
 test("without a choice, PostHog is not loaded and events are not sent", async () => {
   const { analytics, loads, calls } = setup();
-  analytics.startIfAllowed();
+  analytics.startIfAnswered();
   assert.equal(analytics.getConsent(), "pending");
   assert.equal(await analytics.capture("editor_exported_png"), false);
   await settle();
@@ -64,17 +61,26 @@ test("without a choice, PostHog is not loaded and events are not sent", async ()
   assert.deepEqual(calls, []);
 });
 
-test("a stored decline keeps PostHog unloaded", async () => {
-  const { analytics, loads } = setup("0");
-  analytics.startIfAllowed();
-  await settle();
+test("a stored decline starts PostHog in cookieless mode", async () => {
+  const { analytics, loads, calls } = setup("0");
+  analytics.startIfAnswered();
   assert.equal(analytics.getConsent(), "denied");
-  assert.equal(loads(), 0);
+  assert.equal(await analytics.capture("editor_exported_png"), true);
+  assert.equal(loads(), 1);
+  assert.deepEqual(calls, ["init phc_test", "capture editor_exported_png"]);
+});
+
+test("declining a first visit stores the choice and starts PostHog", async () => {
+  const { analytics, items, calls } = setup();
+  analytics.decline();
+  await settle();
+  assert.equal(items.get(CONSENT_STORAGE_KEY), "0");
+  assert.deepEqual(calls, ["init phc_test"]);
 });
 
 test("a stored allow loads and initializes PostHog once", async () => {
   const { analytics, loads, calls } = setup("1");
-  analytics.startIfAllowed();
+  analytics.startIfAnswered();
   assert.equal(await analytics.capture("editor_exported_png"), true);
   assert.equal(loads(), 1);
   assert.deepEqual(calls, ["init phc_test", "capture editor_exported_png"]);
@@ -94,31 +100,35 @@ test("allowing stores the choice, notifies listeners, and starts PostHog", async
   assert.deepEqual(calls, ["init phc_test", "capture $opt_in"]);
 });
 
-test("declining after allowing stops capture and session replay", async () => {
+test("declining after allowing switches the same instance to cookieless", async () => {
   const { analytics, items, calls } = setup("1");
-  analytics.startIfAllowed();
+  analytics.startIfAnswered();
   await settle();
   analytics.decline();
   assert.equal(items.get(CONSENT_STORAGE_KEY), "0");
-  assert.equal(await analytics.capture("editor_exported_png"), false);
-  assert.deepEqual(calls, ["init phc_test", "opt_out", "stop_recording"]);
-  // Allowing again restarts the same instance instead of a second init.
+  assert.equal(await analytics.capture("editor_exported_png"), true);
+  assert.deepEqual(calls, [
+    "init phc_test",
+    "opt_out",
+    "capture editor_exported_png",
+  ]);
+  // Allowing again reuses the same instance instead of a second init.
   analytics.allow();
   assert.deepEqual(calls.slice(3), ["opt_in"]);
 });
 
-test("declining while PostHog loads keeps it from initializing", async () => {
+test("declining while PostHog loads starts it without an $opt_in", async () => {
   const { analytics, calls, loads } = setup();
   analytics.allow();
   analytics.decline();
   await settle();
   assert.equal(loads(), 1);
-  assert.deepEqual(calls, []);
+  assert.deepEqual(calls, ["init phc_test"]);
 });
 
-test("a decline in another tab stops analytics in this tab", async () => {
+test("a decline in another tab switches this tab to cookieless", async () => {
   const { analytics, items, calls } = setup("1");
-  analytics.startIfAllowed();
+  analytics.startIfAnswered();
   await settle();
   let notified = 0;
   analytics.subscribe(() => {
@@ -128,12 +138,11 @@ test("a decline in another tab stops analytics in this tab", async () => {
   analytics.syncStoredConsent();
   assert.equal(analytics.getConsent(), "denied");
   assert.equal(notified, 1);
-  assert.equal(await analytics.capture("editor_exported_png"), false);
-  assert.deepEqual(calls, ["init phc_test", "opt_out", "stop_recording"]);
+  assert.deepEqual(calls, ["init phc_test", "opt_out"]);
   // The same value again changes nothing.
   analytics.syncStoredConsent();
   assert.equal(notified, 1);
-  assert.equal(calls.length, 3);
+  assert.equal(calls.length, 2);
 });
 
 test("an allow in another tab starts PostHog without a second $opt_in", async () => {
