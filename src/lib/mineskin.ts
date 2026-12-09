@@ -1,6 +1,7 @@
 import { messageFields } from "./messages";
 import { messageKeySchema, messageValuesSchema } from "./messages/schema";
 import { Effect, Schedule, Schema } from "effect";
+import { HttpBody, HttpClientRequest } from "effect/http";
 import {
   HttpError,
   type HttpReadOptions,
@@ -117,12 +118,11 @@ interface MineSkinBody {
 }
 
 function mineSkinRequest<A extends MineSkinBody>(
-  url: string,
-  init: RequestInit,
+  request: HttpClientRequest.HttpClientRequest,
   schema: Schema.Decoder<A>,
   options?: HttpReadOptions,
 ) {
-  return readHttpJson(url, init, schema, options).pipe(
+  return readHttpJson(request, schema, options).pipe(
     Effect.flatMap((response) => {
       const detail = response.data.error ?? response.data.errors?.[0]?.message;
       if (
@@ -151,12 +151,11 @@ function mineSkinRequest<A extends MineSkinBody>(
  * instead of inviting a blind resubmit.
  */
 function mineSkinUpload<A extends MineSkinBody>(
-  url: string,
-  init: RequestInit,
+  request: HttpClientRequest.HttpClientRequest,
   schema: Schema.Decoder<A>,
   options?: HttpReadOptions,
 ) {
-  return mineSkinRequest(url, init, schema, options).pipe(
+  return mineSkinRequest(request, schema, options).pipe(
     Effect.mapError((error) =>
       error._tag === "HttpError" && error.reason === "timeout"
         ? HttpError.make({
@@ -187,7 +186,10 @@ function isTransientPollError(error: HttpError | MineSkinError): boolean {
  * instead of inviting a second upload.
  */
 function readMineSkinJob(url: string, headers: Record<string, string>) {
-  return mineSkinRequest(url, { headers }, responseSchema).pipe(
+  return mineSkinRequest(
+    HttpClientRequest.get(url, { headers }),
+    responseSchema,
+  ).pipe(
     Effect.retry({
       schedule: Schedule.exponential("1 second"),
       times: MINESKIN_POLL_RETRIES,
@@ -268,8 +270,10 @@ export const uploadMineSkinFileEffect = Effect.fn("MineSkin.upload")(
     const headers = createMineSkinHeaders(useCapeProxy ? undefined : apiKey);
     if (useCapeProxy) {
       const data = yield* mineSkinUpload(
-        `${AXOLOTL_API_BASE_URL}/skins`,
-        { method: "POST", headers, body: formData },
+        HttpClientRequest.post(`${AXOLOTL_API_BASE_URL}/skins`, {
+          headers,
+          body: HttpBody.formData(formData),
+        }),
         axolotlResponseSchema,
         { timeoutMs: AXOLOTL_UPLOAD_TIMEOUT_MS },
       );
@@ -281,8 +285,10 @@ export const uploadMineSkinFileEffect = Effect.fn("MineSkin.upload")(
       return { ...data, skin: data.skin };
     }
     const queued = yield* mineSkinUpload(
-      `${MINESKIN_API_BASE_URL}/queue`,
-      { method: "POST", headers, body: formData },
+      HttpClientRequest.post(`${MINESKIN_API_BASE_URL}/queue`, {
+        headers,
+        body: HttpBody.formData(formData),
+      }),
       responseSchema,
     );
     return yield* pollMineSkinJob(queued, headers).pipe(
@@ -304,8 +310,9 @@ const fetchMineSkinCapeGrantEffect = Effect.fn("MineSkin.capeGrant")(function* (
   apiKey: string,
 ) {
   const data = yield* mineSkinRequest(
-    `${MINESKIN_API_BASE_URL}/me`,
-    { headers: createMineSkinHeaders(apiKey) },
+    HttpClientRequest.get(`${MINESKIN_API_BASE_URL}/me`, {
+      headers: createMineSkinHeaders(apiKey),
+    }),
     grantsSchema,
   );
   return Boolean(data.grants?.["capes"]);
@@ -313,8 +320,9 @@ const fetchMineSkinCapeGrantEffect = Effect.fn("MineSkin.capeGrant")(function* (
 const fetchMineSkinSupportedCapesEffect = Effect.fn("MineSkin.supportedCapes")(
   function* (apiKey?: string) {
     const data = yield* mineSkinRequest(
-      `${MINESKIN_API_BASE_URL}/capes`,
-      { headers: createMineSkinHeaders(apiKey) },
+      HttpClientRequest.get(`${MINESKIN_API_BASE_URL}/capes`, {
+        headers: createMineSkinHeaders(apiKey),
+      }),
       capesSchema,
     );
     return (data.capes ?? [])

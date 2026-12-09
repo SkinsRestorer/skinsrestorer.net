@@ -1,6 +1,7 @@
 import { messageFields } from "./messages";
 import { messageKeySchema, messageValuesSchema } from "./messages/schema";
 import { Effect, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { readHttpJson } from "./effect-http";
 import { localizePath, type Locale } from "./i18n";
 import type { SkinVariant } from "./skin";
@@ -131,16 +132,15 @@ function galleryEntries(catalog: typeof catalogSchema.Type): GalleryCatalog {
 
 /** Fetch the official catalog only. Browsing never writes to the library. */
 export const loadGalleryEffect = Effect.fn("Skin.loadGallery")(function* () {
-  const response = yield* readHttpJson(
-    GALLERY_URL,
-    {
+  const response = yield* readHttpJson(GALLERY_URL, catalogSchema, {
+    timeoutMs: 15_000,
+    maxBytes: 2 * 1024 * 1024,
+  }).pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, {
       credentials: "omit",
       redirect: "error",
       referrerPolicy: "no-referrer",
-    },
-    catalogSchema,
-    { timeoutMs: 15_000, maxBytes: 2 * 1024 * 1024 },
-  ).pipe(
+    }),
     Effect.mapError(() =>
       GalleryError.make({
         ...messageFields("gallery.galleryCouldNotLoadedTryAgain"),

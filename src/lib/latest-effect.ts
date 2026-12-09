@@ -26,8 +26,7 @@ export function abortable<A>(work: (signal: AbortSignal) => PromiseLike<A>) {
  * Runs the job it is set to and interrupts the previous one. Each job
  * publishes its own result, so an interrupted job publishes none.
  */
-export const latestEffectAtom = () =>
-  Atom.fn((job: Effect.Effect<void>) => job);
+const latestEffectAtom = () => Atom.fn((job: Effect.Effect<void>) => job);
 
 /**
  * One job at a time for a store outside React. A new job or `cancel`

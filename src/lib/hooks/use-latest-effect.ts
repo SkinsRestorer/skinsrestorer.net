@@ -1,11 +1,21 @@
 import { RegistryContext, useAtomMount } from "@effect/atom-react";
 import type { Effect } from "effect";
+import type { HttpClient } from "effect/http";
 import { Atom } from "effect/reactivity";
 import { useContext, useMemo, useState } from "react";
-import { latestEffectAtom } from "../latest-effect";
+import { httpAtomRuntime } from "../http-atom-runtime";
 
-/** Unmounting the component releases the atom and interrupts its job. */
-const latestEffect = () => Atom.setIdleTTL(latestEffectAtom(), 0);
+type Job = Effect.Effect<void, never, HttpClient.HttpClient>;
+
+/**
+ * Jobs get the runtime's `HttpClient`. Unmounting the component releases the
+ * atom and interrupts its job.
+ */
+const latestEffect = () =>
+  Atom.setIdleTTL(
+    httpAtomRuntime.fn((job: Job) => job),
+    0,
+  );
 
 /**
  * Run one job at a time. A new job, `cancel`, or unmounting interrupts the
@@ -18,7 +28,7 @@ export function useLatestEffect() {
   useAtomMount(atom);
   return useMemo(
     () => ({
-      run: (job: Effect.Effect<void>) => {
+      run: (job: Job) => {
         registry.set(atom, job);
       },
       cancel: () => {

@@ -2,8 +2,9 @@
  * Fakes shared by unit tests. Only test files import this module, so it never
  * reaches the app bundle.
  */
+import { fetchClientLayer } from "@/lib/effect-http";
 import type { KeyValueStorage } from "@/lib/skin-draft";
-import { Record as Rec } from "effect";
+import { Effect, Record as Rec } from "effect";
 
 /** Web storage kept in a map, which tests can read and change directly. */
 export function memoryStorage(
@@ -57,4 +58,23 @@ export function mockFetch(
       globalThis.fetch = original;
     },
   };
+}
+
+/** The fetch call signature that `FetchHttpClient` uses. */
+export type HttpFetch = (
+  input: string | URL | Request,
+  init?: RequestInit,
+) => Promise<Response>;
+
+/**
+ * Provide the app's `HttpClient` with `fetch` as its transport, so a test sees
+ * the URL and fetch options of each request.
+ */
+export function provideFetch({ fetch }: { readonly fetch: HttpFetch }) {
+  const layer = fetchClientLayer(
+    Object.assign(fetch, { preconnect: globalThis.fetch.preconnect }),
+  );
+  return <A, E, R>(program: Effect.Effect<A, E, R>) =>
+    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- each test program is an entry point
+    Effect.provide(program, layer);
 }

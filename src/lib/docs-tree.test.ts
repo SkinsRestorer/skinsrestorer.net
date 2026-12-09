@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { after, afterEach, before, test } from "node:test";
 import { readDocsTree } from "./docs-tree";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
   globalThis.fetch = originalFetch;
+});
+
+// The browser resolves the relative tree path against the page location.
+before(() => {
+  Object.defineProperty(globalThis, "location", {
+    value: new URL("https://skinsrestorer.net/docs"),
+    configurable: true,
+  });
+});
+after(() => {
+  Reflect.deleteProperty(globalThis, "location");
 });
 
 function serve(
@@ -30,7 +41,9 @@ const tree = {
 test("reads the tree file of the requested locale", async () => {
   const requested = serve(() => Promise.resolve(Response.json(tree)));
   assert.deepEqual(await readDocsTree("pt-BR"), tree);
-  assert.deepEqual(requested, ["/api/docs-tree/pt-BR"]);
+  assert.deepEqual(requested, [
+    "https://skinsrestorer.net/api/docs-tree/pt-BR",
+  ]);
 });
 
 test("a missing tree file fails instead of rendering an empty sidebar", async () => {

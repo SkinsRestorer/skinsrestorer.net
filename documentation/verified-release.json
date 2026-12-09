@@ -914,7 +914,7 @@
     "shared/src/main/java/net/skinsrestorer/shared/utils/ValidationUtil.java": "15090c155d5b3d64f0663d2bb4b20ac2a51dbcd3b018cde2d309d400199cee17"
   },
   "websiteSources": {
-    "src/lib/mineskin.ts": "664452708788d962cd30ec4e4183d83c1ce154bf789a502042423f76d3d2000b",
+    "src/lib/mineskin.ts": "f035094933f52252adae90afda0b49b6307ce93ab84a005ad34484bf6f71fad0",
     "src/lib/hooks/use-cape-access.ts": "fce1f8a30839740d66175a6bdb2b9515c5539c95b445539fc1aa4c0cd3293c33",
     "src/lib/hooks/use-skin-selection.ts": "d72cb78dfda0b998533c4efc8aa6b4037c18062371a275e67695d0957a7069d3",
     "src/lib/skin-selection.ts": "9be430257eef55c1c32576499c6991223361d14cad720ee722b1f0c631c1379e",
@@ -927,9 +927,9 @@
     "src/components/studio/draft-recovery.tsx": "7c81d049eca2e8a574e18b7bf829569b3d4bde99d3e989cfcfcf87df141ad366",
     "src/components/advanced-options.tsx": "9a0789017f818133baf967d67040fb45b00ab1efe86ba1085704f8800fae5d81",
     "src/components/cape-support-fields.tsx": "4324e900c11c18eea871c48bec6cd00a6e085b88077259921d7c4ddaaa9a827f",
-    "src/lib/effect-http.ts": "795580f7e8df919dc11d8c30877e2ff05c96df943d88a25910cb3881bdc89545",
-    "src/lib/latest-effect.ts": "a7e935ef1a934829c8f2c555d72bfe75172e052f047556a6d98b836e5a25dea4",
-    "src/lib/hooks/use-latest-effect.ts": "bef839045ba1e5f208479ff9ff139cf59569a549794ccb6367af5f4f05af427c",
+    "src/lib/effect-http.ts": "df3e0bfe00f77200059aa7912da7f14a12205c2320563a32fe18eb4fb3a24848",
+    "src/lib/latest-effect.ts": "8de17016ef94ddda3f8fdf8e2930c0584ed3084daaf62684cfecef21c9744425",
+    "src/lib/hooks/use-latest-effect.ts": "43246864a72e5f1bdfc4f9e6fd69835686e9a9e0bf25c0ff5d05b2e67ca511b3",
     "src/lib/hooks/use-studio-generation.ts": "ba6b1f57addbe38984ed2f06ff1965213c80b9eccc4f109ab1b5192ee1ef0b07",
     "src/lib/studio-generation.ts": "02b8349fb67f73184c345c143740707866ddbc7d22e36ceb88db644e476148a2",
     "src/lib/studio.ts": "7ed2dfdadab35f7de44b124b150d1050bc1adc8cbe35217bbef6a6a113682294",
@@ -940,6 +940,6 @@
     "src/lib/skin-draft.ts": "052a6542ff740c6d3f6a0ebc57fa95581f4ccdc952a9c778b1df28afeb935731",
     "src/components/studio/studio-gallery.tsx": "2d17db56f2778de09733603324eaa194ed125e708b810e8bf70470efd2eb73ae",
     "src/components/studio/gallery-keys.ts": "2453973010c72ce958de7a1364251c1a1c6d1f74fc622fd7c28299c54fd046d5",
-    "src/lib/skin-gallery.ts": "596f45ffbfac4f0b99c8ad65d81395c87fcd8c000d775c1367248787250e587e"
+    "src/lib/skin-gallery.ts": "f76e1eb0ea3617183cf81b585f20b85c905b92b115df12797e296889c82c2480"
   }
 }

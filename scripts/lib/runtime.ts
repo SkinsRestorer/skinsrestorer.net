@@ -21,7 +21,7 @@ import {
   Layer,
   Schema,
 } from "effect";
-import type { HttpClient } from "../../src/lib/effect-http";
+import type { HttpClient } from "effect/http";
 import { httpClientLayer } from "../../src/lib/effect-http";
 
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
@@ -182,7 +182,7 @@ const signalExitCodes = { SIGINT: 130, SIGTERM: 143 } as const;
  * cleaned up before the process exits. A second signal exits immediately.
  */
 export async function runTool<A, E>(
-  program: Effect.Effect<A, E, ToolFiles | HttpClient>,
+  program: Effect.Effect<A, E, ToolFiles | HttpClient.HttpClient>,
   report: (value: A) => void,
 ) {
   const fiber = Effect.runFork(

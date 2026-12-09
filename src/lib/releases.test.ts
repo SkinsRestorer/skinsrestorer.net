@@ -1,9 +1,8 @@
-import type { HttpFetch } from "./effect-http";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
-import { HttpClient } from "./effect-http";
+import { type HttpFetch, provideFetch } from "@/test/fakes";
 import {
   cacheLatestRelease,
   latestReleaseEffect,
@@ -13,11 +12,7 @@ import { required } from "./utils";
 import type { SharedCache } from "./worker-cache";
 
 const run = (fetcher: HttpFetch) =>
-  Effect.runPromise(
-    latestReleaseEffect.pipe(
-      Effect.provideService(HttpClient, { fetch: fetcher }),
-    ),
-  );
+  Effect.runPromise(latestReleaseEffect.pipe(provideFetch({ fetch: fetcher })));
 
 test("release reads decode GitHub data and return a safe fallback", async () => {
   const result = await run(() =>
@@ -70,7 +65,7 @@ test("release reads share a result for 120 seconds before refreshing", async () 
       assert.equal(refreshed?.tag_name, "release-2");
       assert.equal(requests, 2);
     }).pipe(
-      Effect.provideService(HttpClient, {
+      provideFetch({
         fetch: () =>
           Promise.resolve(
             Response.json({
@@ -103,7 +98,7 @@ test("release reads share GitHub results through the Workers cache", async () =>
     Effect.runPromise(
       sharedLatestReleaseEffect(cache).pipe(
         Effect.map(({ release }) => release),
-        Effect.provideService(HttpClient, {
+        provideFetch({
           fetch: () => {
             requests++;
             return Promise.resolve(required(responses.shift(), "response"));
@@ -141,7 +136,7 @@ test("release reads fall back to GitHub when the Workers cache fails", async () 
     let requests = 0;
     const { release } = await Effect.runPromise(
       sharedLatestReleaseEffect(cache).pipe(
-        Effect.provideService(HttpClient, {
+        provideFetch({
           fetch: () => {
             requests++;
             return Promise.resolve(
@@ -182,7 +177,7 @@ test("an isolate keeps a shared release only until the shared entry expires", as
       assert.equal((yield* cachedLatestReleaseEffect)?.tag_name, "github");
       assert.equal(requests, 1);
     }).pipe(
-      Effect.provideService(HttpClient, {
+      provideFetch({
         fetch: () => {
           requests++;
           return Promise.resolve(

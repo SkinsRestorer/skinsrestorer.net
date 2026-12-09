@@ -4,7 +4,6 @@ import { Effect, Option } from "effect";
 import { analytics } from "@/lib/analytics";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { HttpClient, httpClient } from "@/lib/effect-http";
 import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
 import { abortable } from "@/lib/latest-effect";
 import { useSkinGallery } from "@/lib/hooks/use-skin-gallery";
@@ -64,9 +63,7 @@ export function useStudioUrlImports(options: {
     urlImport.current = fromUrl;
     task.run(
       Effect.gen(function* () {
-        const result = yield* loadTextureEffect(reference).pipe(
-          Effect.provideService(HttpClient, httpClient),
-        );
+        const result = yield* loadTextureEffect(reference);
         const png = new Blob([result.bytes], {
           type: "image/png",
         });
@@ -118,7 +115,6 @@ export function useStudioUrlImports(options: {
     setPendingGallery(skin.id);
     task.run(
       loadTextureEffect(skin.textureUrl).pipe(
-        Effect.provideService(HttpClient, httpClient),
         Effect.match({
           onSuccess: (result) => {
             setPendingGallery(undefined);

@@ -4,7 +4,7 @@ import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Effect } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useEffect, useMemo } from "react";
-import { HttpClient, httpClient } from "../effect-http";
+import { httpAtomRuntime } from "../http-atom-runtime";
 import { loadGalleryEffect, type GallerySkin } from "../skin-gallery";
 
 export type GalleryState =
@@ -23,20 +23,21 @@ let loadedCatalog: readonly GallerySkin[] | undefined;
  * download, and a failed load starts again on the next read. The server
  * renders the loading state and never downloads.
  */
-const galleryAtom = Atom.make(
-  Effect.suspend(() =>
-    loadedCatalog
-      ? Effect.succeed(loadedCatalog)
-      : loadGalleryEffect().pipe(
-          Effect.provideService(HttpClient, httpClient),
-          Effect.tap((skins) =>
-            Effect.sync(() => {
-              loadedCatalog = skins;
-            }),
+const galleryAtom = httpAtomRuntime
+  .atom(
+    Effect.suspend(() =>
+      loadedCatalog
+        ? Effect.succeed(loadedCatalog)
+        : loadGalleryEffect().pipe(
+            Effect.tap((skins) =>
+              Effect.sync(() => {
+                loadedCatalog = skins;
+              }),
+            ),
           ),
-        ),
-  ),
-).pipe(Atom.withServerValueInitial);
+    ),
+  )
+  .pipe(Atom.withServerValueInitial);
 
 type GalleryResult = AsyncResult.AsyncResult<readonly GallerySkin[], unknown>;
 

@@ -2,6 +2,7 @@ import { splitLocalePath } from "../src/lib/i18n.ts";
 import { createHash } from "node:crypto";
 import { dirname, join, relative } from "node:path";
 import { Console, Effect, Schema } from "effect";
+import { HttpClientRequest } from "effect/http";
 import { fromCrossJSON, toJSONAsync, type SerovalNode } from "seroval";
 import { type Plugin, preview } from "vite";
 import { readHttpText, runHttpEffect } from "../src/lib/effect-http.ts";
@@ -108,15 +109,14 @@ export function staticDocsMetadata(): Plugin {
                           url.searchParams.set("payload", encodeJson(payload));
                           const result = await runHttpEffect(
                             readHttpText(
-                              url.href,
-                              {
+                              HttpClientRequest.get(url.href, {
                                 headers: {
                                   "x-tsr-serverfn": "true",
                                   accept: "application/json",
                                   origin: new URL(origin).origin,
                                   "sec-fetch-site": "same-origin",
                                 },
-                              },
+                              }),
                               { timeoutMs: 30_000, maxBytes: 32 * 1024 * 1024 },
                             ),
                           );

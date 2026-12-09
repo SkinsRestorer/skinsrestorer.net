@@ -1,16 +1,12 @@
 import { type MessageKey, messageFields } from "./messages";
 import { messageKeySchema, messageValuesSchema } from "./messages/schema";
-import { Context, Effect, Layer, Schema } from "effect";
-
-/** The portable fetch call signature, without runtime-specific static helpers. */
-export type HttpFetch = (
-  ...args: Parameters<typeof fetch>
-) => ReturnType<typeof fetch>;
-
-export class HttpClient extends Context.Service<
+import { Effect, Exit, Layer, Schema, Scope } from "effect";
+import {
+  FetchHttpClient,
   HttpClient,
-  { readonly fetch: HttpFetch }
->()("skinsrestorer.net/lib/effect-http/HttpClient") {}
+  HttpClientRequest,
+  HttpClientResponse,
+} from "effect/http";
 
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
 export class HttpError extends Schema.TaggedError<
@@ -28,46 +24,50 @@ export class HttpError extends Schema.TaggedError<
 
 const DEFAULT_TIMEOUT_MS = 10_000;
 
+const transportError = (cause?: unknown) =>
+  HttpError.make({
+    reason: "transport",
+    ...messageFields("errors.serviceCouldNotReached"),
+    cause,
+  });
+
 export interface HttpReadOptions {
   timeoutMs?: number;
   maxBytes?: number;
 }
 
-/** Own the complete response, including transports that resolve after cancellation. */
+/**
+ * Own the complete response, including its body after cancellation. A string
+ * is a GET request. Fetch options such as
+ * `credentials` go through `FetchHttpClient.RequestInit`.
+ */
 export const readHttpBytes = Effect.fn("Http.readBytes")(function* (
-  url: string,
-  init: RequestInit = {},
+  input: string | HttpClientRequest.HttpClientRequest,
   options: HttpReadOptions = {},
 ) {
-  const client = yield* HttpClient;
+  const request =
+    typeof input === "string" ? HttpClientRequest.get(input) : input;
+  const http = yield* HttpClient.HttpClient;
+  const client = HttpClient.withScope(http);
+  // Closing this scope aborts the transport. Cleanup closes it only when the
+  // response cannot be released another way, so it is otherwise left open.
+  const transport = yield* Scope.make();
+  const abort = Scope.close(transport, Exit.void);
   return yield* Effect.acquireUseRelease(
     Effect.sync(() => ({
-      controller: new AbortController(),
       response: undefined as Response | undefined,
       reader: undefined as ReadableStreamDefaultReader<Uint8Array> | undefined,
     })),
     (owner) =>
       Effect.gen(function* () {
-        const response = yield* Effect.tryPromise({
-          try: async () => {
-            const fetched = await client.fetch(url, {
-              ...init,
-              signal: owner.controller.signal,
-            });
-            if (owner.controller.signal.aborted) {
-              await fetched.body?.cancel().catch(() => {});
-              owner.controller.signal.throwIfAborted();
-            }
-            owner.response = fetched;
-            return fetched;
-          },
-          catch: (cause) =>
-            HttpError.make({
-              reason: "transport",
-              ...messageFields("errors.serviceCouldNotReached"),
-              cause,
-            }),
-        });
+        const sent = yield* client
+          .execute(request)
+          .pipe(Scope.provide(transport), Effect.mapError(transportError));
+        // Body cleanup below needs the Web response of the fetch client.
+        const response = yield* HttpClientResponse.toWeb(sent).pipe(
+          Effect.fromOption(() => transportError()),
+        );
+        owner.response = response;
         const reader: ReadableStreamDefaultReader<Uint8Array> | undefined =
           response.body?.getReader();
         owner.reader = reader;
@@ -127,7 +127,7 @@ export const readHttpBytes = Effect.fn("Http.readBytes")(function* (
         } else cancellation = owner.response?.body?.cancel().catch(() => {});
         if (!cancellation) {
           // Without a response, only an abort stops the request.
-          owner.controller.abort();
+          yield* abort;
           return;
         }
         // A fetch wrapper can read its own clone of this response, and our
@@ -144,10 +144,7 @@ export const readHttpBytes = Effect.fn("Http.readBytes")(function* (
               DEFAULT_TIMEOUT_MS,
             ),
             orElse: () =>
-              Effect.promise(() => {
-                owner.controller.abort();
-                return settled;
-              }),
+              abort.pipe(Effect.andThen(Effect.promise(() => settled))),
           }),
         );
       }),
@@ -155,11 +152,10 @@ export const readHttpBytes = Effect.fn("Http.readBytes")(function* (
 });
 
 export function readHttpText(
-  url: string,
-  init: RequestInit = {},
+  input: string | HttpClientRequest.HttpClientRequest,
   options: HttpReadOptions = {},
 ) {
-  return readHttpBytes(url, init, options).pipe(
+  return readHttpBytes(input, options).pipe(
     Effect.map((response) => ({
       ok: response.ok,
       status: response.status,
@@ -170,13 +166,12 @@ export function readHttpText(
 }
 
 export function readHttpJson<A>(
-  url: string,
-  init: RequestInit,
+  input: string | HttpClientRequest.HttpClientRequest,
   schema: Schema.Decoder<A>,
   options?: HttpReadOptions,
 ) {
   return Effect.gen(function* () {
-    const response = yield* readHttpText(url, init, options);
+    const response = yield* readHttpText(input, options);
     // Error pages from proxies are often HTML, so report their status instead.
     const failure = (key: MessageKey, cause: unknown) =>
       HttpError.make({
@@ -203,15 +198,54 @@ export function readHttpJson<A>(
   });
 }
 
-export const httpClient = HttpClient.of({
-  fetch: (input, init) => fetch(input, init),
-});
+/**
+ * A fetch client over `transport`. It sends no trace headers, because extra
+ * headers make cross-origin browser requests need a CORS preflight.
+ */
+export function fetchClientLayer(transport: typeof fetch) {
+  // A wrapper can ignore the abort signal and resolve after cancellation.
+  // Nobody reads that response, so release its body.
+  const owned = (...args: Parameters<typeof fetch>) => {
+    const pending = transport(...args);
+    args[1]?.signal?.addEventListener(
+      "abort",
+      () => {
+        pending.then(
+          (response) => response.body?.cancel().catch(() => {}),
+          () => {},
+        );
+      },
+      { once: true },
+    );
+    return pending;
+  };
+  return FetchHttpClient.layer.pipe(
+    Layer.provide([
+      Layer.succeed(HttpClient.TracerPropagationEnabled, false),
+      Layer.succeed(
+        FetchHttpClient.Fetch,
+        Object.assign(owned, { preconnect: transport.preconnect }),
+      ),
+    ]),
+  );
+}
 
-export const httpClientLayer = Layer.succeed(HttpClient, httpClient);
+/**
+ * The fetch client for every runtime. `FetchHttpClient` keeps the first
+ * `fetch` it sees, so this looks it up on each request instead. Wrappers that
+ * analytics install later then apply.
+ */
+export const httpClientLayer = fetchClientLayer(
+  Object.assign(
+    // oxlint-disable-next-line effecttsgo/global-fetch -- the one place that binds the platform fetch
+    (...args: Parameters<typeof fetch>) => fetch(...args),
+    { preconnect: fetch.preconnect },
+  ),
+);
 
 /** Promise interop belongs to framework, browser, and command entry points. */
 export async function runHttpEffect<A, E>(
-  program: Effect.Effect<A, E, HttpClient>,
+  program: Effect.Effect<A, E, HttpClient.HttpClient>,
   signal?: AbortSignal,
 ): Promise<A> {
   try {

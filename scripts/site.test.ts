@@ -11,6 +11,7 @@ import { isLocale } from "../src/lib/i18n";
 import { localizedSitePages } from "../src/lib/site-pages";
 import { staticFunctionMiddleware } from "@tanstack/start-static-server-functions";
 import { fromJSON, type SerovalJSON } from "seroval";
+import { requestSite } from "./lib/site-request";
 import { docsMetadataFunctionId } from "./static-docs";
 import { Record } from "effect";
 
@@ -86,11 +87,10 @@ test(
   "production routes preserve pages, metadata, and public endpoints",
   { skip: !baseUrl, timeout: 30_000 },
   async () => {
-    const request = (path: string, init?: RequestInit) =>
-      fetch(new URL(path, baseUrl), {
-        signal: AbortSignal.timeout(15_000),
-        ...init,
-      });
+    const request = (
+      path: string,
+      options?: Parameters<typeof requestSite>[1],
+    ) => requestSite(new URL(path, baseUrl), options);
 
     for (const [path, heading] of [
       ["/", "Player skins for your Minecraft server"],

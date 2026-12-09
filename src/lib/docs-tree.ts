@@ -35,7 +35,7 @@ class DocsTreeLoadError extends Schema.TaggedError<
  */
 export function readDocsTree(locale: Locale, signal?: AbortSignal) {
   return runHttpEffect(
-    readHttpJson(docsTreeUrl(locale), {}, serializedDocsTree).pipe(
+    readHttpJson(docsTreeUrl(locale), serializedDocsTree).pipe(
       Effect.flatMap((response) =>
         response.ok
           ? Effect.succeed(response.data)

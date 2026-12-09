@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Record as Rec } from "effect";
+import { requestSite } from "./lib/site-request";
 
 const baseUrl = process.env["SITE_TEST_URL"];
 const siteUrl = "https://skinsrestorer.net";
@@ -37,10 +38,7 @@ function expectedAlternatives(path: string) {
 }
 
 const request = (path: string) =>
-  fetch(new URL(path, baseUrl), {
-    redirect: "manual",
-    signal: AbortSignal.timeout(15_000),
-  });
+  requestSite(new URL(path, baseUrl), { redirect: "manual" });
 
 void test(
   "Studio preserves distinct localized entry pages and search metadata",

@@ -493,28 +493,15 @@
     "promise/param-names": "error",
     "eslint/func-name-matching": "error",
     "typescript/parameter-properties": "error",
-    "import/extensions": "error"
+    "import/extensions": "error",
+    // Unstable Effect modules such as effect/http are allowed. HTTP goes through HttpClient.
+    "effecttsgo/unstable-api-usage": "off"
   },
   "overrides": [
     {
       "files": ["**/*.{ts,tsx,mts,cts}"],
       "rules": {
         "eslint/no-undef": "off"
-      }
-    },
-    {
-      // These modules hold async state in Effect atoms.
-      "files": [
-        "src/components/home/home-page.tsx",
-        "src/components/localized-search-dialog.tsx",
-        "src/lib/hooks/use-cape-access.ts",
-        "src/lib/hooks/use-latest-effect.ts",
-        "src/lib/hooks/use-skin-gallery.ts",
-        "src/lib/hooks/use-skin-library.ts",
-        "src/lib/latest-effect.ts"
-      ],
-      "rules": {
-        "effecttsgo/unstable-api-usage": "off"
       }
     },
     {
@@ -543,7 +530,6 @@
         // The tests exercise native I/O, timers and fetch at runtime boundaries.
         "effecttsgo/node-builtin-import": "off",
         "effecttsgo/process-env": "off",
-        "effecttsgo/global-fetch": "off",
         "effecttsgo/global-json": "off",
         "effecttsgo/global-timers": "off"
       }
@@ -708,13 +694,6 @@
       ],
       "rules": {
         "effecttsgo/global-timers": "off"
-      }
-    },
-    {
-      // This module implements the HttpClient service on top of the platform fetch.
-      "files": ["src/lib/effect-http.ts"],
-      "rules": {
-        "effecttsgo/global-fetch": "off"
       }
     },
     {

@@ -1,6 +1,7 @@
 import { errorFields, messageFields } from "./messages";
 import { messageKeySchema, messageValuesSchema } from "./messages/schema";
 import { Effect, Semaphore, Schema } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { readHttpBytes } from "./effect-http";
 import { readPngSize } from "./png";
 import {
@@ -80,16 +81,16 @@ const downloadTextureEffect = Effect.fn("Skin.downloadTexture")(function* (
             cause,
           }),
   });
-  const response = yield* readHttpBytes(
-    url,
-    {
+  const response = yield* readHttpBytes(url, {
+    timeoutMs: 15_000,
+    maxBytes: MAX_SKIN_FILE_BYTES,
+  }).pipe(
+    Effect.provideService(FetchHttpClient.RequestInit, {
       credentials: "omit",
       redirect: "error",
       referrerPolicy: "no-referrer",
       cache: "force-cache",
-    },
-    { timeoutMs: 15_000, maxBytes: MAX_SKIN_FILE_BYTES },
-  ).pipe(
+    }),
     Effect.mapError((cause) =>
       TextureImportError.make({
         ...messageFields(

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import {
   forwardCspReport,
   isCspReportContentType,
   readBoundedText,
   sanitizeCspReport,
 } from "./csp-report";
-import { HttpClient } from "./effect-http";
+import { provideFetch } from "@/test/fakes";
 
 const hash = "a3f6c2b1d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d";
 
@@ -135,18 +135,17 @@ test("bodies are read up to the byte limit", async () => {
 
 test("reports go to PostHog with the project token from the environment", async () => {
   const requests: { url: string; init: RequestInit | undefined }[] = [];
-  const client = Layer.succeed(HttpClient, {
-    fetch: (input, init) => {
-      requests.push({
-        url: input instanceof Request ? input.url : input.toString(),
-        init,
-      });
-      return Promise.resolve(new Response(null, { status: 200 }));
-    },
-  });
   await Effect.runPromise(
     forwardCspReport("{}", "application/csp-report").pipe(
-      Effect.provide(client),
+      provideFetch({
+        fetch: (input, init) => {
+          requests.push({
+            url: input instanceof Request ? input.url : input.toString(),
+            init,
+          });
+          return Promise.resolve(new Response(null, { status: 200 }));
+        },
+      }),
     ),
   );
   const token = process.env["VITE_POSTHOG_KEY"];
@@ -156,5 +155,11 @@ test("reports go to PostHog with the project token from the environment", async 
     requests[0]?.url,
     `https://t.skinsrestorer.net/report/?token=${token}`,
   );
-  assert.equal(requests[0].init?.body, "{}");
+  const body = requests[0].init?.body;
+  assert.ok(body instanceof Uint8Array);
+  assert.equal(new TextDecoder().decode(body), "{}");
+  assert.equal(
+    new Headers(requests[0].init?.headers).get("content-type"),
+    "application/csp-report",
+  );
 });

@@ -1,4 +1,5 @@
 import { Effect, Record as Rec } from "effect";
+import { HttpBody, HttpClientRequest } from "effect/http";
 import { readHttpBytes } from "./effect-http";
 import { POSTHOG_HOST } from "./posthog-hosts";
 
@@ -115,8 +116,10 @@ export function isCspReportContentType(contentType: string | null) {
 export function forwardCspReport(body: string, contentType: string) {
   if (!posthogToken) return Effect.void;
   return readHttpBytes(
-    `${POSTHOG_HOST}/report/?token=${encodeURIComponent(posthogToken)}`,
-    { method: "POST", headers: { "Content-Type": contentType }, body },
+    HttpClientRequest.post(
+      `${POSTHOG_HOST}/report/?token=${encodeURIComponent(posthogToken)}`,
+      { body: HttpBody.text(body, contentType) },
+    ),
     { timeoutMs: 5000, maxBytes: 16 * 1024 },
   ).pipe(Effect.asVoid, Effect.ignore);
 }

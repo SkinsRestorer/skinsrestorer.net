@@ -1,16 +1,17 @@
-import type { HttpFetch } from "./effect-http";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { Effect, Fiber, Result, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { HttpClient, readHttpJson, readHttpText } from "./effect-http";
+import type { HttpClient } from "effect/http";
+import { type HttpFetch, provideFetch } from "@/test/fakes";
+import { readHttpJson, readHttpText } from "./effect-http";
 
 const url = "https://service.example/result";
 const provide = <A, E, R>(
-  program: Effect.Effect<A, E, R | HttpClient>,
+  program: Effect.Effect<A, E, R | HttpClient.HttpClient>,
   fetcher: HttpFetch,
-) => program.pipe(Effect.provideService(HttpClient, { fetch: fetcher }));
+) => program.pipe(provideFetch({ fetch: fetcher }));
 
 test("HTTP deadline aborts pending headers without waiting for the transport", async () => {
   let signal: AbortSignal | null | undefined;
@@ -110,7 +111,7 @@ test("oversized and invalid responses fail with typed errors and release readers
   });
   await assert.rejects(
     Effect.runPromise(
-      provide(readHttpText(url, {}, { maxBytes: 4 }), () =>
+      provide(readHttpText(url, { maxBytes: 4 }), () =>
         Promise.resolve(new Response(body)),
       ),
     ),
@@ -123,7 +124,7 @@ test("oversized and invalid responses fail with typed errors and release readers
   assert.equal(body.locked, false);
   await assert.rejects(
     Effect.runPromise(
-      provide(readHttpJson(url, {}, Schema.Struct({ id: Schema.String })), () =>
+      provide(readHttpJson(url, Schema.Struct({ id: Schema.String })), () =>
         Promise.resolve(Response.json({ id: 1 })),
       ),
     ),
@@ -137,7 +138,7 @@ test("oversized and invalid responses fail with typed errors and release readers
 test("malformed JSON keeps its distinct localized HTTP error", async () => {
   await assert.rejects(
     Effect.runPromise(
-      provide(readHttpJson(url, {}, Schema.Struct({ id: Schema.String })), () =>
+      provide(readHttpJson(url, Schema.Struct({ id: Schema.String })), () =>
         Promise.resolve(new Response("{")),
       ),
     ),
@@ -320,7 +321,7 @@ test("an unread cloned body is aborted only after the deadline", async () => {
 test("non-JSON error pages report the HTTP status", async () => {
   await assert.rejects(
     Effect.runPromise(
-      provide(readHttpJson(url, {}, Schema.Struct({ id: Schema.String })), () =>
+      provide(readHttpJson(url, Schema.Struct({ id: Schema.String })), () =>
         Promise.resolve(
           new Response("<html>Bad gateway</html>", {
             status: 502,
@@ -342,11 +343,10 @@ test("long request deadlines apply to the request only", async () => {
   const outcome = await Effect.runPromise(
     provide(
       Effect.gen(function* () {
-        const pending = yield* readHttpText(
-          url,
-          {},
-          { timeoutMs: 90_000 },
-        ).pipe(Effect.result, Effect.forkChild);
+        const pending = yield* readHttpText(url, { timeoutMs: 90_000 }).pipe(
+          Effect.result,
+          Effect.forkChild,
+        );
         yield* TestClock.adjust(89_999);
         assert.equal(pending.pollUnsafe(), undefined);
         yield* TestClock.adjust(1);
@@ -356,4 +356,15 @@ test("long request deadlines apply to the request only", async () => {
     ).pipe(Effect.provide(TestClock.layer())),
   );
   assert.equal(Result.isFailure(outcome) && outcome.failure.reason, "timeout");
+});
+
+test("requests carry no trace headers that would need a CORS preflight", async () => {
+  let headers: Headers | undefined;
+  await Effect.runPromise(
+    provide(readHttpText(url), (_url, init) => {
+      headers = new Headers(init?.headers);
+      return Promise.resolve(new Response("ok"));
+    }),
+  );
+  assert.deepEqual([...(headers?.keys() ?? [])], []);
 });

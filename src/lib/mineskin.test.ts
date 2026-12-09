@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Effect, Fiber, Result } from "effect";
 import { TestClock } from "effect/testing";
-import { HttpClient } from "./effect-http";
 import {
   fetchCapeSupport,
   fetchMineSkinSupportedCapes,
@@ -11,7 +10,7 @@ import {
   uploadMineSkinFileEffect,
 } from "./mineskin";
 import { required } from "./utils";
-import { mockFetch } from "@/test/fakes";
+import { mockFetch, provideFetch } from "@/test/fakes";
 
 const skin = {
   uuid: "skin-id",
@@ -57,7 +56,7 @@ function uploadInVirtualTime(
     }
     return yield* Fiber.join(fiber);
   }).pipe(
-    Effect.provideService(HttpClient, {
+    provideFetch({
       fetch: (input, init) => {
         calls.push({
           url: input instanceof Request ? input.url : input.toString(),
@@ -294,7 +293,7 @@ test("Effect polling uses virtual time and interruption never resubmits an uploa
       yield* TestClock.adjust(10_000);
       assert.equal(calls, 2);
     }).pipe(
-      Effect.provideService(HttpClient, {
+      provideFetch({
         fetch: () => {
           calls++;
           return Promise.resolve(
@@ -354,7 +353,7 @@ test("Axolotl uploads wait for generation and time out without resubmitting", as
       yield* TestClock.adjust(30_000);
       return yield* Fiber.join(upload);
     }).pipe(
-      Effect.provideService(HttpClient, {
+      provideFetch({
         fetch: () => {
           calls++;
           return new Promise(() => {});
@@ -382,7 +381,7 @@ test("queue polling stops after its deadline without resubmitting", async () => 
       yield* TestClock.adjust(1);
       return yield* Fiber.join(upload);
     }).pipe(
-      Effect.provideService(HttpClient, {
+      provideFetch({
         fetch: (_url, init) => {
           methods.push(init?.method);
           return Promise.resolve(
@@ -437,7 +436,7 @@ test("queue reads retry transient failures without resubmitting the upload", asy
       yield* TestClock.adjust(4000);
       return yield* Fiber.join(upload);
     }).pipe(
-      Effect.provideService(HttpClient, {
+      provideFetch({
         fetch: (_url, init) => {
           methods.push(init?.method);
           return required(responses.shift(), "response")();
@@ -447,13 +446,7 @@ test("queue reads retry transient failures without resubmitting the upload", asy
     ),
   );
   assert.deepEqual(result.skin, skin);
-  assert.deepEqual(methods, [
-    "POST",
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-  ]);
+  assert.deepEqual(methods, ["POST", "GET", "GET", "GET", "GET"]);
 });
 
 test("persistent queue read failures say the accepted job may still finish", async () => {
@@ -475,7 +468,7 @@ test("persistent queue read failures say the accepted job may still finish", asy
         yield* TestClock.adjust(60_000);
         return yield* Fiber.join(upload);
       }).pipe(
-        Effect.provideService(HttpClient, {
+        provideFetch({
           fetch: (_url, init) => {
             methods.push(init?.method);
             return Promise.resolve(

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Effect, Exit } from "effect";
-import { HttpClient, type HttpFetch } from "./effect-http";
+import type { HttpClient } from "effect/http";
+import { type HttpFetch, provideFetch } from "@/test/fakes";
 import { createTemplate, exportSkinPng } from "./skin-document";
 import { encodePng } from "./png";
 import {
@@ -43,14 +44,10 @@ test("other hosts, ports, credentials, and paths are rejected", () => {
 });
 
 const run = <A, E>(
-  program: Effect.Effect<A, E, HttpClient>,
+  program: Effect.Effect<A, E, HttpClient.HttpClient>,
   fetch: HttpFetch,
   signal?: AbortSignal,
-) =>
-  Effect.runPromiseExit(
-    program.pipe(Effect.provideService(HttpClient, { fetch })),
-    { signal },
-  );
+) => Effect.runPromiseExit(program.pipe(provideFetch({ fetch })), { signal });
 
 test("a texture downloads without credentials or redirects and opens locally", async () => {
   const png = await exportSkinPng(createTemplate("slim").pixels);

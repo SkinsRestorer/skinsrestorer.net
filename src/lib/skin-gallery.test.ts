@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Effect, Exit } from "effect";
-import { HttpClient, type HttpFetch } from "./effect-http";
+import { type HttpFetch, provideFetch } from "@/test/fakes";
 import {
   GALLERY_URL,
   galleryPermalink,
@@ -127,10 +127,9 @@ test("gallery links preserve locale and fixed purpose without private library ID
 });
 
 const run = (fetch: HttpFetch, signal?: AbortSignal) =>
-  Effect.runPromiseExit(
-    loadGalleryEffect().pipe(Effect.provideService(HttpClient, { fetch })),
-    { signal },
-  );
+  Effect.runPromiseExit(loadGalleryEffect().pipe(provideFetch({ fetch })), {
+    signal,
+  });
 
 test("catalog requests are bounded credential-free GETs with no redirects", async () => {
   let requests = 0;

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { Console, Effect, Record, Schema } from "effect";
+import { HttpClientRequest } from "effect/http";
 import release from "../documentation/verified-release.json";
 import { readHttpText } from "../src/lib/effect-http";
 import { runTool, toolTry } from "./lib/runtime";
@@ -21,8 +22,10 @@ export const checkDocsUpstream = Effect.fn("Docs.checkUpstream")(function* (
       throw new Error("Pass a release version, such as 15.12.6");
   });
   const treeResponse = yield* readHttpText(
-    `https://api.github.com/repos/SkinsRestorer/SkinsRestorer/git/trees/${version}?recursive=1`,
-    { headers },
+    HttpClientRequest.get(
+      `https://api.github.com/repos/SkinsRestorer/SkinsRestorer/git/trees/${version}?recursive=1`,
+      { headers },
+    ),
     { maxBytes: 8 * 1024 * 1024 },
   );
   const tree = yield* toolTry("read upstream source tree", () => {
@@ -52,8 +55,10 @@ export const checkDocsUpstream = Effect.fn("Docs.checkUpstream")(function* (
     ([file, expected]) =>
       Effect.gen(function* () {
         const response = yield* readHttpText(
-          `https://raw.githubusercontent.com/SkinsRestorer/SkinsRestorer/${version}/${file}`,
-          { headers },
+          HttpClientRequest.get(
+            `https://raw.githubusercontent.com/SkinsRestorer/SkinsRestorer/${version}/${file}`,
+            { headers },
+          ),
         );
         yield* toolTry("read upstream source", () => {
           if (!response.ok)
