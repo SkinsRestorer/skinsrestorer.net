@@ -624,9 +624,9 @@ export function SkinStudio(props: {
               }}
               onDragLeave={(event) => {
                 const next = event.relatedTarget;
-                if (
-                  !(next instanceof Node && event.currentTarget.contains(next))
-                )
+                if (!(
+                  next instanceof Node && event.currentTarget.contains(next)
+                ))
                   setDragging(false);
               }}
               onDrop={(event) => {
