@@ -332,7 +332,7 @@ export const checkDocs = Effect.fn("Docs.check")(function* () {
     const directory = path.dirname(file);
     const location = path.relative(root, file);
     if (directory !== root) {
-      if (!metadata.icon || !(metadata.icon in icons)) {
+      if (typeof metadata.icon !== "string" || !(metadata.icon in icons)) {
         errors.push(`${location}: supply a valid folder icon`);
       }
       if (metadata.pagesIndex !== "index") {

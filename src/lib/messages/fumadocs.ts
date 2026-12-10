@@ -1,5 +1,5 @@
 import type { Translations } from "fumadocs-ui/i18n";
-import { localeNames, type Locale } from "../i18n";
+import type { Locale } from "../i18n";
 import { translate, type MessageKey } from ".";
 import { Record as Rec } from "effect";
 
@@ -31,7 +31,6 @@ const keys = {
   "Last updated on(page footer)": "common.lastUpdated",
   "Layout Tab(layout tab trigger)": "common.layoutTab",
   "Light(theme switcher)(aria-label)": "common.light",
-  "Next Image(image zoom)(aria-label)": "common.nextImage",
   "Next Page(pagination)": "common.nextPage",
   "No Headings(table of contents)": "common.noHeadings",
   "No results found(search dialog)": "common.noResultsFound",
@@ -46,7 +45,6 @@ const keys = {
   "Open(page actions)": "studio.open",
   "Page Not Found(404 not found page)": "common.pageNotFound",
   "Parameters(type table)": "common.parameters",
-  "Previous Image(image zoom)(aria-label)": "common.previousImage",
   "Previous Page(pagination)": "common.previousPage",
   "Prop(type table)": "common.prop",
   "Read {url}, I want to ask questions about it.(page actions)":
@@ -71,15 +69,10 @@ const keys = {
 } satisfies Partial<Record<keyof Translations, MessageKey>>;
 
 export function fumadocsMessages(locale: Locale): Partial<Translations> {
-  return {
-    ...Rec.fromEntries(
-      Rec.toEntries(keys).map(([externalKey, key]) => [
-        externalKey,
-        translate(locale, key),
-      ]),
-    ),
-    // The language button shows the current language name. Start its
-    // accessible name with that text so voice control users can say it.
-    "Choose a language(language switcher)(aria-label)": `${localeNames[locale]}: ${translate(locale, "common.chooseLanguage")}`,
-  };
+  return Rec.fromEntries(
+    Rec.toEntries(keys).map(([externalKey, key]) => [
+      externalKey,
+      translate(locale, key),
+    ]),
+  );
 }

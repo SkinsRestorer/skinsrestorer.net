@@ -55,7 +55,7 @@ test("the skip link targets the focusable main landmark that holds the page", ()
 });
 
 test("the language switch shows on translated pages and hides on pages without a translated URL", () => {
-  const languageSwitch = /aria-label="[^"]*Choose a language"/u;
+  const languageSwitch = /<span class="sr-only">Choose a language<\/span>/u;
   for (const path of ["/", "/es/pricing"])
     assert.match(render(path), languageSwitch, path);
   for (const path of [
