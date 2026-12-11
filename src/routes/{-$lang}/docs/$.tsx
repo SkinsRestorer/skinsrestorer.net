@@ -2,11 +2,7 @@ import { createFileRoute, notFound } from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { staticFunctionMiddleware } from "@tanstack/start-static-server-functions";
 import { Schema } from "effect";
-import {
-  docsClientLoader,
-  type DocsPageData,
-  type FooterLink,
-} from "@/components/docs-page";
+import { DocsPageContent, type FooterLink } from "@/components/docs-page";
 import { getPageHead } from "@/lib/seo";
 import {
   docFileInfo,
@@ -28,7 +24,13 @@ const serverLoader = createServerFn({ method: "GET" })
     const page = source.getPage(slugs, locale);
     if (!page) throw notFound();
     const { resolveDocLinks } = await import("@/lib/docs-links");
-    const links = resolveDocLinks(source, page, locale);
+    // Link references load with the page content.
+    const { extractedReferences = [] } = await page.data.load();
+    const links = resolveDocLinks(
+      source,
+      { path: page.path, data: { extractedReferences } },
+      locale,
+    );
     // Sidebar shortcuts repeat pages from other sections. Count each page once,
     // at its first position, so previous and next links agree in both
     // directions. Shortcut URLs in meta files have no locale prefix.
@@ -82,6 +84,10 @@ const serverLoader = createServerFn({ method: "GET" })
       alternatives: getDocLanguages(slugs),
       title: page.data.title,
       description: page.data.description,
+      ...(page.data.full === undefined ? {} : { full: page.data.full }),
+      version: page.data.version,
+      appliesTo: page.data.appliesTo,
+      reviewed: page.data.reviewed,
       image: getPageImage(page).url,
       links,
       breadcrumbs,
@@ -115,8 +121,8 @@ export const Route = createFileRoute("/{-$lang}/docs/$")({
     ]);
     // The MDX renderer is a separate chunk, so pages outside the docs never
     // download it.
-    const { docsClientLoader: loader, hasDocsContent } =
-      await import("@/components/docs-page");
+    const { hasDocsContent, preloadDocsContent } =
+      await import("@/lib/docs-collection");
     if (typeof window !== "undefined" && !hasDocsContent(page.path)) {
       // This tab predates the deploy that added the page's file. Load the new
       // build, as for any other missing chunk.
@@ -124,7 +130,7 @@ export const Route = createFileRoute("/{-$lang}/docs/$")({
         new Event("vite:preloadError", { cancelable: true }),
       );
     }
-    await loader.preload(page.path);
+    await preloadDocsContent(page.path);
     return page;
   },
   head: ({ loaderData }) => {
@@ -148,16 +154,18 @@ export const Route = createFileRoute("/{-$lang}/docs/$")({
 function DocsRoute() {
   const page = Route.useLoaderData();
   return (
-    <DocsContent
+    <DocsPageContent
       path={page.path}
       url={page.url}
+      title={page.title}
+      description={page.description}
+      {...(page.full === undefined ? {} : { full: page.full })}
+      version={page.version}
+      appliesTo={page.appliesTo}
+      reviewed={page.reviewed}
       links={page.links}
       contentLocale={page.contentLocale}
       neighbours={page.neighbours}
     />
   );
-}
-
-function DocsContent(props: DocsPageData) {
-  return docsClientLoader.useContent(props.path, props);
 }

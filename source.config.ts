@@ -1,22 +1,6 @@
-import { defineConfig, defineDocs } from "fumadocs-mdx/config";
-import lastModified from "fumadocs-mdx/plugins/last-modified";
-import { docsFrontmatterSchema } from "./src/lib/docs-schema.ts";
-import {
-  docsStringify,
-  remarkDocsStringify,
-} from "./src/lib/docs-stringify.ts";
+import { defineConfig } from "fumadocs-mdx/config";
+import { remarkDocsStringify } from "./src/lib/docs-stringify.ts";
 import { remarkDocsTableHeaders } from "./src/lib/docs-table-headers.ts";
-
-export const docs = defineDocs({
-  dir: "content/docs",
-  docs: {
-    schema: docsFrontmatterSchema,
-    postprocess: {
-      includeProcessedMarkdown: docsStringify,
-      extractLinkReferences: true,
-    },
-  },
-});
 
 export default defineConfig({
   mdxOptions: {
@@ -41,5 +25,4 @@ export default defineConfig({
       inline: "tailing-curly-colon",
     },
   },
-  plugins: [lastModified()],
 });

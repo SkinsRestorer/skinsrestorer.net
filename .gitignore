@@ -18,7 +18,6 @@ coverage/
 dist/
 .cloudflare/
 .tanstack/
-.source/
 /public/_images/
 
 # Local tool state
