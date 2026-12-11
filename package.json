@@ -51,7 +51,7 @@
     "discord-api-types": "^0.38.55",
     "effect": "4.2.1",
     "fumadocs-core": "16.20.4",
-    "fumadocs-mdx": "^15.0.0",
+    "fumadocs-mdx": "^16.0.0",
     "fumadocs-ui": "npm:@fumadocs/base-ui@16.20.4",
     "lucide-react": "^1.0.0",
     "motion": "^15.0.0",
