@@ -12,6 +12,16 @@ export function docsTreeUrl(locale: Locale) {
   return `/api/docs-tree/${locale}`;
 }
 
+/** `serializePageTree` stores the tree as a JSON string. */
+function isJsonObject(text: string) {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null;
+  } catch {
+    return false;
+  }
+}
+
 const serializedDocsTree = Schema.declare(
   (input): input is SerializedDocsTree =>
     typeof input === "object" &&
@@ -19,8 +29,8 @@ const serializedDocsTree = Schema.declare(
     "$fumadocs_loader" in input &&
     input.$fumadocs_loader === "page-tree" &&
     "data" in input &&
-    typeof input.data === "object" &&
-    input.data !== null,
+    typeof input.data === "string" &&
+    isJsonObject(input.data),
 );
 
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
@@ -48,7 +58,7 @@ export function readDocsTree(locale: Locale, signal?: AbortSignal) {
 
 /**
  * The pages of a serialized tree in sidebar order, a folder's index page
- * first. Its type only says `object`, so check each node.
+ * first. The tree is parsed JSON, so check each node.
  */
 function* treePages(node: unknown): Generator<{ url: string; name: string }> {
   if (typeof node !== "object" || node === null) return;
@@ -78,7 +88,7 @@ export function findTreePages(
   paths: readonly string[],
 ) {
   const titles = new Map<string, string>();
-  for (const page of treePages(tree.data)) {
+  for (const page of treePages(JSON.parse(tree.data))) {
     const path = splitLocalePath(page.url).path;
     if (titles.has(path)) continue;
     const title = htmlText(page.name);
