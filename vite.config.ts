@@ -21,7 +21,7 @@ import { securityHeaders } from "./src/lib/security-headers.ts";
 import * as MdxConfig from "./source.config.ts";
 
 function getDocsPrerenderPages() {
-  const directory = resolve(MdxConfig.docs.dir);
+  const directory = resolve("content/docs");
   const docs = readdirSync(directory, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && /\.mdx?$/u.test(entry.name))
     .map((entry) =>

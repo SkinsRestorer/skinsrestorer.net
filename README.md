@@ -10,8 +10,8 @@ Run `bun run preview` to serve the production build locally.
 With the preview running, run `bun run test:site` to test production routes and endpoints.
 
 File routes live in `src/routes`. TanStack generates `src/routeTree.gen.ts`.
-Fumadocs generates the browser and server collections in `.source`.
-`bun install` generates both. Run `bun run typecheck` to regenerate them and run `tsc`.
+`src/lib/docs-collection.ts` defines the docs collection with the Fumadocs MDX macro API, so it needs no generated files.
+`bun install` generates the route tree. Run `bun run typecheck` to regenerate it and run `tsc`.
 
 ## Checks and tests
 

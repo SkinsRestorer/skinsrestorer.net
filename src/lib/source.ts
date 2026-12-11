@@ -1,4 +1,3 @@
-import { docs } from "fumadocs-mdx:collections/server";
 import {
   type InferPageType,
   type LoaderOutput,
@@ -8,6 +7,7 @@ import {
 } from "fumadocs-core/source";
 import { lucideIconsPlugin } from "fumadocs-core/source/plugins/lucide-icons";
 
+import { docs } from "./docs-collection";
 import { docFileInfo, locales, type Locale, i18n } from "./i18n";
 
 // Fumadocs 16.19 widens static source inference. The loader retains the MDX

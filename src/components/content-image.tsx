@@ -6,13 +6,25 @@ function dimension(value: unknown) {
   return Number.isFinite(number) && number > 0 ? number : undefined;
 }
 
+interface StaticImage {
+  src: string;
+  width?: number;
+  height?: number;
+}
+
+// fumadocs types `src` with the Next.js static import type, which is `any`
+// without Next.js installed. MDX image imports have this shape.
+type ContentImageProps = Omit<ImageProps, "src"> & {
+  src?: string | StaticImage | { default: StaticImage };
+};
+
 export function ContentImage({
   src,
   alt = "",
   width,
   height,
   ...props
-}: ImageProps) {
+}: ContentImageProps) {
   const source =
     typeof src === "object" && "default" in src ? src.default : src;
   const url = typeof source === "object" ? source.src : source;

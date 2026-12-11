@@ -1,4 +1,3 @@
-import browserCollections from "fumadocs-mdx:collections/browser";
 import { Callout } from "fumadocs-ui/components/callout";
 import {
   DocsBody,
@@ -6,11 +5,12 @@ import {
   DocsPage,
   DocsTitle,
 } from "fumadocs-ui/page";
-import type { KeyboardEvent } from "react";
+import { type KeyboardEvent, use } from "react";
 import { DocsLink, PageLinks } from "@/components/docs-link";
 import { EnderDashSponsor } from "@/components/enderdash-sponsor";
 import { Feedback } from "@/components/feedback";
 import { LLMCopyButton, ViewOptions } from "@/components/page-actions";
+import { docsClient } from "@/lib/docs-collection";
 import type { ResolvedLink } from "@/lib/docs-links";
 import type { Locale } from "@/lib/i18n";
 import { useLocale, useT } from "@/lib/i18n-react";
@@ -25,6 +25,12 @@ export interface FooterLink {
 export interface DocsPageData {
   path: string;
   url: string;
+  title: string;
+  description: string;
+  full?: boolean;
+  version: string;
+  appliesTo: string;
+  reviewed: string;
   links: Record<string, ResolvedLink>;
   contentLocale: Locale;
   neighbours: {
@@ -67,30 +73,21 @@ function closeTocPopoverOnEscape(event: KeyboardEvent<HTMLDivElement>) {
 }
 
 /**
- * Page metadata comes from the live deploy, but the MDX files ship with this
- * tab's JavaScript. A tab opened before a deploy has no file for a page added
- * or translated since then.
+ * The MDX renderer and its page chrome. Only the docs route imports this
+ * module, so other pages do not download it.
  */
-export function hasDocsContent(path: string) {
-  return `./${path}` in browserCollections.docs.raw;
-}
-
-type DocsPageEntry = Awaited<
-  ReturnType<(typeof browserCollections.docs.raw)[string]>
->;
-
-// fumadocs calls this as a hook (`useRenderer`) inside its page renderer.
-function useDocsPageContent(
-  { default: MdxContent, toc, frontmatter }: DocsPageEntry,
-  page: DocsPageData,
-) {
+export function DocsPageContent(page: DocsPageData) {
+  const content = docsClient.getPage(page.path);
+  if (!content) throw new Error(`Missing docs content for ${page.path}`);
+  const { toc } = use(content.load());
+  const MdxContent = content.body;
   const t = useT();
   const locale = useLocale();
   const sourceUrl = `${repositoryUrl}/blob/main/content/docs/${page.path}`;
   return (
     <DocsPage
       toc={toc}
-      full={frontmatter.full}
+      full={page.full}
       // The skip link targets this article, so it must accept focus.
       tabIndex={-1}
       className="outline-none"
@@ -117,20 +114,20 @@ function useDocsPageContent(
         </Callout>
       )}
       <div className="flex flex-col gap-2">
-        <DocsTitle lang={page.contentLocale}>{frontmatter.title}</DocsTitle>
+        <DocsTitle lang={page.contentLocale}>{page.title}</DocsTitle>
         <DocsDescription lang={page.contentLocale} className="mb-2.5">
-          {frontmatter.description}
+          {page.description}
         </DocsDescription>
         {/* Page facts and actions share one row, so the article starts
             higher. The actions wrap below the facts on narrow screens. */}
         <div className="flex flex-row flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b pb-6">
           <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fd-muted-foreground">
-            <span>SkinsRestorer {frontmatter.version}</span>
-            <span lang={page.contentLocale}>{frontmatter.appliesTo}</span>
+            <span>SkinsRestorer {page.version}</span>
+            <span lang={page.contentLocale}>{page.appliesTo}</span>
             <span>
               {t("common.reviewed")}{" "}
-              <time dateTime={frontmatter.reviewed}>
-                {formatReviewedDate(frontmatter.reviewed, locale)}
+              <time dateTime={page.reviewed}>
+                {formatReviewedDate(page.reviewed, locale)}
               </time>
             </span>
           </p>
@@ -151,20 +148,10 @@ function useDocsPageContent(
       <Feedback
         key={page.url}
         url={page.url}
-        version={frontmatter.version}
-        reportUrl={reportIssueUrl(sourceUrl, frontmatter.title)}
+        version={page.version}
+        reportUrl={reportIssueUrl(sourceUrl, page.title)}
       />
       <EnderDashSponsor placement="docs-footer" />
     </DocsPage>
   );
 }
-
-/**
- * The MDX renderer and its page chrome. Only the docs route imports this
- * module, so other pages do not download it.
- */
-export const docsClientLoader =
-  browserCollections.docs.createClientLoader<DocsPageData>({
-    id: "docs-page",
-    component: useDocsPageContent,
-  });
