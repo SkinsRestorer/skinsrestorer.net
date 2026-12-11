@@ -35,7 +35,7 @@ function serve(
 
 const tree = {
   $fumadocs_loader: "page-tree",
-  data: { name: "Docs", children: [] },
+  data: JSON.stringify({ name: "Docs", children: [] }),
 };
 
 test("reads the tree file of the requested locale", async () => {
