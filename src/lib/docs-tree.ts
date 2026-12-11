@@ -12,6 +12,16 @@ export function docsTreeUrl(locale: Locale) {
   return `/api/docs-tree/${locale}`;
 }
 
+/** `serializePageTree` stores the tree as a JSON string. */
+function isJsonObject(text: string) {
+  try {
+    const value: unknown = JSON.parse(text);
+    return typeof value === "object" && value !== null;
+  } catch {
+    return false;
+  }
+}
+
 const serializedDocsTree = Schema.declare(
   (input): input is SerializedDocsTree =>
     typeof input === "object" &&
@@ -19,7 +29,8 @@ const serializedDocsTree = Schema.declare(
     "$fumadocs_loader" in input &&
     input.$fumadocs_loader === "page-tree" &&
     "data" in input &&
-    typeof input.data === "string",
+    typeof input.data === "string" &&
+    isJsonObject(input.data),
 );
 
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
@@ -77,7 +88,6 @@ export function findTreePages(
   paths: readonly string[],
 ) {
   const titles = new Map<string, string>();
-  // `serializePageTree` stores the tree as a JSON string.
   for (const page of treePages(JSON.parse(tree.data))) {
     const path = splitLocalePath(page.url).path;
     if (titles.has(path)) continue;

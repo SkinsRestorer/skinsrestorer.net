@@ -58,6 +58,12 @@ test("a missing tree file fails instead of rendering an empty sidebar", async ()
 test("a response that is not a page tree fails", async () => {
   serve(() => Promise.resolve(Response.json({ type: "i18n", data: {} })));
   await assert.rejects(readDocsTree("en"));
+  serve(() =>
+    Promise.resolve(
+      Response.json({ $fumadocs_loader: "page-tree", data: "{" }),
+    ),
+  );
+  await assert.rejects(readDocsTree("en"));
 });
 
 test("a superseded navigation cancels the read", async () => {
