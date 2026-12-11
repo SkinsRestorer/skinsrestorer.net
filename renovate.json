@@ -26,6 +26,11 @@
       ],
       "groupName": "TanStack Start static functions",
       "automerge": false
+    },
+    {
+      "description": "@effect/tsgo patches tsrs and supports only the tsrs versions it lists. Raise this limit after an @effect/tsgo release supports a newer tsrs.",
+      "matchPackageNames": ["tsrs"],
+      "allowedVersions": "<=7.1.0-rc.2"
     }
   ]
 }

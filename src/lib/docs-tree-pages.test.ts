@@ -5,7 +5,7 @@ import { findTreePages, type SerializedDocsTree } from "./docs-tree";
 // Serialized trees hold names as HTML, as `serializePageTree` renders them.
 const tree: SerializedDocsTree = {
   $fumadocs_loader: "page-tree",
-  data: {
+  data: JSON.stringify({
     name: "Documentación",
     children: [
       {
@@ -31,7 +31,7 @@ const tree: SerializedDocsTree = {
         url: "/docs/reference/commands-permissions",
       },
     ],
-  },
+  }),
 };
 
 // No DOM is registered: the search dialog also renders on the server.
