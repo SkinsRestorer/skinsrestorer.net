@@ -73,7 +73,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "2.0.3",
-    "@effect/tsgo": "0.76.2",
+    "@effect/tsgo": "0.77.1",
     "@happy-dom/global-registrator": "^21.0.4",
     "@posthog/rollup-plugin": "^1.6.3",
     "@shadcn/lint": "0.2.5",
