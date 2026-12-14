@@ -1,13 +1,11 @@
 import { fileURLToPath } from "node:url";
-import { join, relative } from "node:path";
 import { blurhashToDataUri } from "@unpic/placeholder";
 import { encode } from "blurhash";
-import { Effect, Record, Schema } from "effect";
+import { Effect, Path, Record, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import sharp from "sharp";
 import type { StaticImageManifest } from "../../src/lib/static-images";
 import {
-  nodeFiles,
   ToolFiles,
   toolOperation as operation,
   toolTry,
@@ -43,9 +41,18 @@ export function generateStaticImages({
   preserveSources?: readonly string[];
 }) {
   return Effect.gen(function* () {
+    const { join, relative } = yield* Path.Path;
+    const {
+      readBytes,
+      writeBytes,
+      writeText,
+      makeDirectory,
+      exists,
+      remove: removeFile,
+    } = yield* ToolFiles;
     const directory = fileURLToPath(publicDirectory);
     const output = join(directory, outputName);
-    const files = (yield* listFiles(directory))
+    const files = (yield* walkFiles(directory))
       .filter((file) => {
         const source = relative(directory, file).replaceAll("\\", "/");
         return (
@@ -155,19 +162,10 @@ export function generateStaticImages({
       Schema.fromJsonString(Schema.Unknown, { space: 2 }),
     )(manifest);
     yield* writeText(fileURLToPath(metadataFile), `${json}\n`);
-    const stale = (yield* listFiles(output)).filter(
+    const stale = (yield* walkFiles(output)).filter(
       (file) => !generated.has(relative(output, file)),
     );
     yield* Effect.forEach(stale, removeFile, { concurrency: 4 });
     return { images: entries.length, variants: generated.size };
   });
 }
-
-const readBytes = nodeFiles.readBytes;
-const writeBytes = nodeFiles.writeBytes;
-const writeText = nodeFiles.writeText;
-const makeDirectory = nodeFiles.makeDirectory;
-const exists = nodeFiles.exists;
-const removeFile = nodeFiles.remove;
-const listFiles = (directory: string) =>
-  walkFiles(directory).pipe(Effect.provideService(ToolFiles, nodeFiles));

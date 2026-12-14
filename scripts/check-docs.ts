@@ -1,6 +1,6 @@
 import { docFileInfo, localizePath, splitLocalePath } from "../src/lib/i18n";
 import { localizedSitePages } from "../src/lib/site-pages";
-import { Console, Effect, Result, Schema } from "effect";
+import { Console, Effect, Path, Result, Schema } from "effect";
 import {
   failExitCode,
   runTool,
@@ -9,7 +9,6 @@ import {
   toolTry,
   walkFiles,
 } from "./lib/runtime";
-import path from "node:path";
 import { structure } from "fumadocs-core/mdx-plugins/remark-structure";
 import { metaSchema } from "fumadocs-core/source/schema";
 import { icons } from "lucide-react";
@@ -23,7 +22,6 @@ import { docsSchema } from "../src/lib/docs-schema";
 import { remarkDocsStringify } from "../src/lib/docs-stringify";
 import { parseYaml, validateConfig } from "../src/lib/docs-validation";
 
-const root = path.resolve("content/docs");
 const documentFilePattern = /\.mdx?$/u;
 
 const decodeDocsMetadata = Schema.decodeUnknownEffect(docsSchema);
@@ -32,6 +30,7 @@ const decodeDocsMetadata = Schema.decodeUnknownEffect(docsSchema);
 const parseDocument = Effect.fn("Docs.parseDocument")(function* (
   parsers: ReturnType<typeof createParsers>,
   file: string,
+  relative: string,
   raw: string,
 ) {
   const { frontMatter, body } = yield* Effect.try({
@@ -42,7 +41,7 @@ const parseDocument = Effect.fn("Docs.parseDocument")(function* (
     Effect.mapError(String),
   );
   return yield* Effect.try({
-    try: () => readDocument(parsers, file, body, metadata),
+    try: () => readDocument(parsers, file, relative, body, metadata),
     catch: String,
   });
 });
@@ -57,6 +56,7 @@ function splitDocument(raw: string) {
 function readDocument(
   parsers: ReturnType<typeof createParsers>,
   file: string,
+  relative: string,
   body: string,
   metadata: typeof docsSchema.Type,
 ) {
@@ -77,7 +77,6 @@ function readDocument(
     body,
     mdx ? [remarkMdx, remarkGfm, remarkDocsStringify] : [remarkGfm],
   );
-  const relative = path.relative(root, file).replaceAll(path.sep, "/");
   const info = docFileInfo(relative);
   return {
     route: localizePath(info.path, info.locale),
@@ -109,6 +108,8 @@ const decodeJson = Schema.decodeUnknownEffect(
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 export const checkDocs = Effect.fn("Docs.check")(function* () {
   const fs = yield* ToolFiles;
+  const path = yield* Path.Path;
+  const root = path.resolve("content/docs");
   const errors: string[] = [];
   const parsers = createParsers();
 
@@ -121,7 +122,14 @@ export const checkDocs = Effect.fn("Docs.check")(function* () {
     documentFilePattern.test(entry),
   )) {
     const raw = yield* fs.readText(file);
-    const parsed = yield* Effect.result(parseDocument(parsers, file, raw));
+    const parsed = yield* Effect.result(
+      parseDocument(
+        parsers,
+        file,
+        path.relative(root, file).replaceAll(path.sep, "/"),
+        raw,
+      ),
+    );
     if (Result.isFailure(parsed)) {
       errors.push(`${path.relative(root, file)}: ${parsed.failure}`);
     } else {

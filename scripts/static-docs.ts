@@ -1,12 +1,16 @@
 import { splitLocalePath } from "../src/lib/i18n.ts";
-import { dirname, join, relative } from "node:path";
-import { Console, Effect, Schema } from "effect";
+import { Console, Effect, Path, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import { HttpClientRequest } from "effect/http";
 import { fromCrossJSON, toJSONAsync, type SerovalNode } from "seroval";
 import { type Plugin, preview } from "vite";
 import { readHttpText, runHttpEffect } from "../src/lib/effect-http.ts";
-import { nodeFiles, ToolError, ToolFiles, walkFiles } from "./lib/runtime.ts";
+import {
+  ToolError,
+  ToolFiles,
+  toolFilesLayer,
+  walkFiles,
+} from "./lib/runtime.ts";
 
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
@@ -47,6 +51,7 @@ const snapshotPage = Effect.fn("Docs.snapshotPage")(function* (
   output: string,
   page: string,
 ) {
+  const { join } = yield* Path.Path;
   const fail = (cause: unknown) =>
     ToolError.make({ operation: `snapshot docs metadata for ${page}`, cause });
   const { path: absolute, locale } = splitLocalePath(
@@ -128,6 +133,8 @@ const snapshotDocsMetadata = Effect.fn("Docs.snapshotMetadata")(function* (
   configFile: string | undefined,
   output: string,
 ) {
+  const tools = yield* ToolFiles;
+  const { dirname, relative } = yield* Path.Path;
   yield* Effect.acquireUseRelease(
     Effect.tryPromise({
       try: () =>
@@ -146,9 +153,7 @@ const snapshotDocsMetadata = Effect.fn("Docs.snapshotMetadata")(function* (
             operation: "start metadata preview",
             cause: new Error("Metadata preview URL is unavailable"),
           });
-        const files = yield* walkFiles(output).pipe(
-          Effect.provideService(ToolFiles, nodeFiles),
-        );
+        const files = yield* walkFiles(output);
         const pages = files
           .map((file) => relative(output, file).replaceAll("\\", "/"))
           .filter((file) =>
@@ -165,8 +170,8 @@ const snapshotDocsMetadata = Effect.fn("Docs.snapshotMetadata")(function* (
           (page) =>
             Effect.gen(function* () {
               const snapshot = yield* snapshotPage(origin, output, page);
-              yield* nodeFiles.makeDirectory(dirname(snapshot.destination));
-              yield* nodeFiles.writeText(snapshot.destination, snapshot.json);
+              yield* tools.makeDirectory(dirname(snapshot.destination));
+              yield* tools.writeText(snapshot.destination, snapshot.json);
             }),
           { concurrency: 4 },
         );
@@ -194,8 +199,7 @@ export function staticDocsMetadata(): Plugin {
         // Vite awaits this hook, so the build is the runtime boundary.
         return runHttpEffect(
           snapshotDocsMetadata(builder.config.configFile, output).pipe(
-            // oxlint-disable-next-line effecttsgo/strict-effect-provide -- this build hook is the entry point
-            Effect.provide(Digest.layerWebCrypto),
+            Effect.provide([Digest.layerWebCrypto, toolFilesLayer]),
           ),
         );
       },

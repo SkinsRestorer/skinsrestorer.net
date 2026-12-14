@@ -1,28 +1,22 @@
-import { spawn } from "node:child_process";
-import {
-  access,
-  mkdir,
-  mkdtemp,
-  readFile,
-  readdir,
-  rm,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
-import path from "node:path";
+import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
 import {
   Cause,
   Console,
   Context,
-  Deferred,
   Effect,
   Exit,
+  FileSystem,
   Layer,
+  Path,
+  type PlatformError,
   Runtime,
   Schema,
 } from "effect";
 import { Digest } from "effect/crypto";
 import type { HttpClient } from "effect/http";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { httpClientLayer } from "../../src/lib/effect-http";
 
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
@@ -52,53 +46,85 @@ export const toolTry = <A>(operation: string, work: () => A) =>
     catch: (cause) => ToolError.make({ operation, cause }),
   });
 
-export const nodeFiles = {
-  readText: (file: string | URL) =>
-    toolOperation("read file", () => readFile(file, "utf8")),
-  readBytes: (file: string | URL) =>
-    toolOperation("read file", () => readFile(file)),
-  list: (directory: string) =>
-    toolOperation("list directory", () =>
-      readdir(directory, { withFileTypes: true }),
-    ).pipe(
-      Effect.map((entries) =>
-        entries.map((entry) => ({
-          name: entry.name,
-          directory: entry.isDirectory(),
-        })),
+/**
+ * Platform errors keep the original Node error as their cause. Report that
+ * error, so tool messages stay the same as with the Node APIs.
+ */
+const nodeCause = (error: PlatformError.PlatformError) =>
+  error.cause instanceof Error ? error.cause : error;
+/** File operations finish before an interruption, so no partial file is left. */
+const fileOperation =
+  (operation: string) =>
+  <A>(effect: Effect.Effect<A, PlatformError.PlatformError>) =>
+    effect.pipe(
+      Effect.mapError((error) =>
+        ToolError.make({ operation, cause: nodeCause(error) }),
       ),
-    ),
-  exists: (file: string) =>
-    Effect.tryPromise({
-      try: () => access(file),
-      catch: (cause) => ToolError.make({ operation: "check file", cause }),
-    }).pipe(Effect.isSuccess),
-  makeTemp: (prefix: string) =>
-    toolOperation("create temporary directory", () =>
-      mkdtemp(path.join(tmpdir(), prefix)),
-    ),
-  makeDirectory: (directory: string) =>
-    toolOperation("create directory", () =>
-      mkdir(directory, { recursive: true }),
-    ),
-  writeText: (file: string, content: string) =>
-    toolOperation("write file", () => writeFile(file, content)),
-  writeBytes: (file: string, content: Uint8Array) =>
-    toolOperation("write file", () => writeFile(file, content)),
-  remove: (directory: string) =>
-    toolOperation("remove directory", () =>
-      rm(directory, { recursive: true, force: true }),
-    ),
-};
-export class ToolFiles extends Context.Service<ToolFiles, typeof nodeFiles>()(
-  "skinsrestorer.net/scripts/lib/runtime/ToolFiles",
-) {}
-export const toolFilesLayer = Layer.succeed(ToolFiles, nodeFiles);
+      Effect.uninterruptible,
+    );
+
+// Node's UTF-8 decoding keeps a byte order mark, and TextDecoder drops it by default.
+const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
+
+const makeToolFiles = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  return {
+    readText: (file: string) =>
+      fs.readFile(file).pipe(
+        Effect.map((bytes) => utf8.decode(bytes)),
+        fileOperation("read file"),
+      ),
+    readBytes: (file: string) =>
+      fs.readFile(file).pipe(fileOperation("read file")),
+    list: (directory: string) =>
+      fs.readDirectoryEntries(directory).pipe(
+        Effect.map((entries) =>
+          entries.map((entry) => ({
+            name: entry.name,
+            directory: entry.type === "Directory",
+          })),
+        ),
+        fileOperation("list directory"),
+      ),
+    exists: (file: string) => fs.access(file).pipe(Effect.isSuccess),
+    makeTemp: (prefix: string) =>
+      fs
+        .makeTempDirectory({ prefix })
+        .pipe(fileOperation("create temporary directory")),
+    makeDirectory: (directory: string) =>
+      fs
+        .makeDirectory(directory, { recursive: true })
+        .pipe(fileOperation("create directory")),
+    writeText: (file: string, content: string) =>
+      fs.writeFileString(file, content).pipe(fileOperation("write file")),
+    writeBytes: (file: string, content: Uint8Array) =>
+      fs.writeFile(file, content).pipe(fileOperation("write file")),
+    remove: (directory: string) =>
+      fs
+        .remove(directory, { recursive: true, force: true })
+        .pipe(fileOperation("remove directory")),
+  };
+});
+export class ToolFiles extends Context.Service<
+  ToolFiles,
+  Effect.Success<typeof makeToolFiles>
+>()("skinsrestorer.net/scripts/lib/runtime/ToolFiles") {}
+
+/** Node implementations of the platform services the scripts use. */
+const nodePlatformLayer = NodeChildProcessSpawner.layer.pipe(
+  Layer.provideMerge(Layer.merge(NodeFileSystem.layer, NodePath.layer)),
+);
+/** Tool files with the Node platform services they and child processes use. */
+export const toolFilesLayer = Layer.effect(ToolFiles, makeToolFiles).pipe(
+  Layer.provideMerge(nodePlatformLayer),
+);
+export type ToolServices = Layer.Success<typeof toolFilesLayer>;
 
 export const walkFiles = Effect.fn("Docs.walkFiles")(function* (
   directory: string,
-): Effect.fn.Return<string[], ToolError, ToolFiles> {
+): Effect.fn.Return<string[], ToolError, ToolFiles | Path.Path> {
   const files = yield* ToolFiles;
+  const path = yield* Path.Path;
   const entries = yield* files.list(directory);
   const children = yield* Effect.forEach(
     entries,
@@ -121,62 +147,38 @@ export function withTemporaryDirectory<A, E, R>(
 }
 
 /**
- * Windows does not kill grandchildren with their parent, so a killed
- * `cmd.exe` would leave the JVM it started running.
+ * Run a compiler with the terminal's stdio and give its exit code. An
+ * interrupted compiler is killed and reaped before its temporary files are
+ * removed. On Windows the spawner stops the whole process tree, so a killed
+ * `cmd.exe` does not leave the JVM it started running.
  */
-function killTree(pid: number | undefined, kill: () => void) {
-  if (process.platform !== "win32" || pid === undefined)
-    return Effect.sync(kill);
-  return Effect.callback<undefined>((resume) => {
-    const taskkill = spawn("taskkill", ["/pid", String(pid), "/T", "/F"], {
-      stdio: "ignore",
-    });
-    taskkill.once("error", () => {
-      kill();
-      resume(Effect.undefined);
-    });
-    taskkill.once("close", () => {
-      resume(Effect.undefined);
-    });
-  });
-}
-
-/** Kill and reap an interrupted compiler before its temporary files are removed. */
-export const runChild = Effect.fn("Docs.runChild")(function* (
-  command: string,
-  args: string[],
-  cwd: string,
-) {
-  return yield* Effect.acquireUseRelease(
-    toolTry("start compiler", () => {
-      const child = spawn(command, args, { cwd, stdio: "inherit" });
-      // Listen before an early spawn error can be emitted.
-      const exit = Deferred.makeUnsafe<number, Error>();
-      child.once("error", (cause) => {
-        Deferred.doneUnsafe(exit, Effect.fail(cause));
-      });
-      child.once("close", (code) => {
-        Deferred.doneUnsafe(exit, Effect.succeed(code ?? 1));
-      });
-      return { child, exit };
-    }),
-    ({ exit }) =>
-      exit.pipe(
-        Deferred.await,
-        Effect.mapError((cause) =>
-          ToolError.make({ operation: "run compiler", cause }),
-        ),
-      ),
-    ({ child, exit }) =>
-      Effect.gen(function* () {
-        if (child.exitCode === null && child.signalCode === null)
-          yield* killTree(child.pid, () => {
-            child.kill("SIGKILL");
-          });
-        yield* exit.pipe(Deferred.await, Effect.ignore);
+export const runChild = Effect.fn("Docs.runChild")(
+  function* (command: string, args: string[], cwd: string) {
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const handle = yield* spawner.spawn(
+      ChildProcess.make(command, args, {
+        cwd,
+        stdin: "inherit",
+        stdout: "inherit",
+        stderr: "inherit",
+        // Stay in the terminal's process group, as Node's spawn does.
+        detached: false,
+        windowsHide: false,
+        killSignal: "SIGKILL",
       }),
-  );
-});
+    );
+    const status = yield* handle.exitStatus;
+    return status._tag === "Exited" ? status.code : 1;
+  },
+  Effect.mapError((error) =>
+    ToolError.make({
+      operation:
+        error.reason._tag === "BadArgument" ? "start compiler" : "run compiler",
+      cause: nodeCause(error),
+    }),
+  ),
+  Effect.scoped,
+);
 
 const interruptSignals = ["SIGINT", "SIGTERM"] as const;
 const signalExitCodes = { SIGINT: 130, SIGTERM: 143 } as const;
@@ -230,7 +232,7 @@ export function runTool<A, E>(
   program: Effect.Effect<
     A,
     E,
-    ToolFiles | HttpClient.HttpClient | Digest.Digest
+    ToolServices | HttpClient.HttpClient | Digest.Digest
   >,
   report: (value: A) => Effect.Effect<void>,
 ) {

@@ -1,9 +1,4 @@
 {
-  "scripts/check-docs.ts#node-builtin-import": 1,
-  "scripts/check-java-example.ts#node-builtin-import": 1,
-  "scripts/lib/runtime.ts#node-builtin-import": 3,
-  "scripts/lib/static-images.ts#node-builtin-import": 1,
-  "scripts/static-docs.ts#node-builtin-import": 1,
   "src/components/docs-page.tsx#global-date": 1,
   "src/components/editor/texture-canvas.tsx#global-json": 1,
   "src/components/feedback.tsx#async-function": 1,

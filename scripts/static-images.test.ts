@@ -16,6 +16,7 @@ import { Digest } from "effect/crypto";
 import sharp from "sharp";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { toolFilesLayer } from "./lib/runtime";
 import { generateStaticImages } from "./lib/static-images";
 import {
   createStaticImageTransformer,
@@ -96,7 +97,7 @@ void test("generate static variants, reserve oriented dimensions, and preserve s
           publicDirectory: pathToFileURL(`${publicDirectory}/`),
           metadataFile: pathToFileURL(metadataFile),
           preserveSources: ["/skin.png"],
-        }).pipe(Effect.provide(Digest.layerWebCrypto)),
+        }).pipe(Effect.provide([Digest.layerWebCrypto, toolFilesLayer])),
       );
     await run();
     const manifest = decodeManifest(await readFile(metadataFile, "utf8"));

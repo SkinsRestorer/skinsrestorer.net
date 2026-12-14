@@ -10,6 +10,7 @@ import {
   ToolError,
   ToolFiles,
   toolFilesLayer,
+  type ToolServices,
   walkFiles,
   withTemporaryDirectory,
 } from "./runtime";
@@ -33,7 +34,7 @@ async function readChildText(directory: string) {
   throw new Error("Child did not start");
 }
 
-const run = <A, E>(program: Effect.Effect<A, E, ToolFiles>) =>
+const run = <A, E>(program: Effect.Effect<A, E, ToolServices>) =>
   Effect.runPromise(program.pipe(Effect.provide(toolFilesLayer)));
 
 test("temporary directories are removed after successful and failed programs", async () => {

@@ -1,5 +1,4 @@
-import path from "node:path";
-import { Console, Effect } from "effect";
+import { Console, Effect, Path } from "effect";
 import {
   runChild,
   runTool,
@@ -19,6 +18,7 @@ const mavenCommand: [string, string[]] =
 export const checkJavaExample = Effect.fn("Docs.checkJavaExample")(
   function* () {
     const files = yield* ToolFiles;
+    const path = yield* Path.Path;
     const source = yield* files.readText(
       "content/docs/development/first-plugin.mdx",
     );
