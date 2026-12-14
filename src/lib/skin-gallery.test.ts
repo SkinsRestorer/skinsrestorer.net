@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Fiber } from "effect";
 import { type HttpFetch, provideFetch } from "@/test/fakes";
 import {
   GALLERY_URL,
@@ -10,6 +10,7 @@ import {
   searchGallery,
 } from "./skin-gallery";
 import { required } from "./utils";
+import { effectTest } from "@/tests/effect-test";
 
 const hash = "a".repeat(64);
 const texture = `http://textures.minecraft.net/texture/${hash}`;
@@ -126,73 +127,80 @@ test("gallery links preserve locale and fixed purpose without private library ID
   );
 });
 
-const run = (fetch: HttpFetch, signal?: AbortSignal) =>
-  Effect.runPromiseExit(loadGalleryEffect().pipe(provideFetch({ fetch })), {
-    signal,
-  });
+const load = (fetch: HttpFetch) =>
+  loadGalleryEffect().pipe(provideFetch({ fetch }));
+const run = (fetch: HttpFetch) => Effect.exit(load(fetch));
 
-test("catalog requests are bounded credential-free GETs with no redirects", async () => {
-  let requests = 0;
-  const result = await run((url, init) => {
-    requests++;
-    assert.equal(
-      url instanceof Request ? url.url : url.toString(),
-      GALLERY_URL,
-    );
-    assert.equal(init?.credentials, "omit");
-    assert.equal(init.redirect, "error");
-    assert.equal(init.body, undefined);
-    return Promise.resolve(Response.json(catalog(entry())));
-  });
-  assert.ok(Exit.isSuccess(result));
-  assert.equal(result.value.length, 1);
-  assert.equal(requests, 1);
-  const partial = await run(() =>
-    Promise.resolve(
-      Response.json(
-        catalog(entry(), entry("../other"), {
-          ...entry("null-name"),
-          skinName: null,
-        }),
+effectTest(
+  "catalog requests are bounded credential-free GETs with no redirects",
+  () =>
+    Effect.gen(function* () {
+      let requests = 0;
+      const result = yield* run((url, init) => {
+        requests++;
+        assert.equal(
+          url instanceof Request ? url.url : url.toString(),
+          GALLERY_URL,
+        );
+        assert.equal(init?.credentials, "omit");
+        assert.equal(init.redirect, "error");
+        assert.equal(init.body, undefined);
+        return Promise.resolve(Response.json(catalog(entry())));
+      });
+      assert.ok(Exit.isSuccess(result));
+      assert.equal(result.value.length, 1);
+      assert.equal(requests, 1);
+      const partial = yield* run(() =>
+        Promise.resolve(
+          Response.json(
+            catalog(entry(), entry("../other"), {
+              ...entry("null-name"),
+              skinName: null,
+            }),
+          ),
+        ),
+      );
+      assert.ok(Exit.isSuccess(partial));
+      assert.equal(partial.value.length, 1);
+      for (const response of [
+        new Response("", { status: 503 }),
+        Response.json(catalog(entry("../other"))),
+        new Response("invalid"),
+        new Response("x".repeat(2 * 1024 * 1024 + 1)),
+      ]) {
+        const failed = yield* run(() => Promise.resolve(response));
+        assert.ok(Exit.isFailure(failed));
+        assert.match(String(failed.cause), /The gallery could not be loaded/u);
+      }
+    }),
+);
+
+effectTest("cancelling catalog loading aborts the request", () =>
+  Effect.gen(function* () {
+    let ready!: () => void;
+    const started = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    let aborted = false;
+    const pending = yield* Effect.forkChild(
+      load(
+        async (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            const signal = required(init?.signal, "request signal");
+            signal.addEventListener("abort", () => {
+              aborted = true;
+              // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- an abort reason is typed any; the signal rejects with its DOMException
+              reject(signal.reason);
+            });
+            ready();
+          }),
       ),
-    ),
-  );
-  assert.ok(Exit.isSuccess(partial));
-  assert.equal(partial.value.length, 1);
-  for (const response of [
-    new Response("", { status: 503 }),
-    Response.json(catalog(entry("../other"))),
-    new Response("invalid"),
-    new Response("x".repeat(2 * 1024 * 1024 + 1)),
-  ]) {
-    const failed = await run(() => Promise.resolve(response));
-    assert.ok(Exit.isFailure(failed));
-    assert.match(String(failed.cause), /The gallery could not be loaded/u);
-  }
-});
-
-test("cancelling catalog loading aborts the request", async () => {
-  let ready!: () => void;
-  const started = new Promise<void>((resolve) => {
-    ready = resolve;
-  });
-  let aborted = false;
-  const controller = new AbortController();
-  const pending = run(
-    async (_url, init) =>
-      new Promise<Response>((_resolve, reject) => {
-        const signal = required(init?.signal, "request signal");
-        signal.addEventListener("abort", () => {
-          aborted = true;
-          // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- an abort reason is typed any; the signal rejects with its DOMException
-          reject(signal.reason);
-        });
-        ready();
-      }),
-    controller.signal,
-  );
-  await started;
-  controller.abort();
-  assert.ok(Exit.isFailure(await pending));
-  assert.equal(aborted, true);
-});
+      { startImmediately: true },
+    );
+    yield* Effect.promise(() => started);
+    yield* Fiber.interrupt(pending);
+    const exit = yield* Fiber.await(pending);
+    assert.ok(Exit.isFailure(exit));
+    assert.equal(aborted, true);
+  }),
+);

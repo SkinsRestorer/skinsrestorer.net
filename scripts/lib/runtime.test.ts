@@ -10,10 +10,10 @@ import {
   ToolError,
   ToolFiles,
   toolFilesLayer,
-  type ToolServices,
   walkFiles,
   withTemporaryDirectory,
 } from "./runtime";
+import { effectTest } from "@/tests/effect-test";
 
 // Child processes can take seconds to start on a busy machine. These limits
 // leave room for that and still fail a real hang well before CI times out.
@@ -34,43 +34,51 @@ async function readChildText(directory: string) {
   throw new Error("Child did not start");
 }
 
-const run = <A, E>(program: Effect.Effect<A, E, ToolServices>) =>
-  Effect.runPromise(program.pipe(Effect.provide(toolFilesLayer)));
+/** Check that a path no longer exists. */
+const assertRemoved = (target: string) =>
+  Effect.promise(() => assert.rejects(access(target)));
 
-test("temporary directories are removed after successful and failed programs", async () => {
-  for (const fail of [false, true]) {
-    let directory = "";
-    const program = withTemporaryDirectory("sr-effect-test-", (value) =>
-      Effect.gen(function* () {
-        directory = value;
-        const files = yield* ToolFiles;
-        yield* files.makeDirectory(path.join(value, "nested"));
-        yield* files.writeText(
-          path.join(value, "nested", "example.txt"),
-          "example",
+effectTest(
+  "temporary directories are removed after successful and failed programs",
+  () =>
+    Effect.gen(function* () {
+      for (const fail of [false, true]) {
+        let directory = "";
+        const program = withTemporaryDirectory("sr-effect-test-", (value) =>
+          Effect.gen(function* () {
+            directory = value;
+            const files = yield* ToolFiles;
+            yield* files.makeDirectory(path.join(value, "nested"));
+            yield* files.writeText(
+              path.join(value, "nested", "example.txt"),
+              "example",
+            );
+            const walked = yield* walkFiles(value);
+            assert.equal(walked.length, 1);
+            return yield* fail
+              ? ToolError.make({
+                  operation: "example",
+                  cause: new Error("example failure"),
+                })
+              : Effect.void;
+          }),
         );
-        assert.equal((yield* walkFiles(value)).length, 1);
-        return yield* fail
-          ? ToolError.make({
-              operation: "example",
-              cause: new Error("example failure"),
-            })
-          : Effect.void;
-      }),
-    );
-    if (fail) await assert.rejects(run(program), /example failure/u);
-    else await run(program);
-    await assert.rejects(access(directory));
-  }
-});
+        if (fail) {
+          const error = yield* Effect.flip(program);
+          assert.match(String(error), /example failure/u);
+        } else yield* program;
+        yield* assertRemoved(directory);
+      }
+    }),
+  { layer: toolFilesLayer },
+);
 
-test(
+effectTest(
   "interrupted child processes are reaped before temporary directory cleanup",
-  childTestTimeout,
-  async () => {
-    let directory = "";
-    await run(
-      withTemporaryDirectory("sr-effect-child-", (value) =>
+  () =>
+    Effect.gen(function* () {
+      let directory = "";
+      yield* withTemporaryDirectory("sr-effect-child-", (value) =>
         Effect.gen(function* () {
           directory = value;
           const program = runChild(
@@ -88,33 +96,30 @@ test(
           yield* Fiber.interrupt(child);
           assert.throws(() => process.kill(pid, 0));
         }),
-      ),
-    );
-    await assert.rejects(access(directory));
-  },
+      );
+      yield* assertRemoved(directory);
+    }),
+  { ...childTestTimeout, layer: toolFilesLayer },
 );
 
-test(
+effectTest(
   "compiler exit status and missing-command errors remain observable",
-  childTestTimeout,
-  async () => {
-    await run(
-      withTemporaryDirectory("sr-effect-exit-", (directory) =>
-        Effect.gen(function* () {
-          const exitCode = yield* runChild(
-            process.execPath,
-            ["-e", "process.exit(3)"],
-            directory,
-          );
-          assert.equal(exitCode, 3);
-          const outcome = yield* Effect.result(
-            runChild("sr-missing-test-compiler", [], directory),
-          );
-          assert.equal(outcome._tag, "Failure");
-        }),
-      ),
-    );
-  },
+  () =>
+    withTemporaryDirectory("sr-effect-exit-", (directory) =>
+      Effect.gen(function* () {
+        const exitCode = yield* runChild(
+          process.execPath,
+          ["-e", "process.exit(3)"],
+          directory,
+        );
+        assert.equal(exitCode, 3);
+        const outcome = yield* Effect.result(
+          runChild("sr-missing-test-compiler", [], directory),
+        );
+        assert.equal(outcome._tag, "Failure");
+      }),
+    ),
+  { ...childTestTimeout, layer: toolFilesLayer },
 );
 
 const toolScript = `

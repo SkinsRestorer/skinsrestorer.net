@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { effectTest } from "@/tests/effect-test";
 import { mockFetch } from "@/test/fakes";
 import {
   uploadMineSkinFileEffect,
@@ -215,153 +216,175 @@ test("skin files reveal their HTTPS texture, in current and legacy formats", () 
   assert.throws(() => readSkinFileTexture("{}"), /has no skin URL/u);
 });
 
-test("generation sends the exact selected file once and builds the command", async () => {
-  const { calls, upload } = manualUpload();
-  const generation = new StudioGeneration(upload);
-  const chosen = input({
-    purpose: "createcustom",
-    name: "lobby",
-    variant: "slim",
-  });
-  const done = Effect.runPromise(
-    generation.generate(chosen, {
-      file: chosen.file,
-      variant: "slim",
-      name: "lobby",
+effectTest(
+  "generation sends the exact selected file once and builds the command",
+  () =>
+    Effect.gen(function* () {
+      const { calls, upload } = manualUpload();
+      const generation = new StudioGeneration(upload);
+      const chosen = input({
+        purpose: "createcustom",
+        name: "lobby",
+        variant: "slim",
+      });
+      const done = yield* Effect.forkChild(
+        generation.generate(chosen, {
+          file: chosen.file,
+          variant: "slim",
+          name: "lobby",
+        }),
+        { startImmediately: true },
+      );
+      assert.equal(generation.for(chosen).status, "pending");
+      assert.equal(calls.length, 1);
+      assert.equal(calls[0]?.file, chosen.file);
+      calls[0].resolve(response("uuid", "https://minesk.in/abc"));
+      yield* Fiber.join(done);
+      const state = generation.for(chosen);
+      assert.equal(state.status, "done");
+      assert.deepEqual(state.result, {
+        url: "https://minesk.in/abc",
+        command: '/sr createcustom lobby "https://minesk.in/abc" slim',
+        textureUrl: texture,
+      });
     }),
-  );
-  assert.equal(generation.for(chosen).status, "pending");
-  assert.equal(calls.length, 1);
-  assert.equal(calls[0]?.file, chosen.file);
-  calls[0].resolve(response("uuid", "https://minesk.in/abc"));
-  await done;
-  const state = generation.for(chosen);
-  assert.equal(state.status, "done");
-  assert.deepEqual(state.result, {
-    url: "https://minesk.in/abc",
-    command: '/sr createcustom lobby "https://minesk.in/abc" slim',
-    textureUrl: texture,
-  });
-});
+);
 
-test("a result is hidden for other choices and a superseded upload never publishes", async () => {
-  const { calls, upload } = manualUpload();
-  const generation = new StudioGeneration(upload);
-  const first = input();
-  const firstRun = Effect.runPromise(
-    generation.generate(first, {
-      file: first.file,
-      variant: "classic",
-    }),
-  );
-  for (const change of [
-    { variant: "slim" as const },
-    { method: "mineskin" },
-    { capeUuid: "cape" },
-    { purpose: "createcustom" as const },
-    { name: "x" },
-    { file: new File([first.file], "a.png") },
-  ])
-    assert.equal(generation.for({ ...first, ...change }).status, "idle");
+effectTest(
+  "a result is hidden for other choices and a superseded upload never publishes",
+  () =>
+    Effect.gen(function* () {
+      const { calls, upload } = manualUpload();
+      const generation = new StudioGeneration(upload);
+      const first = input();
+      const firstRun = yield* Effect.forkChild(
+        generation.generate(first, {
+          file: first.file,
+          variant: "classic",
+        }),
+        { startImmediately: true },
+      );
+      for (const change of [
+        { variant: "slim" as const },
+        { method: "mineskin" },
+        { capeUuid: "cape" },
+        { purpose: "createcustom" as const },
+        { name: "x" },
+        { file: new File([first.file], "a.png") },
+      ])
+        assert.equal(generation.for({ ...first, ...change }).status, "idle");
 
-  generation.cancel();
-  assert.equal(calls[0]?.signal.aborted, true);
-  calls[0].resolve(response("late"));
-  await firstRun;
-  assert.equal(generation.for(first).status, "idle");
+      generation.cancel();
+      assert.equal(calls[0]?.signal.aborted, true);
+      calls[0].resolve(response("late"));
+      yield* Fiber.join(firstRun);
+      assert.equal(generation.for(first).status, "idle");
 
-  const second = input({ variant: "slim" });
-  const secondRun = Effect.runPromise(
-    generation.generate(second, {
-      file: second.file,
-      variant: "slim",
+      const second = input({ variant: "slim" });
+      const secondRun = yield* Effect.forkChild(
+        generation.generate(second, {
+          file: second.file,
+          variant: "slim",
+        }),
+        { startImmediately: true },
+      );
+      calls[1]?.reject(new Error("Queue is full"));
+      yield* Fiber.join(secondRun);
+      const failed = generation.for(second);
+      assert.equal(failed.status, "failed");
+      assert.equal(failed.message, "Queue is full");
+      // A failure is not retried on its own.
+      assert.equal(calls.length, 2);
     }),
-  );
-  calls[1]?.reject(new Error("Queue is full"));
-  await secondRun;
-  const failed = generation.for(second);
-  assert.equal(failed.status, "failed");
-  assert.equal(failed.message, "Queue is full");
-  // A failure is not retried on its own.
-  assert.equal(calls.length, 2);
-});
+);
 
-test("a newer generation aborts the older upload and only the newer one publishes", async () => {
-  const { calls, upload } = manualUpload();
-  const generation = new StudioGeneration(upload);
-  const first = input();
-  const second = input({ variant: "slim" });
-  const firstRun = Effect.runPromise(
-    generation.generate(first, {
-      file: first.file,
-      variant: "classic",
+effectTest(
+  "a newer generation aborts the older upload and only the newer one publishes",
+  () =>
+    Effect.gen(function* () {
+      const { calls, upload } = manualUpload();
+      const generation = new StudioGeneration(upload);
+      const first = input();
+      const second = input({ variant: "slim" });
+      const firstRun = yield* Effect.forkChild(
+        generation.generate(first, {
+          file: first.file,
+          variant: "classic",
+        }),
+        { startImmediately: true },
+      );
+      const secondRun = yield* Effect.forkChild(
+        generation.generate(second, {
+          file: second.file,
+          variant: "slim",
+        }),
+        { startImmediately: true },
+      );
+      assert.equal(calls[0]?.signal.aborted, true);
+      assert.equal(calls[1]?.signal.aborted, false);
+      // The superseded call settles without waiting for its upload.
+      yield* Fiber.join(firstRun);
+      calls[0].resolve(response("old"));
+      calls[1].resolve(response("new", "https://minesk.in/new"));
+      yield* Fiber.join(secondRun);
+      assert.equal(generation.for(first).status, "idle");
+      const state = generation.for(second);
+      assert.equal(
+        state.status === "done" && state.result.url,
+        "https://minesk.in/new",
+      );
     }),
-  );
-  const secondRun = Effect.runPromise(
-    generation.generate(second, {
-      file: second.file,
-      variant: "slim",
-    }),
-  );
-  assert.equal(calls[0]?.signal.aborted, true);
-  assert.equal(calls[1]?.signal.aborted, false);
-  // The superseded call settles without waiting for its upload.
-  await firstRun;
-  calls[0].resolve(response("old"));
-  calls[1].resolve(response("new", "https://minesk.in/new"));
-  await secondRun;
-  assert.equal(generation.for(first).status, "idle");
-  const state = generation.for(second);
-  assert.equal(
-    state.status === "done" && state.result.url,
-    "https://minesk.in/new",
-  );
-});
+);
 
-test("the Axolotl cape route posts the selected bytes without the user key", async () => {
-  const server = mockFetch(() =>
-    Response.json({
-      success: true,
-      skin: { url: "skinsrestorer-axolotl://uuid" },
-      warnings: [],
-      messages: [],
-    }),
-  );
-  try {
-    const chosen = input({ capeUuid: "cape-id" });
-    const generation = new StudioGeneration(uploadMineSkinFileEffect);
-    await Effect.runPromise(
-      generation.generate(chosen, {
+effectTest(
+  "the Axolotl cape route posts the selected bytes without the user key",
+  () =>
+    Effect.gen(function* () {
+      const server = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          mockFetch(() =>
+            Response.json({
+              success: true,
+              skin: { url: "skinsrestorer-axolotl://uuid" },
+              warnings: [],
+              messages: [],
+            }),
+          ),
+        ),
+        (fake) =>
+          Effect.sync(() => {
+            fake.restore();
+          }),
+      );
+      const chosen = input({ capeUuid: "cape-id" });
+      const generation = new StudioGeneration(uploadMineSkinFileEffect);
+      yield* generation.generate(chosen, {
         file: chosen.file,
         variant: "classic",
         capeUuid: "cape-id",
         apiKey: "secret",
         useCapeProxy: true,
-      }),
-    );
-    assert.equal(server.calls.length, 1);
-    const { url, init } = required(server.calls[0], "proxy request");
-    assert.equal(url, "https://axolotl.skinsrestorer.net/mineskin/skins");
-    assert.equal(new Headers(init?.headers).get("Authorization"), null);
-    const form = init?.body;
-    assert.ok(form instanceof FormData);
-    assert.equal(form.get("capeUuid"), "cape-id");
-    const uploaded = form.get("file");
-    assert.ok(uploaded instanceof File);
-    assert.deepEqual(
-      new Uint8Array(await uploaded.arrayBuffer()),
-      new Uint8Array(await chosen.file.arrayBuffer()),
-    );
-    const state = generation.for(chosen);
-    assert.equal(
-      state.status === "done" && state.result.command,
-      '/skin url "skinsrestorer-axolotl://uuid" classic',
-    );
-    assert.equal(state.status === "done" && state.result.textureUrl, null);
-  } finally {
-    server.restore();
-  }
-});
+      });
+      assert.equal(server.calls.length, 1);
+      const { url, init } = required(server.calls[0], "proxy request");
+      assert.equal(url, "https://axolotl.skinsrestorer.net/mineskin/skins");
+      assert.equal(new Headers(init?.headers).get("Authorization"), null);
+      const form = init?.body;
+      assert.ok(form instanceof FormData);
+      assert.equal(form.get("capeUuid"), "cape-id");
+      const uploaded = form.get("file");
+      assert.ok(uploaded instanceof File);
+      const buffer = yield* Effect.promise(() => uploaded.arrayBuffer());
+      const buffer2 = yield* Effect.promise(() => chosen.file.arrayBuffer());
+      assert.deepEqual(new Uint8Array(buffer), new Uint8Array(buffer2));
+      const state = generation.for(chosen);
+      assert.equal(
+        state.status === "done" && state.result.command,
+        '/skin url "skinsrestorer-axolotl://uuid" classic',
+      );
+      assert.equal(state.status === "done" && state.result.textureUrl, null);
+    }),
+);
 
 test("URL-only proxy results support explicit and default custom skin names", () => {
   const url = "skinsrestorer-axolotl://v2.test-payload";

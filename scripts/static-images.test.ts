@@ -11,13 +11,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
-import { Effect, Record, Schema } from "effect";
+import { Effect, Layer, Record, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import sharp from "sharp";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { toolFilesLayer } from "./lib/runtime";
 import { generateStaticImages } from "./lib/static-images";
+import { effectTest } from "@/tests/effect-test";
 import {
   createStaticImageTransformer,
   getStaticImage,
@@ -45,141 +46,176 @@ const decodeManifest = Schema.decodeUnknownSync(
   ),
 );
 
-void test("generate static variants, reserve oriented dimensions, and preserve special images", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "static-images-"));
-  const publicDirectory = join(directory, "public");
-  const metadataFile = join(directory, "images.json");
-  try {
-    await mkdir(publicDirectory);
-    const opaque = await sharp({
-      create: { width: 120, height: 80, channels: 3, background: "#286db8" },
-    })
-      .png()
-      .toBuffer();
-    const transparent = await sharp({
-      create: {
-        width: 64,
-        height: 32,
-        channels: 4,
-        background: { r: 20, g: 60, b: 90, alpha: 0.5 },
-      },
-    })
-      .png()
-      .toBuffer();
-    const rotated = await sharp(opaque)
-      .jpeg()
-      .withMetadata({ orientation: 6 })
-      .toBuffer();
-    const frames = Buffer.concat([
-      Buffer.alloc(8 * 8 * 3, 0),
-      Buffer.alloc(8 * 8 * 3, 255),
-    ]);
-    const animated = await sharp(frames, {
-      raw: { width: 8, height: 16, channels: 3, pageHeight: 8 },
-    })
-      .webp({ loop: 0, delay: [100, 100] })
-      .toBuffer();
-    assert.equal((await sharp(animated).metadata()).pages, 2);
-    await Promise.all([
-      writeFile(join(publicDirectory, "photo sample.png"), opaque),
-      writeFile(join(publicDirectory, "transparent.png"), transparent),
-      writeFile(join(publicDirectory, "rotated.jpg"), rotated),
-      writeFile(join(publicDirectory, "skin.png"), opaque),
-      writeFile(join(publicDirectory, "animated.webp"), animated),
-      writeFile(
-        join(publicDirectory, "vector.svg"),
-        '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"/>',
-      ),
-    ]);
-    const run = () =>
-      Effect.runPromise(
+effectTest(
+  "generate static variants, reserve oriented dimensions, and preserve special images",
+  () =>
+    Effect.gen(function* () {
+      const directory = yield* Effect.acquireRelease(
+        Effect.promise(() => mkdtemp(join(tmpdir(), "static-images-"))),
+        (path) =>
+          Effect.promise(() => rm(path, { recursive: true, force: true })),
+      );
+      const publicDirectory = join(directory, "public");
+      const metadataFile = join(directory, "images.json");
+      yield* Effect.promise(() => mkdir(publicDirectory));
+      const opaque = yield* Effect.promise(() =>
+        sharp({
+          create: {
+            width: 120,
+            height: 80,
+            channels: 3,
+            background: "#286db8",
+          },
+        })
+          .png()
+          .toBuffer(),
+      );
+      const transparent = yield* Effect.promise(() =>
+        sharp({
+          create: {
+            width: 64,
+            height: 32,
+            channels: 4,
+            background: { r: 20, g: 60, b: 90, alpha: 0.5 },
+          },
+        })
+          .png()
+          .toBuffer(),
+      );
+      const rotated = yield* Effect.promise(() =>
+        sharp(opaque).jpeg().withMetadata({ orientation: 6 }).toBuffer(),
+      );
+      const frames = Buffer.concat([
+        Buffer.alloc(8 * 8 * 3, 0),
+        Buffer.alloc(8 * 8 * 3, 255),
+      ]);
+      const animated = yield* Effect.promise(() =>
+        sharp(frames, {
+          raw: { width: 8, height: 16, channels: 3, pageHeight: 8 },
+        })
+          .webp({ loop: 0, delay: [100, 100] })
+          .toBuffer(),
+      );
+      const metadata2 = yield* Effect.promise(() => sharp(animated).metadata());
+      assert.equal(metadata2.pages, 2);
+      yield* Effect.promise(() =>
+        Promise.all([
+          writeFile(join(publicDirectory, "photo sample.png"), opaque),
+          writeFile(join(publicDirectory, "transparent.png"), transparent),
+          writeFile(join(publicDirectory, "rotated.jpg"), rotated),
+          writeFile(join(publicDirectory, "skin.png"), opaque),
+          writeFile(join(publicDirectory, "animated.webp"), animated),
+          writeFile(
+            join(publicDirectory, "vector.svg"),
+            '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"/>',
+          ),
+        ]),
+      );
+      const run = () =>
         generateStaticImages({
           publicDirectory: pathToFileURL(`${publicDirectory}/`),
           metadataFile: pathToFileURL(metadataFile),
           preserveSources: ["/skin.png"],
-        }).pipe(Effect.provide([Digest.layerWebCrypto, toolFilesLayer])),
+        });
+      yield* run();
+      const contents = yield* Effect.promise(() =>
+        readFile(metadataFile, "utf8"),
       );
-    await run();
-    const manifest = decodeManifest(await readFile(metadataFile, "utf8"));
-    const photo = required(manifest["/photo sample.png"], "photo metadata");
-    assert.match(photo.background ?? "", /^data:image\/bmp;base64,/u);
-    assert.equal(manifest["/transparent.png"]?.background, undefined);
-    const alphaVariant = manifest["/transparent.png"]?.variants?.[0];
-    assert.ok(alphaVariant);
-    assert.equal(
-      (await sharp(join(publicDirectory, alphaVariant.src)).stats()).isOpaque,
-      false,
-    );
-    assert.deepEqual(
-      [manifest["/rotated.jpg"]?.width, manifest["/rotated.jpg"]?.height],
-      [80, 120],
-    );
-    for (const src of ["/vector.svg", "/animated.webp", "/skin.png"]) {
-      assert.equal(manifest[src]?.variants, undefined, src);
-      assert.equal(manifest[src]?.background, undefined, src);
-    }
-    for (const metadata of Record.values(manifest)) {
-      for (const variant of metadata.variants ?? []) {
-        const actual = await sharp(
-          join(publicDirectory, variant.src),
-        ).metadata();
-        assert.equal(actual.width, variant.width);
-        assert.ok(variant.width <= metadata.width);
-        assert.ok(
-          Math.abs(
-            actual.height / variant.width - metadata.height / metadata.width,
-          ) <=
-            1 / variant.width,
-        );
+      const manifest = decodeManifest(contents);
+      const photo = required(manifest["/photo sample.png"], "photo metadata");
+      assert.match(photo.background ?? "", /^data:image\/bmp;base64,/u);
+      assert.equal(manifest["/transparent.png"]?.background, undefined);
+      const alphaVariant = manifest["/transparent.png"]?.variants?.[0];
+      assert.ok(alphaVariant);
+      const stats = yield* Effect.promise(() =>
+        sharp(join(publicDirectory, alphaVariant.src)).stats(),
+      );
+      assert.equal(stats.isOpaque, false);
+      assert.deepEqual(
+        [manifest["/rotated.jpg"]?.width, manifest["/rotated.jpg"]?.height],
+        [80, 120],
+      );
+      for (const src of ["/vector.svg", "/animated.webp", "/skin.png"]) {
+        assert.equal(manifest[src]?.variants, undefined, src);
+        assert.equal(manifest[src]?.background, undefined, src);
       }
-    }
-    const transform = createStaticImageTransformer(manifest);
-    const selectedWidths = getStaticImageWidths(photo, [32, 48, 64, 2000]);
-    assert.deepEqual(selectedWidths, [48, 96, 120]);
-    for (const width of selectedWidths) {
-      const actual = await sharp(
-        join(publicDirectory, transform("/photo sample.png", { width })),
-      ).metadata();
-      assert.equal(actual.width, width);
-    }
-    const firstManifest = await readFile(metadataFile, "utf8");
-    await writeFile(join(publicDirectory, "_images", "obsolete.webp"), opaque);
-    await run();
-    assert.equal(await readFile(metadataFile, "utf8"), firstManifest);
-    assert.ok(
-      !(await readdir(join(publicDirectory, "_images"))).includes(
-        "obsolete.webp",
-      ),
-    );
-    await writeFile(join(publicDirectory, "photo sample.png"), transparent);
-    await run();
-    const changed = decodeManifest(await readFile(metadataFile, "utf8"));
-    assert.notEqual(
-      changed["/photo sample.png"]?.variants?.[0]?.src,
-      photo.variants?.[0]?.src,
-    );
-    assert.ok(
-      !(await readdir(join(publicDirectory, "_images"))).includes(
-        required(
-          photo.variants?.[0]?.src.split("/").pop(),
-          "photo variant file name",
+      for (const metadata of Record.values(manifest)) {
+        for (const variant of metadata.variants ?? []) {
+          const actual = yield* Effect.promise(() =>
+            sharp(join(publicDirectory, variant.src)).metadata(),
+          );
+          assert.equal(actual.width, variant.width);
+          assert.ok(variant.width <= metadata.width);
+          assert.ok(
+            Math.abs(
+              actual.height / variant.width - metadata.height / metadata.width,
+            ) <=
+              1 / variant.width,
+          );
+        }
+      }
+      const transform = createStaticImageTransformer(manifest);
+      const selectedWidths = getStaticImageWidths(photo, [32, 48, 64, 2000]);
+      assert.deepEqual(selectedWidths, [48, 96, 120]);
+      for (const width of selectedWidths) {
+        const actual = yield* Effect.promise(() =>
+          sharp(
+            join(publicDirectory, transform("/photo sample.png", { width })),
+          ).metadata(),
+        );
+        assert.equal(actual.width, width);
+      }
+      const firstManifest = yield* Effect.promise(() =>
+        readFile(metadataFile, "utf8"),
+      );
+      yield* Effect.promise(() =>
+        writeFile(join(publicDirectory, "_images", "obsolete.webp"), opaque),
+      );
+      yield* run();
+      const contents2 = yield* Effect.promise(() =>
+        readFile(metadataFile, "utf8"),
+      );
+      assert.equal(contents2, firstManifest);
+      const entries = yield* Effect.promise(() =>
+        readdir(join(publicDirectory, "_images")),
+      );
+      assert.ok(!entries.includes("obsolete.webp"));
+      yield* Effect.promise(() =>
+        writeFile(join(publicDirectory, "photo sample.png"), transparent),
+      );
+      yield* run();
+      const contents3 = yield* Effect.promise(() =>
+        readFile(metadataFile, "utf8"),
+      );
+      const changed = decodeManifest(contents3);
+      assert.notEqual(
+        changed["/photo sample.png"]?.variants?.[0]?.src,
+        photo.variants?.[0]?.src,
+      );
+      const entries2 = yield* Effect.promise(() =>
+        readdir(join(publicDirectory, "_images")),
+      );
+      assert.ok(
+        !entries2.includes(
+          required(
+            photo.variants?.[0]?.src.split("/").pop(),
+            "photo variant file name",
+          ),
         ),
-      ),
-    );
-    for (const src of [
-      "https://example.com/photo.png",
-      "//example.com/photo.png",
-      "blob:local-photo",
-      "/missing.png",
-      "/photo sample.png?version=1",
-    ]) {
-      assert.equal(getStaticImage(manifest, src), undefined);
-      assert.equal(transform(src, { width: 48 }), src);
-    }
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
-});
+      );
+      for (const src of [
+        "https://example.com/photo.png",
+        "//example.com/photo.png",
+        "blob:local-photo",
+        "/missing.png",
+        "/photo sample.png?version=1",
+      ]) {
+        assert.equal(getStaticImage(manifest, src), undefined);
+        assert.equal(transform(src, { width: 48 }), src);
+      }
+    }),
+  { layer: Layer.mergeAll(Digest.layerWebCrypto, toolFilesLayer) },
+);
 
 void test("render static placeholders and responsive URLs while preserving remote and opt-out sources", () => {
   const images: StaticImageManifest = imageMetadata;

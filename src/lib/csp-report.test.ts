@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Effect } from "effect";
+import { effectTest } from "@/tests/effect-test";
 import {
   forwardCspReport,
   handleCspReport,
@@ -124,69 +125,85 @@ function chunks(...parts: string[]) {
 }
 
 const read = (body: ReadableStream<Uint8Array> | null) =>
-  Effect.runPromise(readBoundedText(body, 5));
+  readBoundedText(body, 5);
 
-test("bodies are read up to the byte limit", async () => {
-  // "é" takes two bytes, so this body is exactly 5 bytes long.
-  const small = chunks("ab", "c\u00E9");
-  assert.equal(await read(small.stream), "abc\u00E9");
-  // A chunked body without Content-Length stops at the limit.
-  const large = chunks("abc", "def", "never read");
-  assert.equal(await read(large.stream), undefined);
-  assert.ok(large.cancelled());
-  assert.equal(await read(null), "");
-});
+effectTest("bodies are read up to the byte limit", () =>
+  Effect.gen(function* () {
+    // "é" takes two bytes, so this body is exactly 5 bytes long.
+    const small = chunks("ab", "c\u00E9");
+    const smallText = yield* read(small.stream);
+    assert.equal(smallText, "abc\u00E9");
+    // A chunked body without Content-Length stops at the limit.
+    const large = chunks("abc", "def", "never read");
+    const largeText = yield* read(large.stream);
+    assert.equal(largeText, undefined);
+    assert.ok(large.cancelled());
+    const emptyText = yield* read(null);
+    assert.equal(emptyText, "");
+  }),
+);
 
-test("reports go to PostHog with the project token from the environment", async () => {
-  const requests: { url: string; init: RequestInit | undefined }[] = [];
-  await Effect.runPromise(
-    forwardCspReport("{}", "application/csp-report").pipe(
-      provideFetch({
-        fetch: (input, init) => {
-          requests.push({
-            url: input instanceof Request ? input.url : input.toString(),
-            init,
-          });
-          return Promise.resolve(new Response(null, { status: 200 }));
-        },
-      }),
-    ),
-  );
-  const token = process.env["VITE_POSTHOG_KEY"];
-  assert.ok(token);
-  assert.equal(requests.length, 1);
-  assert.equal(
-    requests[0]?.url,
-    `https://t.skinsrestorer.net/report/?token=${token}`,
-  );
-  const body = requests[0].init?.body;
-  assert.ok(body instanceof Uint8Array);
-  assert.equal(new TextDecoder().decode(body), "{}");
-  assert.equal(
-    new Headers(requests[0].init?.headers).get("content-type"),
-    "application/csp-report",
-  );
-});
+// Bun loads the project token from .env before the tests run.
+const posthogToken = process.env["VITE_POSTHOG_KEY"];
+
+effectTest(
+  "reports go to PostHog with the project token from the environment",
+  () =>
+    Effect.gen(function* () {
+      const requests: { url: string; init: RequestInit | undefined }[] = [];
+      yield* forwardCspReport("{}", "application/csp-report").pipe(
+        provideFetch({
+          fetch: (input, init) => {
+            requests.push({
+              url: input instanceof Request ? input.url : input.toString(),
+              init,
+            });
+            return Promise.resolve(new Response(null, { status: 200 }));
+          },
+        }),
+      );
+      const token = posthogToken;
+      assert.ok(token);
+      assert.equal(requests.length, 1);
+      assert.equal(
+        requests[0]?.url,
+        `https://t.skinsrestorer.net/report/?token=${token}`,
+      );
+      const body = requests[0].init?.body;
+      assert.ok(body instanceof Uint8Array);
+      assert.equal(new TextDecoder().decode(body), "{}");
+      assert.equal(
+        new Headers(requests[0].init?.headers).get("content-type"),
+        "application/csp-report",
+      );
+    }),
+);
 
 const status = (body: string, contentType = "application/csp-report") =>
-  Effect.runPromise(
-    handleCspReport(
-      new Request("https://skinsrestorer.net/api/csp-report", {
-        method: "POST",
-        headers: { "Content-Type": contentType },
-        body,
-      }),
-    ).pipe(
-      Effect.map((response) => response.status),
-      provideFetch({
-        fetch: () => Promise.resolve(new Response(null, { status: 200 })),
-      }),
-    ),
+  handleCspReport(
+    new Request("https://skinsrestorer.net/api/csp-report", {
+      method: "POST",
+      headers: { "Content-Type": contentType },
+      body,
+    }),
+  ).pipe(
+    Effect.map((response) => response.status),
+    provideFetch({
+      fetch: () => Promise.resolve(new Response(null, { status: 200 })),
+    }),
   );
 
-test("the handler rejects other content types, large bodies, and other JSON", async () => {
-  assert.equal(await status("{}", "application/json"), 415);
-  assert.equal(await status("x".repeat(64 * 1024 + 1)), 413);
-  assert.equal(await status('{"type":"other"}'), 400);
-  assert.equal(await status('{"csp-report":{}}'), 204);
-});
+effectTest(
+  "the handler rejects other content types, large bodies, and other JSON",
+  () =>
+    Effect.gen(function* () {
+      const jsonStatus = yield* status("{}", "application/json");
+      assert.equal(jsonStatus, 415);
+      const largeStatus = yield* status("x".repeat(64 * 1024 + 1));
+      assert.equal(largeStatus, 413);
+      const otherStatus = yield* status('{"type":"other"}');
+      assert.equal(otherStatus, 400);
+      const reportStatus = yield* status('{"csp-report":{}}');
+      assert.equal(reportStatus, 204);
+    }),
+);

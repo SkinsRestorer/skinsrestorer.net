@@ -5,6 +5,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import type { Job, LatestTask } from "./latest-effect";
 import { LocationWrite } from "./location-write";
+import { effectTest } from "@/tests/effect-test";
 
 /** A task whose pauses end only when the test moves its clock forward. */
 function manualTask() {
@@ -19,13 +20,12 @@ function manualTask() {
       registry.set(atom, Atom.Reset);
     },
   };
-  const advance = async (ms: number) => {
-    const services = registry.get(runtime);
-    assert.ok(AsyncResult.isSuccess(services));
-    await Effect.runPromise(
-      TestClock.adjust(ms).pipe(Effect.provideContext(services.value)),
-    );
-  };
+  const advance = (ms: number) =>
+    Effect.gen(function* () {
+      const services = registry.get(runtime);
+      assert.ok(AsyncResult.isSuccess(services));
+      yield* TestClock.adjust(ms).pipe(Effect.provideContext(services.value));
+    });
   return { task, advance };
 }
 
@@ -44,48 +44,56 @@ function setup() {
   return { advance: clock.advance, location, writes, write };
 }
 
-test("typing writes the URL once, after the pause, with the latest text", async () => {
-  const { advance, writes, write } = setup();
-  write.schedule("r");
-  await advance(15);
-  write.schedule("re");
-  await advance(15);
-  write.schedule("red");
-  // Each keystroke restarts the pause.
-  await advance(19);
-  assert.deepEqual(writes, []);
-  await advance(1);
-  assert.deepEqual(writes, ["red"]);
-  await advance(100);
-  assert.deepEqual(writes, ["red"]);
-});
+effectTest(
+  "typing writes the URL once, after the pause, with the latest text",
+  () =>
+    Effect.gen(function* () {
+      const { advance, writes, write } = setup();
+      write.schedule("r");
+      yield* advance(15);
+      write.schedule("re");
+      yield* advance(15);
+      write.schedule("red");
+      // Each keystroke restarts the pause.
+      yield* advance(19);
+      assert.deepEqual(writes, []);
+      yield* advance(1);
+      assert.deepEqual(writes, ["red"]);
+      yield* advance(100);
+      assert.deepEqual(writes, ["red"]);
+    }),
+);
 
-test("a waiting write is dropped when the history entry changes", async () => {
-  const { advance, location, writes, write } = setup();
-  write.schedule("red");
-  // Back, Forward, or a link moved to another entry before the pause ended.
-  location.key = "b";
-  await advance(20);
-  assert.deepEqual(writes, []);
-  // Typing on the new entry writes to it.
-  write.schedule("blue");
-  await advance(20);
-  assert.deepEqual(writes, ["blue"]);
-});
+effectTest("a waiting write is dropped when the history entry changes", () =>
+  Effect.gen(function* () {
+    const { advance, location, writes, write } = setup();
+    write.schedule("red");
+    // Back, Forward, or a link moved to another entry before the pause ended.
+    location.key = "b";
+    yield* advance(20);
+    assert.deepEqual(writes, []);
+    // Typing on the new entry writes to it.
+    write.schedule("blue");
+    yield* advance(20);
+    assert.deepEqual(writes, ["blue"]);
+  }),
+);
 
-test("cancel drops the waiting write and flush writes it at once", async () => {
-  const { advance, writes, write } = setup();
-  write.schedule("red");
-  write.cancel();
-  await advance(20);
-  assert.deepEqual(writes, []);
-  write.schedule(undefined);
-  write.flush();
-  assert.deepEqual(writes, [undefined]);
-  // The flushed write does not run again when its pause ends.
-  await advance(20);
-  assert.deepEqual(writes, [undefined]);
-});
+effectTest("cancel drops the waiting write and flush writes it at once", () =>
+  Effect.gen(function* () {
+    const { advance, writes, write } = setup();
+    write.schedule("red");
+    write.cancel();
+    yield* advance(20);
+    assert.deepEqual(writes, []);
+    write.schedule(undefined);
+    write.flush();
+    assert.deepEqual(writes, [undefined]);
+    // The flushed write does not run again when its pause ends.
+    yield* advance(20);
+    assert.deepEqual(writes, [undefined]);
+  }),
+);
 
 test("flush does not write to an entry the user has left", () => {
   const { location, writes, write } = setup();

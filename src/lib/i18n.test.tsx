@@ -12,6 +12,7 @@ import {
   locales,
   splitLocalePath,
 } from "./i18n";
+import { HttpError, runHttpEffect } from "./effect-http";
 import { LocaleProvider } from "./locale-provider";
 import { catalogs } from "./messages/catalogs";
 import {
@@ -19,10 +20,13 @@ import {
   createTranslator,
   MessageError,
   isMessageKey,
+  messageFields,
   type Message,
 } from "./messages";
 import { getPageHead } from "./seo";
-import { Record } from "effect";
+import { StudioGeneration } from "./studio-generation";
+import { Effect, Record } from "effect";
+import { effectTest } from "@/tests/effect-test";
 
 const noop = () => {};
 
@@ -265,44 +269,45 @@ test("raw documentation metadata never resolves as a UI key", () => {
   );
 });
 
-test("failure messages keep their keys through Effect and async generation state", async () => {
-  const { Effect } = await import("effect");
-  const { HttpError, runHttpEffect } = await import("./effect-http");
-  const { messageFields } = await import("./messages");
-  const { StudioGeneration } = await import("./studio-generation");
-  const failure = HttpError.make({
-    reason: "response",
-    ...messageFields("errors.serviceReturnedInvalidResponse"),
-  });
-  await assert.rejects(runHttpEffect(Effect.fail(failure)), (cause) => {
-    assert.equal(
-      createTranslator("es").error(cause),
-      catalogs.es["errors.serviceReturnedInvalidResponse"],
-    );
-    return true;
-  });
-  const generation = new StudioGeneration(() => Effect.fail(failure));
-  const file = new File(["png"], "common.cancel.png");
-  await Effect.runPromise(
-    generation.generate(
-      {
-        file,
-        variant: "slim",
-        method: "axolotl",
-        purpose: "skin-url",
-        name: "",
-        capeUuid: "",
-      },
-      { file, variant: "slim" },
-    ),
-  );
-  const state = generation.getSnapshot();
-  assert.equal(state.status, "failed");
-  assert.equal(
-    createTranslator("pt-BR").message(state.message),
-    catalogs["pt-BR"]["errors.serviceReturnedInvalidResponse"],
-  );
-});
+effectTest(
+  "failure messages keep their keys through Effect and async generation state",
+  () =>
+    Effect.gen(function* () {
+      const failure = HttpError.make({
+        reason: "response",
+        ...messageFields("errors.serviceReturnedInvalidResponse"),
+      });
+      // runHttpEffect is the application boundary under test, so it runs as a Promise.
+      yield* Effect.promise(() =>
+        assert.rejects(failure.pipe(Effect.fail, runHttpEffect), (cause) => {
+          assert.equal(
+            createTranslator("es").error(cause),
+            catalogs.es["errors.serviceReturnedInvalidResponse"],
+          );
+          return true;
+        }),
+      );
+      const generation = new StudioGeneration(() => Effect.fail(failure));
+      const file = new File(["png"], "common.cancel.png");
+      yield* generation.generate(
+        {
+          file,
+          variant: "slim",
+          method: "axolotl",
+          purpose: "skin-url",
+          name: "",
+          capeUuid: "",
+        },
+        { file, variant: "slim" },
+      );
+      const state = generation.getSnapshot();
+      assert.equal(state.status, "failed");
+      assert.equal(
+        createTranslator("pt-BR").message(state.message),
+        catalogs["pt-BR"]["errors.serviceReturnedInvalidResponse"],
+      );
+    }),
+);
 
 test("skin issue details interpolate counts and localize the selected model", async () => {
   const { checkSkin } = await import("./skin-check");

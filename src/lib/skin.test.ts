@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Effect, Fiber } from "effect";
+import { effectTest } from "@/tests/effect-test";
 import {
   detectSkinVariantEffect,
   previewSkinFileEffect,
@@ -49,40 +50,41 @@ function imageFixture(cached = false) {
   return { image, service };
 }
 
-test("cached images have handlers before loading and release them after detection", async () => {
-  const { image, service } = imageFixture(true);
-  assert.equal(
-    await Effect.runPromise(
-      detectSkinVariantEffect("blob:skin").pipe(
+effectTest(
+  "cached images have handlers before loading and release them after detection",
+  () =>
+    Effect.gen(function* () {
+      const { image, service } = imageFixture(true);
+      const variant = yield* detectSkinVariantEffect("blob:skin").pipe(
         Effect.provideService(SkinImages, service),
-      ),
-    ),
-    "slim",
-  );
-  assert.equal(image.listeners.size, 0);
-  assert.equal(image.src, "");
-});
+      );
+      assert.equal(variant, "slim");
+      assert.equal(image.listeners.size, 0);
+      assert.equal(image.src, "");
+    }),
+);
 
-test("cancelling image detection removes handlers before releasing the source", async () => {
-  const { image, service } = imageFixture();
-  const controller = new AbortController();
-  const pending = Effect.runPromiseExit(
-    detectSkinVariantEffect("blob:skin").pipe(
-      Effect.provideService(SkinImages, service),
-    ),
-    { signal: controller.signal },
-  );
-  await Promise.resolve();
-  controller.abort();
-  await pending;
-  assert.equal(image.listeners.size, 0);
-  assert.equal(image.src, "");
-});
+effectTest(
+  "cancelling image detection removes handlers before releasing the source",
+  () =>
+    Effect.gen(function* () {
+      const { image, service } = imageFixture();
+      const pending = yield* Effect.forkChild(
+        detectSkinVariantEffect("blob:skin").pipe(
+          Effect.provideService(SkinImages, service),
+        ),
+      );
+      yield* Effect.yieldNow;
+      yield* Fiber.interrupt(pending);
+      assert.equal(image.listeners.size, 0);
+      assert.equal(image.src, "");
+    }),
+);
 
-test("canvas failures remain typed and release the loaded image", async () => {
-  const { image, service } = imageFixture(true);
-  await assert.rejects(
-    Effect.runPromise(
+effectTest("canvas failures remain typed and release the loaded image", () =>
+  Effect.gen(function* () {
+    const { image, service } = imageFixture(true);
+    const { _tag, message } = yield* Effect.flip(
       detectSkinVariantEffect("blob:skin").pipe(
         Effect.provideService(SkinImages, {
           ...service,
@@ -91,48 +93,53 @@ test("canvas failures remain typed and release the loaded image", async () => {
           },
         }),
       ),
-    ),
-    { _tag: "SkinImageError", message: "Failed to get canvas context" },
-  );
-  assert.equal(image.listeners.size, 0);
-});
+    );
+    assert.deepEqual(
+      { _tag, message },
+      { _tag: "SkinImageError", message: "Failed to get canvas context" },
+    );
+    assert.equal(image.listeners.size, 0);
+  }),
+);
 
-test("preview URLs outlive image callbacks and are released after cancellation", async () => {
-  const { image, service } = imageFixture();
-  const observed: string[] = [];
-  await Effect.runPromise(
+effectTest(
+  "preview URLs outlive image callbacks and are released after cancellation",
+  () =>
     Effect.gen(function* () {
-      const preview = yield* Effect.forkChild(
-        previewSkinFileEffect(
-          new File([], "skin.png"),
-          {
-            preview: (url) => {
-              observed.push(url);
+      const { image, service } = imageFixture();
+      const observed: string[] = [];
+      yield* Effect.gen(function* () {
+        const preview = yield* Effect.forkChild(
+          previewSkinFileEffect(
+            new File([], "skin.png"),
+            {
+              preview: (url) => {
+                observed.push(url);
+              },
+              detected: () => {
+                observed.push("detected");
+              },
+              failed: () => {
+                observed.push("failed");
+              },
             },
-            detected: () => {
-              observed.push("detected");
+            {
+              create: () => "blob:owned",
+              revoke: (url) => {
+                assert.equal(image.listeners.size, 0);
+                assert.equal(image.src, "");
+                observed.push(`revoke:${url}`);
+              },
             },
-            failed: () => {
-              observed.push("failed");
-            },
-          },
-          {
-            create: () => "blob:owned",
-            revoke: (url) => {
-              assert.equal(image.listeners.size, 0);
-              assert.equal(image.src, "");
-              observed.push(`revoke:${url}`);
-            },
-          },
-        ),
-      );
-      yield* Effect.yieldNow;
-      assert.deepEqual(observed, []);
-      yield* Fiber.interrupt(preview);
-    }).pipe(Effect.provideService(SkinImages, service)),
-  );
-  assert.deepEqual(observed, ["revoke:blob:owned"]);
-});
+          ),
+        );
+        yield* Effect.yieldNow;
+        assert.deepEqual(observed, []);
+        yield* Fiber.interrupt(preview);
+      }).pipe(Effect.provideService(SkinImages, service));
+      assert.deepEqual(observed, ["revoke:blob:owned"]);
+    }),
+);
 
 test("skin dimensions preserve square, legacy, and scaled textures", () => {
   for (const [width, height] of [
@@ -162,106 +169,109 @@ test("skin dimensions preserve square, legacy, and scaled textures", () => {
   }
 });
 
-test("invalid images never reach the preview or variant detector and release their URLs", async () => {
-  const { image, service } = imageFixture(true);
-  image.naturalWidth = 1920;
-  image.naturalHeight = 1080;
-  let message = "";
-  let revoked = false;
-  await Effect.runPromise(
-    previewSkinFileEffect(
-      new File([], "screenshot.png"),
-      {
-        preview: () => assert.fail("Invalid image reached the viewer"),
-        detected: () => assert.fail("Invalid image was accepted"),
-        failed: (cause) => {
-          message = cause.message;
-        },
-      },
-      {
-        create: () => "blob:invalid",
-        revoke: () => {
-          revoked = true;
-        },
-      },
-    ).pipe(
-      Effect.provideService(SkinImages, {
-        ...service,
-        variant: () => assert.fail("Invalid image reached canvas detection"),
-      }),
-    ),
-  );
-  assert.match(message, /1920×1080/u);
-  assert.match(message, /64×64/u);
-  assert.equal(revoked, true);
-});
-
-test("successful detection keeps the preview URL until its owner is cancelled", async () => {
-  const { image, service } = imageFixture(true);
-  let revoked = false;
-  let detected = false;
-  await Effect.runPromise(
+effectTest(
+  "invalid images never reach the preview or variant detector and release their URLs",
+  () =>
     Effect.gen(function* () {
-      const preview = yield* Effect.forkChild(
-        previewSkinFileEffect(
-          new File([], "skin.png"),
-          {
-            preview: () => {},
-            detected: () => {
-              detected = true;
-            },
-            failed: () => assert.fail("Unexpected image failure"),
+      const { image, service } = imageFixture(true);
+      image.naturalWidth = 1920;
+      image.naturalHeight = 1080;
+      let message = "";
+      let revoked = false;
+      yield* previewSkinFileEffect(
+        new File([], "screenshot.png"),
+        {
+          preview: () => assert.fail("Invalid image reached the viewer"),
+          detected: () => assert.fail("Invalid image was accepted"),
+          failed: (cause) => {
+            message = cause.message;
           },
-          {
-            create: () => "blob:preview",
-            revoke: () => {
-              revoked = true;
-              assert.equal(image.listeners.size, 0);
-            },
+        },
+        {
+          create: () => "blob:invalid",
+          revoke: () => {
+            revoked = true;
           },
-        ),
+        },
+      ).pipe(
+        Effect.provideService(SkinImages, {
+          ...service,
+          variant: () => assert.fail("Invalid image reached canvas detection"),
+        }),
       );
-      yield* Effect.yieldNow;
-      assert.equal(detected, true);
-      assert.equal(revoked, false);
-      yield* Fiber.interrupt(preview);
-    }).pipe(Effect.provideService(SkinImages, service)),
-  );
-  assert.equal(revoked, true);
-});
+      assert.match(message, /1920×1080/u);
+      assert.match(message, /64×64/u);
+      assert.equal(revoked, true);
+    }),
+);
 
-test("a superseded image load never reaches its user", async () => {
-  const { image, service } = imageFixture();
-  const used: unknown[] = [];
-  const controller = new AbortController();
-  const pending = Effect.runPromiseExit(
-    withSkinImageEffect("blob:old", (loaded) => used.push(loaded)).pipe(
-      Effect.provideService(SkinImages, service),
-    ),
-    { signal: controller.signal },
-  );
-  await Promise.resolve();
-  const loads = [...image.listeners].filter((entry) => entry.type === "load");
-  assert.equal(loads.length, 1);
-  controller.abort();
-  await pending;
-  // A late load event from the browser finds no owner.
-  for (const entry of loads) entry.listener();
-  assert.deepEqual(used, []);
-  assert.equal(image.listeners.size, 0);
-  assert.equal(image.src, "");
-});
+effectTest(
+  "successful detection keeps the preview URL until its owner is cancelled",
+  () =>
+    Effect.gen(function* () {
+      const { image, service } = imageFixture(true);
+      let revoked = false;
+      let detected = false;
+      yield* Effect.gen(function* () {
+        const preview = yield* Effect.forkChild(
+          previewSkinFileEffect(
+            new File([], "skin.png"),
+            {
+              preview: () => {},
+              detected: () => {
+                detected = true;
+              },
+              failed: () => assert.fail("Unexpected image failure"),
+            },
+            {
+              create: () => "blob:preview",
+              revoke: () => {
+                revoked = true;
+                assert.equal(image.listeners.size, 0);
+              },
+            },
+          ),
+        );
+        yield* Effect.yieldNow;
+        assert.equal(detected, true);
+        assert.equal(revoked, false);
+        yield* Fiber.interrupt(preview);
+      }).pipe(Effect.provideService(SkinImages, service));
+      assert.equal(revoked, true);
+    }),
+);
 
-test("a loaded image is used while it is still attached", async () => {
-  const { image, service } = imageFixture(true);
-  const seen = await Effect.runPromise(
-    withSkinImageEffect(
+effectTest("a superseded image load never reaches its user", () =>
+  Effect.gen(function* () {
+    const { image, service } = imageFixture();
+    const used: unknown[] = [];
+    const pending = yield* Effect.forkChild(
+      withSkinImageEffect("blob:old", (loaded) => used.push(loaded)).pipe(
+        Effect.provideService(SkinImages, service),
+      ),
+    );
+    yield* Effect.yieldNow;
+    const loads = [...image.listeners].filter((entry) => entry.type === "load");
+    assert.equal(loads.length, 1);
+    yield* Fiber.interrupt(pending);
+    // A late load event from the browser finds no owner.
+    for (const entry of loads) entry.listener();
+    assert.deepEqual(used, []);
+    assert.equal(image.listeners.size, 0);
+    assert.equal(image.src, "");
+  }),
+);
+
+effectTest("a loaded image is used while it is still attached", () =>
+  Effect.gen(function* () {
+    const { image, service } = imageFixture(true);
+    const seen = yield* withSkinImageEffect(
       "https://textures.minecraft.net/texture/a",
       // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The loader hands back the fake from `create`.
       (loaded) => (loaded as unknown as typeof image).src,
-    ).pipe(Effect.provideService(SkinImages, service)),
-  );
-  assert.equal(seen, "https://textures.minecraft.net/texture/a");
-  assert.equal(image.crossOrigin, "anonymous");
-  assert.equal(image.src, "");
-});
+    ).pipe(Effect.provideService(SkinImages, service));
+    assert.equal(seen, "https://textures.minecraft.net/texture/a");
+    assert.equal(image.crossOrigin, "anonymous");
+    assert.equal(image.src, "");
+  }),
+);

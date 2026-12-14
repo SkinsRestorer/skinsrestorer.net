@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { effectTest } from "@/tests/effect-test";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { encodePng } from "./png";
@@ -75,68 +76,76 @@ test("a legacy hat with one see-through pixel keeps every hat pixel", () => {
       assert.equal(pixels[pixelOffset(x, y) + 3], 255, `${x},${y}`);
 });
 
-test("a 64×32 PNG opens as a converted 64×64 skin and exports as 64×64", async () => {
-  const imported = await Effect.runPromise(
-    encodePng(legacyFixture(), 64, 32).pipe(Effect.flatMap(importSkinPng)),
-  );
-  assert.equal(imported.legacy, true);
-  assert.equal(imported.document.pixels.length, 64 * 64 * 4);
-  assert.equal(imported.document.variant, "classic");
-  const reopened = await Effect.runPromise(
-    exportSkinPng(imported.document.pixels).pipe(Effect.flatMap(importSkinPng)),
-  );
-  assert.equal(reopened.legacy, false);
-  assert.deepEqual(reopened.document.pixels, imported.document.pixels);
-});
+effectTest(
+  "a 64×32 PNG opens as a converted 64×64 skin and exports as 64×64",
+  () =>
+    Effect.gen(function* () {
+      const imported = yield* encodePng(legacyFixture(), 64, 32).pipe(
+        Effect.flatMap(importSkinPng),
+      );
+      assert.equal(imported.legacy, true);
+      assert.equal(imported.document.pixels.length, 64 * 64 * 4);
+      assert.equal(imported.document.variant, "classic");
+      const reopened = yield* exportSkinPng(imported.document.pixels).pipe(
+        Effect.flatMap(importSkinPng),
+      );
+      assert.equal(reopened.legacy, false);
+      assert.deepEqual(reopened.document.pixels, imported.document.pixels);
+    }),
+);
 
-test("imports keep every pixel, also see-through base pixels", async () => {
-  const pixels = createTemplate("classic").pixels;
-  pixels.set([1, 2, 3, 0], pixelOffset(10, 10));
-  pixels.set([9, 8, 7, 128], pixelOffset(40, 10));
-  const imported = await Effect.runPromise(
-    encodePng(pixels, 64, 64).pipe(Effect.flatMap(importSkinPng)),
-  );
-  assert.deepEqual(imported.document.pixels, pixels);
-});
+effectTest("imports keep every pixel, also see-through base pixels", () =>
+  Effect.gen(function* () {
+    const pixels = createTemplate("classic").pixels;
+    pixels.set([1, 2, 3, 0], pixelOffset(10, 10));
+    pixels.set([9, 8, 7, 128], pixelOffset(40, 10));
+    const imported = yield* encodePng(pixels, 64, 64).pipe(
+      Effect.flatMap(importSkinPng),
+    );
+    assert.deepEqual(imported.document.pixels, pixels);
+  }),
+);
 
-test("other image sizes are rejected with a reason", async () => {
-  await assert.rejects(
-    Effect.runPromise(
+effectTest("other image sizes are rejected with a reason", () =>
+  Effect.gen(function* () {
+    const error = yield* Effect.flip(
       encodePng(new Uint8ClampedArray(128 * 128 * 4), 128, 128).pipe(
         Effect.flatMap(importSkinPng),
       ),
-    ),
-    /128×128.*Resize HD skins/u,
-  );
-  await assert.rejects(
-    Effect.runPromise(importSkinPng(new Uint8Array(6 * 1024 * 1024))),
-    /5 MB/u,
-  );
-});
+    );
+    assert.match(String(error), /128×128.*Resize HD skins/u);
+    const error2 = yield* Effect.flip(
+      importSkinPng(new Uint8Array(6 * 1024 * 1024)),
+    );
+    assert.match(String(error2), /5 MB/u);
+  }),
+);
 
-test("import detection and the skin check agree on the model", async () => {
-  // A slim skin with one faint outer pixel in the fourth arm column.
-  const { pixels } = createTemplate("slim");
-  const outer = classicOnlyArmPixels.find(
-    (index) =>
-      regionAt("classic", index % 64, Math.floor(index / 64))?.layer ===
-      "outer",
-  );
-  assert.ok(outer !== undefined);
-  pixels[outer * 4 + 3] = 1;
-  const imported = await Effect.runPromise(
-    exportSkinPng(pixels).pipe(Effect.flatMap(importSkinPng)),
-  );
-  assert.equal(imported.document.variant, "classic");
-  const ids = new Set(
-    checkSkin(pixels, imported.document.variant).map((i) => i.id),
-  );
-  assert.ok(!ids.has("possible-classic") && !ids.has("possible-slim"));
-  // With the column empty again, the skin imports as slim and stays quiet.
-  pixels[outer * 4 + 3] = 0;
-  assert.equal(detectVariantFromPixels(pixels), "slim");
-  assert.deepEqual(checkSkin(pixels, "slim"), []);
-});
+effectTest("import detection and the skin check agree on the model", () =>
+  Effect.gen(function* () {
+    // A slim skin with one faint outer pixel in the fourth arm column.
+    const { pixels } = createTemplate("slim");
+    const outer = classicOnlyArmPixels.find(
+      (index) =>
+        regionAt("classic", index % 64, Math.floor(index / 64))?.layer ===
+        "outer",
+    );
+    assert.ok(outer !== undefined);
+    pixels[outer * 4 + 3] = 1;
+    const imported = yield* exportSkinPng(pixels).pipe(
+      Effect.flatMap(importSkinPng),
+    );
+    assert.equal(imported.document.variant, "classic");
+    const ids = new Set(
+      checkSkin(pixels, imported.document.variant).map((i) => i.id),
+    );
+    assert.ok(!ids.has("possible-classic") && !ids.has("possible-slim"));
+    // With the column empty again, the skin imports as slim and stays quiet.
+    pixels[outer * 4 + 3] = 0;
+    assert.equal(detectVariantFromPixels(pixels), "slim");
+    assert.deepEqual(checkSkin(pixels, "slim"), []);
+  }),
+);
 
 test("templates are valid skins of the chosen model with an empty outer layer", () => {
   for (const variant of ["classic", "slim"] as const) {

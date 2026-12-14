@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
 import { flash } from "./clipboard";
+import { effectTest } from "@/tests/effect-test";
 
-test("a confirmation shows until its duration passes", () =>
-  Effect.runPromise(
+effectTest(
+  "a confirmation shows until its duration passes",
+  () =>
     Effect.gen(function* () {
       const states: boolean[] = [];
       const fiber = yield* Effect.forkChild(
@@ -20,11 +21,13 @@ test("a confirmation shows until its duration passes", () =>
       yield* TestClock.adjust(1);
       yield* Fiber.join(fiber);
       assert.deepEqual(states, [true, false]);
-    }).pipe(Effect.provide(TestClock.layer())),
-  ));
+    }),
+  { testServices: true },
+);
 
-test("an interrupted confirmation leaves the newer state alone", () =>
-  Effect.runPromise(
+effectTest(
+  "an interrupted confirmation leaves the newer state alone",
+  () =>
     Effect.gen(function* () {
       const states: boolean[] = [];
       const fiber = yield* Effect.forkChild(
@@ -36,5 +39,6 @@ test("an interrupted confirmation leaves the newer state alone", () =>
       yield* Fiber.interrupt(fiber);
       yield* TestClock.adjust(5000);
       assert.deepEqual(states, [true]);
-    }).pipe(Effect.provide(TestClock.layer())),
-  ));
+    }),
+  { testServices: true },
+);
