@@ -23,3 +23,8 @@ dist/
 # Local tool state
 .wrangler/
 .playwright-mcp/
+
+# Leftover output from the old Next.js and Fumadocs setup
+.next/
+.source/
+next-env.d.ts
