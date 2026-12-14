@@ -237,7 +237,7 @@ export function fetchClientLayer(transport: typeof fetch) {
  */
 export const httpClientLayer = fetchClientLayer(
   Object.assign(
-    // oxlint-disable-next-line effecttsgo/global-fetch -- the one place that binds the platform fetch
+    // oxlint-disable-next-line effecttsgo/global-fetch -- FetchHttpClient.Fetch needs a transport; this wrapper reads the global fetch per request so analytics wrappers installed later apply.
     (...args: Parameters<typeof fetch>) => fetch(...args),
     { preconnect: fetch.preconnect },
   ),

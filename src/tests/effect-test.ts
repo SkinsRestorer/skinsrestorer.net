@@ -46,13 +46,13 @@ export async function runEffectTest<
   );
   const program = Effect.suspend(self).pipe(
     Effect.scoped,
-    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- Each test is an entry point.
+    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- effectTest is the entry point of each test and provides its per-test layer here.
     Effect.provide(layer),
   );
   const controller = new AbortController();
   const exit = Effect.runPromiseExit(
     // The body type only allows services that the scope and the layers provide.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion, effecttsgo/unsafe-effect-type-assertion -- TypeScript cannot reduce the excluded generic services to never.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion, effecttsgo/unsafe-effect-type-assertion -- TypeScript cannot reduce Exclude over the generic ROut and TestServices to never after Effect.provide.
     program as Effect.Effect<A, E | LE>,
     { signal: controller.signal },
   );

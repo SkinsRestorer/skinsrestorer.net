@@ -745,7 +745,9 @@ effectTest(
       const storage = memoryStorage();
       storage.data.set(DRAFT_KEY, legacyDraft());
       const client = yield* full.tab(quotaFactory(full.factory));
-      yield* failure(migrateLegacyDraft(client, storage, recovered));
+      yield* failure(migrateLegacyDraft(client, storage, recovered)).pipe(
+        Effect.asVoid,
+      );
       assert.equal(storage.data.has(DRAFT_KEY), true);
 
       const { tab } = browser();

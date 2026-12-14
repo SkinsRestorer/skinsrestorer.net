@@ -60,8 +60,7 @@ const transform = Effect.fn("Png.transform")(function* (
       });
       if (done) return read;
       size += value.byteLength;
-      if (size > maxBytes)
-        return yield* Effect.fail(new PngError("png.dataTooLarge"));
+      if (size > maxBytes) return yield* new PngError("png.dataTooLarge");
       read.push(value);
     }
   }).pipe(

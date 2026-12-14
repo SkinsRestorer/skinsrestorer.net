@@ -143,7 +143,7 @@ export const importSkinPng = Effect.fn("Skin.importPng")(function* (
   bytes: Uint8Array,
 ) {
   if (bytes.byteLength > MAX_SKIN_FILE_BYTES)
-    return yield* Effect.fail(new SkinFileError("common.fileLargerThan5Mb"));
+    return yield* new SkinFileError("common.fileLargerThan5Mb");
   const decoded = yield* decodePng(bytes, (width, height) =>
     Effect.try({
       try: () => {

@@ -333,7 +333,7 @@ export class EditorSession {
     const locks = this.locks;
     if (!locks) return undefined;
     let release!: () => void;
-    // oxlint-disable-next-line effecttsgo/new-promise -- Web Locks holds the lock until the callback's Promise settles, and release() must settle it synchronously.
+    // oxlint-disable-next-line effecttsgo/new-promise -- navigator.locks.request holds the lock until its callback's Promise settles, and the synchronous release() must settle it outside any fiber.
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });

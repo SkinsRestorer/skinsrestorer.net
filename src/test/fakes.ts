@@ -75,6 +75,6 @@ export function provideFetch({ fetch }: { readonly fetch: HttpFetch }) {
     Object.assign(fetch, { preconnect: globalThis.fetch.preconnect }),
   );
   return <A, E, R>(program: Effect.Effect<A, E, R>) =>
-    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- each test program is an entry point
+    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- Tests swap the fake fetch per program, sometimes several times in one test, so the layer cannot come from the test entry point.
     Effect.provide(program, layer);
 }

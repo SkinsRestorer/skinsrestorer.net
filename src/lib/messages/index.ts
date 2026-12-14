@@ -1,6 +1,6 @@
 import en from "./en.json";
 import type { Locale } from "../i18n";
-import { Deferred, Effect, Record as Rec, Schema } from "effect";
+import { Data, Deferred, Effect, Record as Rec, Schema } from "effect";
 
 export type MessageKey = keyof typeof en;
 export type MessageValues = Readonly<Record<string, string | number>>;
@@ -133,15 +133,20 @@ interface LocalizedErrorFields {
   readonly messageValues?: MessageValues;
 }
 
-// oxlint-disable-next-line effecttsgo/extends-native-error -- This is the base for synchronous UI errors and preserves subclass identity.
-export class MessageError extends Error implements LocalizedErrorFields {
-  override readonly name: string = "MessageError";
+interface MessageErrorFields extends LocalizedErrorFields {
+  readonly message: string;
   readonly messageKey: MessageKey;
-  readonly messageValues?: MessageValues;
+}
+
+/** The base for UI errors with a translation key. Subclasses keep their identity. */
+export class MessageError extends Data.Error<MessageErrorFields> {
+  override readonly name: string = "MessageError";
   constructor(key: MessageKey, values?: MessageValues) {
-    super(translate("en", key, values));
-    this.messageKey = key;
-    if (values !== undefined) this.messageValues = values;
+    super({
+      message: translate("en", key, values),
+      messageKey: key,
+      ...(values === undefined ? {} : { messageValues: values }),
+    });
   }
 }
 
@@ -181,11 +186,7 @@ export function errorFields(cause: unknown, fallback: MessageKey) {
 }
 
 export function isMessageKey(value: unknown): value is MessageKey {
-  return (
-    typeof value === "string" &&
-    // oxlint-disable-next-line effecttsgo/prefer-effect-record -- the key is unchecked input, and Record.has accepts only known keys.
-    Object.hasOwn(en, value)
-  );
+  return typeof value === "string" && Rec.has<string, string>(en, value);
 }
 
 export function createTranslator(locale: Locale) {

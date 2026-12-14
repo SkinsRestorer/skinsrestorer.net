@@ -2,7 +2,7 @@ import type { MessageKey } from "@/lib/messages";
 
 import { useAtomSet } from "@effect/atom-react";
 import { useForm, useSelector } from "@tanstack/react-form";
-import { Clock, Effect } from "effect";
+import { Clock, Effect, Record as Rec } from "effect";
 import { Atom } from "effect/reactivity";
 import { analytics } from "@/lib/analytics";
 import { appRuntime } from "@/lib/atom-runtime";
@@ -102,8 +102,9 @@ export function useStudioCommandForm(props: {
   });
   function optionErrors(value: StudioOptions) {
     const fields = studioOptionErrors(value, purposeRef.current);
-    // oxlint-disable-next-line effecttsgo/prefer-effect-record -- Record.keys rejects Partial records under exactOptionalPropertyTypes.
-    return Object.keys(fields).length > 0 ? { fields } : undefined;
+    return Rec.isEmptyReadonlyRecord<string, MessageKey>(fields)
+      ? undefined
+      : { fields };
   }
   const options = useSelector(form.store, (formState) => formState.values);
   const submitting = useSelector(
