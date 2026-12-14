@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { Option, Record as Rec, Schema } from "effect";
+import { Effect, Option, Record as Rec, Schema } from "effect";
+import { ToolFiles, toolFilesLayer } from "./lib/runtime";
+import { effectTest } from "@/tests/effect-test";
 
 // UI lint exceptions may only shrink. When you remove one, lower its number
 // here in the same change. See AGENTS.md, UI lint policy.
@@ -29,16 +31,14 @@ const DISABLE_COMMENT =
   /oxlint-disable(?:-next-line|-line)?\s+[^\n]*?(?:shadcn\/|better-tailwindcss\/no-restricted-classes)/gu;
 
 const Rules = Schema.Record(Schema.String, Schema.Unknown);
-const decodeConfig = Schema.decodeUnknownSync(
-  Schema.Struct({
-    rules: Rules,
-    overrides: Schema.Struct({
-      files: Schema.Array(Schema.String),
-      rules: Schema.optional(Rules),
-    }).pipe(Schema.Array, Schema.optional),
-  }),
-);
-type LintConfig = ReturnType<typeof decodeConfig>;
+const lintConfigSchema = Schema.Struct({
+  rules: Rules,
+  overrides: Schema.Struct({
+    files: Schema.Array(Schema.String),
+    rules: Schema.optional(Rules),
+  }).pipe(Schema.Array, Schema.optional),
+});
+type LintConfig = typeof lintConfigSchema.Type;
 
 const Allow = Schema.String.pipe(Schema.Array, Schema.optional);
 const decodeRuleOptions = Schema.decodeUnknownOption(
@@ -157,34 +157,44 @@ test("counts each kind of UI lint exception", () => {
   });
 });
 
-test("UI lint exceptions do not grow past the baseline", async () => {
-  const config = decodeConfig(
-    Bun.JSONC.parse(
-      readFileSync(new URL("../.oxlintrc.json", import.meta.url), "utf8"),
-    ),
-  );
-  const sources = await Array.fromAsync(
-    new Bun.Glob("src/**/*.{ts,tsx}").scan({
-      cwd: new URL("..", import.meta.url).pathname,
-      absolute: true,
-    }),
-    (path) => readFileSync(path, "utf8"),
-  );
-  const styles = await Array.fromAsync(
-    new Bun.Glob("src/**/*.css").scan({
-      cwd: new URL("..", import.meta.url).pathname,
-      absolute: true,
-    }),
-    (path) => readFileSync(path, "utf8"),
-  );
-  const limits = new Map(Rec.toEntries(BASELINE));
-  for (const [kind, count] of Rec.toEntries(
-    countExceptions(config, sources, styles),
-  )) {
-    const limit = limits.get(kind) ?? 0;
-    assert.ok(
-      count <= limit,
-      `${kind} grew from ${limit} to ${count}. Fix the code instead of adding an exception.`,
+/** The text of each source file under `src` that matches `pattern`. */
+const readSources = (pattern: string) =>
+  Effect.gen(function* () {
+    const files = yield* ToolFiles;
+    const paths = yield* Effect.promise(() =>
+      Array.fromAsync(
+        new Bun.Glob(pattern).scan({
+          cwd: new URL("..", import.meta.url).pathname,
+          absolute: true,
+        }),
+      ),
     );
-  }
-});
+    return yield* Effect.forEach(paths, files.readText, { concurrency: 16 });
+  });
+
+effectTest(
+  "UI lint exceptions do not grow past the baseline",
+  () =>
+    Effect.gen(function* () {
+      const files = yield* ToolFiles;
+      const text = yield* files.readText(
+        fileURLToPath(new URL("../.oxlintrc.json", import.meta.url)),
+      );
+      const config = yield* Schema.decodeUnknownEffect(lintConfigSchema)(
+        Bun.JSONC.parse(text),
+      );
+      const sources = yield* readSources("src/**/*.{ts,tsx}");
+      const styles = yield* readSources("src/**/*.css");
+      const limits = new Map(Rec.toEntries(BASELINE));
+      for (const [kind, count] of Rec.toEntries(
+        countExceptions(config, sources, styles),
+      )) {
+        const limit = limits.get(kind) ?? 0;
+        assert.ok(
+          count <= limit,
+          `${kind} grew from ${limit} to ${count}. Fix the code instead of adding an exception.`,
+        );
+      }
+    }),
+  { layer: toolFilesLayer },
+);

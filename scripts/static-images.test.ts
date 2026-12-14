@@ -1,22 +1,12 @@
 import assert from "node:assert/strict";
-import {
-  mkdtemp,
-  mkdir,
-  readFile,
-  readdir,
-  rm,
-  writeFile,
-} from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
-import { Effect, Layer, Record, Schema } from "effect";
+import { Effect, Layer, Path, Record, Schema } from "effect";
 import { Digest } from "effect/crypto";
 import sharp from "sharp";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { toolFilesLayer } from "./lib/runtime";
+import { ToolFiles, toolFilesLayer } from "./lib/runtime";
 import { generateStaticImages } from "./lib/static-images";
 import { effectTest } from "@/tests/effect-test";
 import {
@@ -29,7 +19,7 @@ import { Image } from "../src/components/image";
 import { required } from "../src/lib/utils";
 import imageMetadata from "../src/lib/image-metadata.json" with { type: "json" };
 
-const decodeManifest = Schema.decodeUnknownSync(
+const decodeManifest = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Record(
       Schema.String,
@@ -50,14 +40,15 @@ effectTest(
   "generate static variants, reserve oriented dimensions, and preserve special images",
   () =>
     Effect.gen(function* () {
+      const files = yield* ToolFiles;
+      const { join } = yield* Path.Path;
       const directory = yield* Effect.acquireRelease(
-        Effect.promise(() => mkdtemp(join(tmpdir(), "static-images-"))),
-        (path) =>
-          Effect.promise(() => rm(path, { recursive: true, force: true })),
+        files.makeTemp("static-images-"),
+        (path) => Effect.orDie(files.remove(path)),
       );
       const publicDirectory = join(directory, "public");
       const metadataFile = join(directory, "images.json");
-      yield* Effect.promise(() => mkdir(publicDirectory));
+      yield* files.makeDirectory(publicDirectory);
       const opaque = yield* Effect.promise(() =>
         sharp({
           create: {
@@ -98,18 +89,22 @@ effectTest(
       );
       const metadata2 = yield* Effect.promise(() => sharp(animated).metadata());
       assert.equal(metadata2.pages, 2);
-      yield* Effect.promise(() =>
-        Promise.all([
-          writeFile(join(publicDirectory, "photo sample.png"), opaque),
-          writeFile(join(publicDirectory, "transparent.png"), transparent),
-          writeFile(join(publicDirectory, "rotated.jpg"), rotated),
-          writeFile(join(publicDirectory, "skin.png"), opaque),
-          writeFile(join(publicDirectory, "animated.webp"), animated),
-          writeFile(
+      yield* Effect.all(
+        [
+          files.writeBytes(join(publicDirectory, "photo sample.png"), opaque),
+          files.writeBytes(
+            join(publicDirectory, "transparent.png"),
+            transparent,
+          ),
+          files.writeBytes(join(publicDirectory, "rotated.jpg"), rotated),
+          files.writeBytes(join(publicDirectory, "skin.png"), opaque),
+          files.writeBytes(join(publicDirectory, "animated.webp"), animated),
+          files.writeText(
             join(publicDirectory, "vector.svg"),
             '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="50"/>',
           ),
-        ]),
+        ],
+        { concurrency: "unbounded" },
       );
       const run = () =>
         generateStaticImages({
@@ -118,10 +113,8 @@ effectTest(
           preserveSources: ["/skin.png"],
         });
       yield* run();
-      const contents = yield* Effect.promise(() =>
-        readFile(metadataFile, "utf8"),
-      );
-      const manifest = decodeManifest(contents);
+      const contents = yield* files.readText(metadataFile);
+      const manifest = yield* decodeManifest(contents);
       const photo = required(manifest["/photo sample.png"], "photo metadata");
       assert.match(photo.background ?? "", /^data:image\/bmp;base64,/u);
       assert.equal(manifest["/transparent.png"]?.background, undefined);
@@ -165,36 +158,32 @@ effectTest(
         );
         assert.equal(actual.width, width);
       }
-      const firstManifest = yield* Effect.promise(() =>
-        readFile(metadataFile, "utf8"),
-      );
-      yield* Effect.promise(() =>
-        writeFile(join(publicDirectory, "_images", "obsolete.webp"), opaque),
+      const firstManifest = yield* files.readText(metadataFile);
+      yield* files.writeBytes(
+        join(publicDirectory, "_images", "obsolete.webp"),
+        opaque,
       );
       yield* run();
-      const contents2 = yield* Effect.promise(() =>
-        readFile(metadataFile, "utf8"),
-      );
+      const contents2 = yield* files.readText(metadataFile);
       assert.equal(contents2, firstManifest);
-      const entries = yield* Effect.promise(() =>
-        readdir(join(publicDirectory, "_images")),
+      const entries = (yield* files.list(join(publicDirectory, "_images"))).map(
+        (entry) => entry.name,
       );
       assert.ok(!entries.includes("obsolete.webp"));
-      yield* Effect.promise(() =>
-        writeFile(join(publicDirectory, "photo sample.png"), transparent),
+      yield* files.writeBytes(
+        join(publicDirectory, "photo sample.png"),
+        transparent,
       );
       yield* run();
-      const contents3 = yield* Effect.promise(() =>
-        readFile(metadataFile, "utf8"),
-      );
-      const changed = decodeManifest(contents3);
+      const contents3 = yield* files.readText(metadataFile);
+      const changed = yield* decodeManifest(contents3);
       assert.notEqual(
         changed["/photo sample.png"]?.variants?.[0]?.src,
         photo.variants?.[0]?.src,
       );
-      const entries2 = yield* Effect.promise(() =>
-        readdir(join(publicDirectory, "_images")),
-      );
+      const entries2 = (yield* files.list(
+        join(publicDirectory, "_images"),
+      )).map((entry) => entry.name);
       assert.ok(
         !entries2.includes(
           required(

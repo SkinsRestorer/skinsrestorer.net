@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Record as Rec } from "effect";
+import { Config, Effect, Option, Record as Rec } from "effect";
 import { requestSite } from "./lib/site-request";
 
-const baseUrl = process.env["SITE_TEST_URL"];
+const baseUrl = Config.String("SITE_TEST_URL").pipe(
+  Config.option,
+  Effect.runSync,
+  Option.getOrUndefined,
+);
 const siteUrl = "https://skinsrestorer.net";
 const languages = ["en", "ru", "es", "pt-BR"] as const;
 const entryPaths = ["/studio", "/upload", "/generator"] as const;

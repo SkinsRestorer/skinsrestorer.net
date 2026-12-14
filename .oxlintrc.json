@@ -527,16 +527,6 @@
       }
     },
     {
-      "files": ["scripts/**/*.test.ts"],
-      "rules": {
-        // The tests exercise native I/O, timers and fetch at runtime boundaries.
-        "effecttsgo/node-builtin-import": "off",
-        "effecttsgo/process-env": "off",
-        "effecttsgo/global-json": "off",
-        "effecttsgo/global-timers": "off"
-      }
-    },
-    {
       "files": [
         "scripts/lib/runtime.ts",
         "scripts/lib/static-images.ts",
@@ -686,13 +676,6 @@
       "rules": {
         "effecttsgo/global-timers": "off",
         "effecttsgo/process-env": "off"
-      }
-    },
-    {
-      // Build scripts and tool configs decode inputs at their synchronous entry points.
-      "files": ["scripts/**", "*.config.ts"],
-      "rules": {
-        "effecttsgo/schema-sync": "off"
       }
     }
   ]
