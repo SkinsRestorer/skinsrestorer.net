@@ -42,11 +42,14 @@ import { siteTitleKey, siteUrl } from "@/lib/seo";
 import { getSiteRedirect, redirectLocation } from "@/lib/site-redirects";
 import { analytics } from "@/lib/analytics";
 import { trackOutboundLinks } from "@/lib/outbound-links";
+import { guardTranslatedDom } from "@/lib/translated-dom";
 import appCss from "../style.css?url";
 import geistLatin from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
 import geistCyrillic from "@fontsource-variable/geist/files/geist-cyrillic-wght-normal.woff2?url";
 
 if (typeof window !== "undefined") {
+  // Browser translation must not crash React. This runs before hydration.
+  guardTranslatedDom();
   // Capture checks consent, so this sends nothing until the visitor allows it.
   trackOutboundLinks(getSiteRedirect, (properties) => {
     void analytics.capture("outbound_link_clicked", properties);
