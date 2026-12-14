@@ -1,5 +1,6 @@
 "use client";
 
+import { Effect } from "effect";
 import { ImageOff, LoaderCircle, Search } from "lucide-react";
 import {
   memo,
@@ -18,7 +19,7 @@ import {
   InputGroupInput,
 } from "@/components/ui/input-group";
 import { Skeleton } from "@/components/ui/skeleton";
-import { runHttpEffect } from "@/lib/effect-http";
+import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
 import type { GalleryState } from "@/lib/hooks/use-skin-gallery";
 import { useT } from "@/lib/i18n-react";
 import { searchGallery, type GallerySkin } from "@/lib/skin-gallery";
@@ -274,43 +275,43 @@ const GalleryThumbnail = memo(function GalleryThumbnail({
     (): undefined => undefined,
   );
   const [failed, setFailed] = useState(false);
+  // One download at a time. Scrolling away or unmounting interrupts it.
+  const load = useLatestEffect();
   useEffect((): (() => void) | undefined => {
     if (png || failed) return undefined;
     const element = frame.current;
     if (!element) return undefined;
-    let controller: AbortController | undefined;
+    let loading = false;
     const stop = watchVisibility(element, (visible) => {
       if (!visible) {
         // Scrolled past before it loaded: free the download slot for the
         // entries on screen now. It loads again when it comes back.
-        controller?.abort();
-        controller = undefined;
+        loading = false;
+        load.cancel();
         return;
       }
-      if (controller) return;
-      const current = new AbortController();
-      controller = current;
-      void runHttpEffect(
-        loadTexturePreviewEffect(skin.textureUrl),
-        current.signal,
-      ).then(
-        (blob) => {
-          if (current.signal.aborted) return;
-          stop();
-          storeThumbnail(skin.textureUrl, blob);
-        },
-        () => {
-          if (current.signal.aborted) return;
-          stop();
-          setFailed(true);
-        },
+      if (loading) return;
+      loading = true;
+      load.run(
+        loadTexturePreviewEffect(skin.textureUrl).pipe(
+          Effect.match({
+            onSuccess: (blob) => {
+              stop();
+              storeThumbnail(skin.textureUrl, blob);
+            },
+            onFailure: () => {
+              stop();
+              setFailed(true);
+            },
+          }),
+        ),
       );
     });
     return () => {
       stop();
-      controller?.abort();
+      load.cancel();
     };
-  }, [skin.textureUrl, png, failed]);
+  }, [skin.textureUrl, png, failed, load]);
   useEffect((): (() => void) | undefined => {
     if (!failed) return undefined;
     // Previews that failed while offline load again once the connection returns.
