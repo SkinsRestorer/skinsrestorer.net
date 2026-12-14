@@ -19,7 +19,6 @@ import {
 import type { SkinEditorStore } from "./skin-editor-store";
 import { SKIN_SIZE } from "./skin-regions";
 import { withLibrary, type LibraryClient } from "./skin-library-client";
-import { timeout, type Timer } from "./location-write";
 import type { Locale } from "./i18n";
 import {
   copyName,
@@ -97,10 +96,13 @@ export interface SessionLocks {
   query: () => Promise<LockManagerSnapshot>;
 }
 
+/** Run `callback` after `ms` milliseconds. Returns a function that cancels it. */
+export type Timer = (callback: () => void, ms: number) => () => void;
+
 interface EditorSessionOptions {
   readonly id?: () => string;
   readonly saveDelayMs?: number;
-  /** Schedules autosave. `setTimeout` by default. */
+  /** Schedules autosave. An Effect sleep on the session's runtime by default. */
   readonly schedule?: Timer;
   /**
    * Reads the visitor's current language, for copy names. English by
@@ -254,12 +256,31 @@ export class EditorSession {
 
   private scheduleAutosave() {
     this.cancelAutosave();
-    const schedule = this.options.schedule ?? timeout;
+    const schedule = this.options.schedule ?? this.sleep;
     this.stopAutosave = schedule(() => {
       this.stopAutosave = undefined;
       void this.flush();
     }, this.options.saveDelayMs ?? SAVE_DELAY_MS);
   }
+
+  /**
+   * A `Timer` on the session's runtime boundary: it waits for a cancel, and
+   * runs `callback` when none arrives in time.
+   */
+  private readonly sleep: Timer = (callback, ms) => {
+    const cancelled = Deferred.makeUnsafe<undefined>();
+    void this.run(
+      Deferred.await(cancelled).pipe(
+        Effect.timeoutOrElse({
+          duration: ms,
+          orElse: () => Effect.sync(callback),
+        }),
+      ),
+    );
+    return () => {
+      Deferred.doneUnsafe(cancelled, Effect.undefined);
+    };
+  };
 
   private cancelAutosave() {
     this.stopAutosave?.();

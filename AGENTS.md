@@ -66,6 +66,7 @@ Use the installed Effect v4 APIs for fallible application and tooling workflows.
 - Compose MineSkin operations with the native exports in `src/lib/mineskin.ts`. Keep Promise execution at browser and framework boundaries.
 - Use `src/lib/effect-http.ts` for bounded HTTP reads, deadlines, schema decoding, and response cleanup. Never retry an upload automatically.
 - Keep credentials out of proxy requests. Cancel superseded reads and suppress their late results through the current request owner.
+- Run React effects on `appRuntime` from `src/lib/atom-runtime.ts`. Build `appRuntime.fn` atoms and use them through `useAtomSet` and `useAtomValue`. Use `{ mode: "promise" }` only where a library needs a Promise, `Atom.keepAlive` for actions that must finish after unmount, and `useLatestEffect` for loads and timers that end with their component. Components never run effects themselves.
 - Use `SkinImages` for image loading and detection. Release image handlers before the owning component revokes its object URL.
 - Use `scripts/lib/runtime.ts` for filesystem operations, temporary directories, and compiler processes. Reap a child process before removing its working directory.
 - Preserve the 120-second release cache when changing release reads. Keep documentation output order stable under bounded concurrency.

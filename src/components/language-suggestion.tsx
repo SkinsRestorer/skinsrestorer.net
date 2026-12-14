@@ -9,14 +9,14 @@ import {
   localizePath,
   rememberLocale,
 } from "@/lib/i18n";
-import { useLocale } from "@/lib/i18n-react";
+import { useLoadMessages, useLocale } from "@/lib/i18n-react";
 import {
   languageOffer,
   pageHasLocale,
   recordLanguageAnswer,
   type LanguageAnswer,
 } from "@/lib/language-suggestion";
-import { hasMessages, loadMessages, translate } from "@/lib/messages";
+import { hasMessages, subscribeMessages, translate } from "@/lib/messages";
 
 /**
  * Offer the page in the browser's language when the site has it. Many
@@ -38,6 +38,7 @@ export function LanguageSuggestion() {
     if (localized) rememberLocale(browserStorage(), locale);
   }, [locale, localized]);
   const consent = useAnalyticsConsent();
+  const loadCatalog = useLoadMessages();
   const consentPending = consent === undefined || consent === "pending";
   useEffect((): (() => void) | undefined => {
     if (consentPending) return undefined;
@@ -112,13 +113,15 @@ export function LanguageSuggestion() {
     };
     update();
     // The offer is in the target language, so it waits for that catalog.
-    loadMessages(target).then(update, () => undefined);
+    const stopCatalog = subscribeMessages(update);
+    loadCatalog(target);
     const unsubscribe = router.subscribe("onResolved", update);
     return () => {
+      stopCatalog();
       unsubscribe();
       settled = true;
       if (shown) toast.dismiss(shown.id);
     };
-  }, [consentPending, locale, router]);
+  }, [consentPending, locale, router, loadCatalog]);
   return null;
 }

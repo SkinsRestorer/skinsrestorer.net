@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { defineDocs } from "fumadocs-mdx/macro";
 import { docsFrontmatterSchema } from "./docs-schema";
 import { docsStringify } from "./docs-stringify";
@@ -30,7 +31,13 @@ export function hasDocsContent(path: string) {
   return docsClient.getPage(path) !== undefined;
 }
 
-/** Load the page's MDX chunk, so the page renders without suspending. */
-export async function preloadDocsContent(path: string) {
-  await docsClient.getPage(path)?.preload();
-}
+/**
+ * Load the page's MDX chunk, so the page renders without suspending. A chunk
+ * that fails to load is a defect that keeps the import's own error.
+ */
+export const preloadDocsContent = Effect.fn("preloadDocsContent")(function* (
+  path: string,
+) {
+  const page = docsClient.getPage(path);
+  if (page) yield* Effect.promise(() => page.preload());
+});

@@ -1,7 +1,9 @@
 import type { SortedResult } from "fumadocs-core/search";
 import type { SearchClient } from "fumadocs-core/search/client";
 import { staticClient } from "fumadocs-core/search/client/orama-static";
+import { Effect } from "effect";
 import { create, type Language } from "zbsearch";
+import { runHttpEffect } from "./effect-http";
 import { isLocale, type Locale } from "./i18n";
 
 export const searchLanguages: Record<Locale, Language> = {
@@ -100,24 +102,29 @@ export function createDocsSearchClient(
     });
   let client = connect(from);
   let attempt = 0;
+  /**
+   * Fumadocs caches the database promise per URL, including a failed
+   * download. After a failure, the next search loads from a new URL, so
+   * search recovers without a page reload.
+   */
+  const reconnect = (failed: SearchClient) =>
+    Effect.sync(() => {
+      if (client !== failed) return;
+      attempt += 1;
+      client = connect(
+        `${from}${from.includes("?") ? "&" : "?"}retry=${attempt}`,
+      );
+    });
+  const search = Effect.fn("DocsSearch.search")(function* (query: string) {
+    const current = client;
+    const results = yield* Effect.promise(() =>
+      Promise.resolve(current.search(query)),
+    ).pipe(Effect.onError(() => reconnect(current)));
+    return rankDocsResults(results, query);
+  });
   return {
     ...(client.deps === undefined ? {} : { deps: client.deps }),
-    search: async (query) => {
-      const current = client;
-      try {
-        return rankDocsResults(await current.search(query), query);
-      } catch (error) {
-        // Fumadocs caches the database promise per URL, including a failed
-        // download. Load from a new URL next time, so search recovers
-        // without a page reload.
-        if (client === current) {
-          attempt += 1;
-          client = connect(
-            `${from}${from.includes("?") ? "&" : "?"}retry=${attempt}`,
-          );
-        }
-        throw error;
-      }
-    },
+    // Fumadocs calls this with each query and shows the rejection's error.
+    search: (query) => runHttpEffect(search(query)),
   };
 }

@@ -36,6 +36,7 @@ import { recordLanguageAnswer } from "@/lib/language-suggestion";
 import { useLocale, useShownLocale, useT } from "@/lib/i18n-react";
 import { LocaleProvider } from "@/lib/locale-provider";
 import { fumadocsMessages } from "@/lib/messages/fumadocs";
+import { runHttpEffect } from "@/lib/effect-http";
 import { hasMessages, loadMessages, translate } from "@/lib/messages";
 import { siteTitleKey, siteUrl } from "@/lib/seo";
 import { getSiteRedirect, redirectLocation } from "@/lib/site-redirects";
@@ -70,7 +71,9 @@ export const Route = createRootRoute({
     }
     // Pages render in one language, so its catalog loads before they do.
     const { locale } = splitLocalePath(location.pathname);
-    return hasMessages(locale) ? undefined : loadMessages(locale);
+    return hasMessages(locale)
+      ? undefined
+      : runHttpEffect(loadMessages(locale));
   },
   head: ({ matches }) => ({
     meta: [

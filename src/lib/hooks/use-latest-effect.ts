@@ -1,19 +1,16 @@
 import { RegistryContext, useAtomMount } from "@effect/atom-react";
-import type { Effect } from "effect";
-import type { HttpClient } from "effect/http";
 import { Atom } from "effect/reactivity";
 import { useContext, useMemo, useState } from "react";
-import { httpAtomRuntime } from "../http-atom-runtime";
-
-type Job = Effect.Effect<void, never, HttpClient.HttpClient>;
+import { appRuntime } from "../atom-runtime";
+import type { Job, LatestTask } from "../latest-effect";
 
 /**
- * Jobs get the runtime's `HttpClient`. Unmounting the component releases the
- * atom and interrupts its job.
+ * Jobs run on `appRuntime`. Unmounting the component releases the atom and
+ * interrupts its job.
  */
 const latestEffect = () =>
   Atom.setIdleTTL(
-    httpAtomRuntime.fn((job: Job) => job),
+    appRuntime.fn((job: Job) => job),
     0,
   );
 
@@ -21,7 +18,7 @@ const latestEffect = () =>
  * Run one job at a time. A new job, `cancel`, or unmounting interrupts the
  * running one.
  */
-export function useLatestEffect() {
+export function useLatestEffect(): LatestTask {
   // oxlint-disable-next-line react/hook-use-state -- Each component owns one atom and never replaces it.
   const [atom] = useState(latestEffect);
   const registry = useContext(RegistryContext);

@@ -1,8 +1,8 @@
 "use client";
 
-import type { Message, MessageKey } from "@/lib/messages";
+import type { Message, MessageKey, Translator } from "@/lib/messages";
 import { useAtomSet } from "@effect/atom-react";
-import { Number } from "effect";
+import { Cause, Effect, Number } from "effect";
 import { Atom } from "effect/reactivity";
 
 import { useHotkeys, type UseHotkeyDefinition } from "@tanstack/react-hotkeys";
@@ -94,14 +94,47 @@ import {
 import type { PartAction } from "@/lib/skin-transform";
 import { SKIN_SIZE, type SkinLayer } from "@/lib/skin-regions";
 import { useT } from "@/lib/i18n-react";
-import { downloadSkin } from "@/lib/hooks/use-skin-library";
+import { appRuntime } from "@/lib/atom-runtime";
+import { downloadSkinEffect } from "@/lib/hooks/use-skin-library";
 import { useRecentColors } from "@/lib/hooks/use-recent-colors";
 import { cn } from "@/lib/utils";
 
 /** An open menu, list, or dialog handles Escape before the editor does. */
-/** Encode the editor pixels as the PNG file that Download saves. */
-const exportPngAtom = Atom.fn((pixels: Uint8ClampedArray) =>
-  exportSkinPng(pixels),
+/**
+ * Encode the editor pixels as a PNG file and download it. A failure shows a
+ * toast. The download finishes even when the editor closes meanwhile; a new
+ * Download replaces one that is still encoding.
+ */
+const downloadPngAtom = Atom.keepAlive(
+  appRuntime.fn(
+    (request: {
+      readonly pixels: Uint8ClampedArray;
+      readonly name: string;
+      readonly t: Translator;
+    }) =>
+      exportSkinPng(request.pixels).pipe(
+        Effect.flatMap((bytes) =>
+          downloadSkinEffect(
+            new Blob([bytes], { type: "image/png" }),
+            request.name,
+          ),
+        ),
+        Effect.tap(() =>
+          Effect.sync(() => {
+            void analytics.capture("editor_exported_png");
+          }),
+        ),
+        Effect.catchCause((cause) =>
+          Effect.sync(() => {
+            toast.error(
+              request.t("studio.pngCouldNotMadeError", {
+                error: request.t.error(Cause.squash(cause)),
+              }),
+            );
+          }),
+        ),
+      ),
+  ),
 );
 
 function popupOpen() {
@@ -495,19 +528,9 @@ export function StudioEditor(props: {
     };
   }, []);
 
-  const exportPng = useAtomSet(exportPngAtom, { mode: "promise" });
-  const download = async () => {
-    try {
-      const bytes = await exportPng(store.pixels);
-      downloadSkin(new Blob([bytes], { type: "image/png" }), work.target.name);
-      void analytics.capture("editor_exported_png");
-    } catch (cause) {
-      toast.error(
-        t("studio.pngCouldNotMadeError", {
-          error: t.error(cause),
-        }),
-      );
-    }
+  const downloadPng = useAtomSet(downloadPngAtom);
+  const download = () => {
+    downloadPng({ pixels: store.pixels, name: work.target.name, t });
   };
 
   const handle = (result: SaveResult, kind: "save" | "copy") => {
@@ -625,7 +648,7 @@ export function StudioEditor(props: {
                     size="icon-sm"
                     className={cn("ml-auto", coarse)}
                     aria-label={t("common.downloadPng")}
-                    onClick={() => void download()}
+                    onClick={download}
                   />
                 }
               >
@@ -975,7 +998,7 @@ export function StudioEditor(props: {
               }}
               onDownload={() => {
                 setConfirm(null);
-                void download();
+                download();
               }}
             />
           )}

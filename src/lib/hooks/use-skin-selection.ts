@@ -3,7 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { useNotificationT } from "@/lib/i18n-react";
 import { toast } from "sonner";
-import { previewSkinFileEffect, runSkinEffect } from "../skin";
+import { previewSkinFileEffect } from "../skin";
 import { browserLibrary } from "../skin-library-client";
 import { SkinSelectionStore } from "../skin-selection";
 
@@ -19,8 +19,8 @@ export function useSkinSelection() {
     () =>
       new SkinSelectionStore({
         library: browserLibrary(),
-        preview: (file, events, signal) =>
-          runSkinEffect(previewSkinFileEffect(file, events), signal),
+        // The store runs the preview on `appRuntime`, with the page's images.
+        preview: (file, events) => previewSkinFileEffect(file, events),
         events: {
           failed: (_token, message) => {
             toast.error(

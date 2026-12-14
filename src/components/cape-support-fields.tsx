@@ -26,7 +26,9 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { type CapeStatus, NO_CAPE_VALUE } from "@/lib/studio-options";
 import type { MineSkinCape } from "@/lib/mineskin";
 import { useT } from "@/lib/i18n-react";
-import { runSkinEffect, withSkinImageEffect } from "@/lib/skin";
+import { Effect } from "effect";
+import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
+import { withSkinImageEffect } from "@/lib/skin";
 import { cn } from "@/lib/utils";
 
 /**
@@ -281,6 +283,7 @@ function CapePreview({ texture }: { texture: string }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [failedTexture, setFailedTexture] = useState<string | null>(null);
   const failed = failedTexture === texture;
+  const load = useLatestEffect();
 
   useEffect((): (() => void) | undefined => {
     const canvas = canvasRef.current;
@@ -295,20 +298,19 @@ function CapePreview({ texture }: { texture: string }) {
     context.clearRect(0, 0, width, height);
 
     // The load owns its image and releases its handlers when cancelled.
-    const owner = new AbortController();
-    runSkinEffect(
+    load.run(
       withSkinImageEffect(texture, (image) => {
-        if (owner.signal.aborted) return;
         context.drawImage(image, 1, 1, width, height, 0, 0, width, height);
-      }),
-      owner.signal,
-    ).catch(() => {
-      if (!owner.signal.aborted) setFailedTexture(texture);
-    });
-    return () => {
-      owner.abort();
-    };
-  }, [texture]);
+      }).pipe(
+        Effect.catchCause(() =>
+          Effect.sync(() => {
+            setFailedTexture(texture);
+          }),
+        ),
+      ),
+    );
+    return load.cancel;
+  }, [texture, load]);
 
   if (failed)
     return (

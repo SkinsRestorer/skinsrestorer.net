@@ -3,7 +3,7 @@ import { Effect, Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 import { toast } from "sonner";
-import { httpAtomRuntime } from "../http-atom-runtime";
+import { appRuntime } from "../atom-runtime";
 
 import {
   fetchCapeSupportEffect,
@@ -19,7 +19,7 @@ import type { CapeStatus } from "@/lib/studio-options";
  * The public cape list. Every picker shares it while one is open, and the
  * server renders it as loading.
  */
-const publicCapesAtom = httpAtomRuntime
+const publicCapesAtom = appRuntime
   .atom(fetchMineSkinSupportedCapesEffect())
   .pipe(Atom.withServerValueInitial);
 
@@ -30,7 +30,7 @@ type KeyCheck =
 /** One key check at a time; a newer check or a reset interrupts it. */
 const keyCheckAtom = (t: Translator) =>
   Atom.setIdleTTL(
-    httpAtomRuntime.fn((apiKey: string) =>
+    appRuntime.fn((apiKey: string) =>
       // The key field shows both problems as its own error.
       apiKey
         ? fetchCapeSupportEffect(apiKey).pipe(

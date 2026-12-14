@@ -1,8 +1,8 @@
 import { errorMessage, message, type Message } from "@/lib/messages";
-import { Deferred, Effect, Schema } from "effect";
-import { abortable, LatestEffect } from "./latest-effect";
+import { Deferred, Effect, Result, Schema } from "effect";
+import { abortable, BackgroundEffects, LatestEffect } from "./latest-effect";
 import { readPngSize } from "./png";
-import type { SkinImageError, SkinVariant } from "./skin";
+import type { SkinImageError, SkinImages, SkinVariant } from "./skin";
 import type { StudioPurpose } from "./studio";
 import { withLibrary, type LibraryClient } from "./skin-library-client";
 import {
@@ -57,12 +57,11 @@ export interface PreviewEvents {
 }
 
 export interface SkinSelectionDeps {
-  /** Show the file and detect its model. Keeps running until aborted. */
+  /** Show the file and detect its model. Keeps running until interrupted. */
   readonly preview: (
     file: File,
     events: PreviewEvents,
-    signal: AbortSignal,
-  ) => Promise<void>;
+  ) => Effect.Effect<void, SkinImageError, SkinImages>;
   readonly library?: LibraryClient | undefined;
   readonly events?: {
     readonly failed?: (token: number, message: Message) => void;
@@ -102,6 +101,8 @@ export class SkinSelectionStore {
   private readonly detection = new LatestEffect();
   private readonly variantSync = new LatestEffect();
   private readonly check = new LatestEffect();
+  /** Library writes that finish even when another skin is selected. */
+  private readonly writes = new BackgroundEffects();
   private token = 0;
   /** The user picked a model after the current selection started. */
   private variantChosen = false;
@@ -176,7 +177,8 @@ export class SkinSelectionStore {
     const [first, ...rest] = files;
     if (!first) return;
     this.select(first, { origin: "file" });
-    if (rest.length === 0 || !this.deps.library) return;
+    const library = this.deps.library;
+    if (rest.length === 0 || !library) return;
     const firstKept = Deferred.makeUnsafe<boolean>();
     this.firstKept = {
       token: this.token,
@@ -184,15 +186,28 @@ export class SkinSelectionStore {
         Deferred.doneUnsafe(firstKept, Effect.succeed(kept));
       },
     };
-    void Promise.all([
-      firstKept.pipe(Deferred.await, Effect.runPromise),
-      Promise.allSettled(rest.map((file) => this.keepFile(file))),
-    ]).then(([keptFirst, results]) => {
-      const kept =
-        results.filter((r) => r.status === "fulfilled").length +
-        (keptFirst ? 1 : 0);
-      this.deps.events?.imported?.(kept, files.length - kept);
-    });
+    this.writes.run(
+      Effect.all(
+        [
+          Deferred.await(firstKept),
+          Effect.forEach(
+            rest,
+            (file) => keepFile(library, file).pipe(Effect.result),
+            { concurrency: "unbounded" },
+          ),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(
+        Effect.flatMap(([keptFirst, results]) =>
+          Effect.sync(() => {
+            const kept =
+              results.filter((r) => Result.isSuccess(r)).length +
+              (keptFirst ? 1 : 0);
+            this.deps.events?.imported?.(kept, files.length - kept);
+          }),
+        ),
+      ),
+    );
   }
 
   select(file: File, options: SelectOptions) {
@@ -246,40 +261,34 @@ export class SkinSelectionStore {
           lastModified: file.lastModified,
         });
         const size = pngSize(new Uint8Array(bytes));
-        yield* abortable((signal) =>
-          this.deps.preview(
-            snapshot,
-            {
-              preview: (url) => {
-                if (this.state.selection?.token === token)
-                  this.set({ previewUrl: url });
-              },
-              detected: (detected) => {
-                const variant = this.variantChosen
-                  ? this.state.variant
-                  : (options.variant ?? detected);
-                if (
-                  !this.update(token, {
-                    file: snapshot,
-                    status: "ready",
-                    ...size,
-                  })
-                )
-                  return;
-                this.set({ variant });
-                if (options.link) this.touch(options.link.skinId);
-                else if (options.origin !== "gallery")
-                  void this.keepSelection(token, snapshot, variant);
-              },
-              failed: fail,
-            },
-            signal,
-          ),
-        );
+        yield* this.deps.preview(snapshot, {
+          preview: (url) => {
+            if (this.state.selection?.token === token)
+              this.set({ previewUrl: url });
+          },
+          detected: (detected) => {
+            const variant = this.variantChosen
+              ? this.state.variant
+              : (options.variant ?? detected);
+            if (
+              !this.update(token, {
+                file: snapshot,
+                status: "ready",
+                ...size,
+              })
+            )
+              return;
+            this.set({ variant });
+            if (options.link) this.touch(options.link.skinId);
+            else if (options.origin !== "gallery")
+              this.keepSelection(token, snapshot, variant);
+          },
+          failed: fail,
+        });
       }).pipe(
         Effect.catch((error) =>
           Effect.sync(() => {
-            fail(error.cause);
+            fail(error._tag === "PromiseRejection" ? error.cause : error);
           }),
         ),
       ),
@@ -404,10 +413,53 @@ export class SkinSelectionStore {
     );
   }
 
-  private keepFile(file: Blob & { name?: string }, variant?: SkinVariant) {
+  private keepSelection(token: number, file: File, variant: SkinVariant) {
+    // The write finishes even when another skin is selected meanwhile.
+    const reportKept = this.takeFirstKept(token);
     const library = this.deps.library;
-    if (!library) return Promise.reject(new Error("No library"));
-    return library.run(
+    if (!library) {
+      reportKept?.(false);
+      return;
+    }
+    this.writes.run(
+      keepFile(library, file, variant).pipe(
+        Effect.match({
+          onSuccess: ({ skin }) => {
+            reportKept?.(true);
+            const linked = this.update(token, {
+              name: skin.name,
+              skinId: skin.id,
+              revision: skin.revision,
+              hash: skin.current.hash,
+              keep: { kind: "kept" },
+            });
+            // The user may have picked another model while the skin was kept.
+            if (linked && this.state.variant !== skin.current.variant)
+              this.syncVariant(token, skin.id, this.state.variant);
+          },
+          onFailure: ({ cause }) => {
+            reportKept?.(false);
+            this.update(token, {
+              keep: {
+                kind: "off",
+                message: errorMessage(cause, "common.notKept"),
+              },
+            });
+          },
+        }),
+      ),
+    );
+  }
+}
+
+/** Add a file to the library, or find the copy that is already there. */
+const keepFile = (
+  library: LibraryClient,
+  file: Blob & { name?: string },
+  variant?: SkinVariant,
+) =>
+  abortable((signal) =>
+    library.run(
       Effect.gen(function* () {
         const content = yield* prepareSkinContent(file, variant);
         const store = yield* SkinLibrary;
@@ -420,37 +472,9 @@ export class SkinSelectionStore {
           { dedupe: true },
         );
       }),
-    );
-  }
-
-  private async keepSelection(token: number, file: File, variant: SkinVariant) {
-    // The write finishes even when another skin is selected meanwhile.
-    const reportKept = this.takeFirstKept(token);
-    if (!this.deps.library) {
-      reportKept?.(false);
-      return;
-    }
-    try {
-      const { skin } = await this.keepFile(file, variant);
-      reportKept?.(true);
-      const linked = this.update(token, {
-        name: skin.name,
-        skinId: skin.id,
-        revision: skin.revision,
-        hash: skin.current.hash,
-        keep: { kind: "kept" },
-      });
-      // The user may have picked another model while the skin was kept.
-      if (linked && this.state.variant !== skin.current.variant)
-        this.syncVariant(token, skin.id, this.state.variant);
-    } catch (cause) {
-      reportKept?.(false);
-      this.update(token, {
-        keep: { kind: "off", message: errorMessage(cause, "common.notKept") },
-      });
-    }
-  }
-}
+      signal,
+    ),
+  );
 
 const getSkin = (id: string) =>
   withLibrary((library) =>

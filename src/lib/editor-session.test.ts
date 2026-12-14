@@ -2,8 +2,12 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Effect } from "effect";
 import { IDBFactory } from "fake-indexeddb";
-import { EditorSession, documentOf, type SessionLocks } from "./editor-session";
-import type { Timer } from "./location-write";
+import {
+  EditorSession,
+  documentOf,
+  type SessionLocks,
+  type Timer,
+} from "./editor-session";
 import type { Locale } from "./i18n";
 import { createTemplate, exportSkinPng, pixelOffset } from "./skin-document";
 import { SkinEditorStore } from "./skin-editor-store";

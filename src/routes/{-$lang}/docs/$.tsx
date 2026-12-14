@@ -3,6 +3,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { staticFunctionMiddleware } from "@tanstack/start-static-server-functions";
 import { Schema } from "effect";
 import { DocsPageContent, type FooterLink } from "@/components/docs-page";
+import { runHttpEffect } from "@/lib/effect-http";
 import { getPageHead } from "@/lib/seo";
 import {
   docFileInfo,
@@ -130,7 +131,7 @@ export const Route = createFileRoute("/{-$lang}/docs/$")({
         new Event("vite:preloadError", { cancelable: true }),
       );
     }
-    await preloadDocsContent(page.path);
+    await runHttpEffect(preloadDocsContent(page.path));
     return page;
   },
   head: ({ loaderData }) => {

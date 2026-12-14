@@ -8,7 +8,7 @@ import {
 } from "./messages";
 import { messageKeySchema, messageValuesSchema } from "./messages/schema";
 
-import { Context, Effect, Schema } from "effect";
+import { Context, Effect, Layer, Schema } from "effect";
 import { detectVariantFromPixels } from "./skin-document";
 
 export type SkinVariant = "classic" | "slim";
@@ -148,6 +148,9 @@ const browserImages: Context.Service.Shape<typeof SkinImages> = {
   },
 };
 
+/** Browser images for the page's Effect runtime. */
+export const skinImagesLayer = Layer.succeed(SkinImages, browserImages);
+
 const browserObjectUrls = {
   create: (blob: File) => URL.createObjectURL(blob),
   revoke: (url: string) => {
@@ -197,21 +200,6 @@ export function previewSkinFileEffect(
         urls.revoke(url);
       }),
   );
-}
-
-export async function runSkinEffect<A, E>(
-  program: Effect.Effect<A, E, SkinImages>,
-  signal?: AbortSignal,
-): Promise<A> {
-  try {
-    return await Effect.runPromise(
-      program.pipe(Effect.provideService(SkinImages, browserImages)),
-      { signal },
-    );
-  } catch (cause) {
-    signal?.throwIfAborted();
-    throw cause;
-  }
 }
 
 export function isValidSkinName(name: string): boolean {

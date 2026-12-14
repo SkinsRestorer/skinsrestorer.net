@@ -1,6 +1,6 @@
 import en from "./en.json";
 import type { Locale } from "../i18n";
-import { Record as Rec } from "effect";
+import { Deferred, Effect, Record as Rec, Schema } from "effect";
 
 export type MessageKey = keyof typeof en;
 export type MessageValues = Readonly<Record<string, string | number>>;
@@ -19,8 +19,21 @@ export type Message = string | MessageDescriptor;
  * registers every catalog at startup.
  */
 const loaded: Partial<Record<Locale, Catalog>> = { en };
-const pending = new Map<Locale, Promise<void>>();
+const pending = new Map<
+  Locale,
+  Deferred.Deferred<undefined, MessagesLoadError>
+>();
 const listeners = new Set<() => void>();
+
+/** A catalog chunk that did not load, for example after a deploy. */
+// oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
+export class MessagesLoadError extends Schema.TaggedError<
+  MessagesLoadError,
+  { readonly brand: unique symbol }
+>()("MessagesLoadError", {
+  locale: Schema.String,
+  cause: Schema.Unknown,
+}) {}
 
 const loaders: Record<Exclude<Locale, "en">, () => Promise<Catalog>> = {
   ru: () => import("./ru.json").then((module) => module.default),
@@ -37,26 +50,40 @@ export function hasMessages(locale: Locale): boolean {
   return loaded[locale] !== undefined;
 }
 
-/** Load a catalog once. Resolves at once when it is already present. */
-export function loadMessages(locale: Locale): Promise<void> {
-  if (locale === "en" || hasMessages(locale)) return Promise.resolve();
-  let promise = pending.get(locale);
-  if (!promise) {
-    promise = fetchMessages(locale);
-    pending.set(locale, promise);
-  }
-  return promise;
-}
-
-async function fetchMessages(locale: Exclude<Locale, "en">) {
-  try {
-    registerMessages(locale, await loaders[locale]());
-  } catch (cause) {
-    // A later navigation may retry, for example after a chunk failure.
-    pending.delete(locale);
-    throw cause;
-  }
-}
+/**
+ * Load a catalog once. Succeeds at once when it is already present. Callers
+ * that ask while it loads wait for the same load, which finishes even when
+ * the caller that started it stops waiting.
+ */
+export const loadMessages = (
+  locale: Locale,
+): Effect.Effect<void, MessagesLoadError> =>
+  Effect.suspend(() => {
+    if (locale === "en" || hasMessages(locale)) return Effect.void;
+    const waiting = pending.get(locale);
+    if (waiting) return Deferred.await(waiting);
+    const done = Deferred.makeUnsafe<undefined, MessagesLoadError>();
+    pending.set(locale, done);
+    return Effect.tryPromise({
+      try: () => loaders[locale](),
+      catch: (cause) => MessagesLoadError.make({ locale, cause }),
+    }).pipe(
+      Effect.flatMap((catalog) =>
+        Effect.sync(() => {
+          registerMessages(locale, catalog);
+          return undefined;
+        }),
+      ),
+      // A later navigation may retry, for example after a chunk failure.
+      Effect.tapError(() =>
+        Effect.sync(() => {
+          pending.delete(locale);
+        }),
+      ),
+      Effect.onExit((exit) => Deferred.done(done, exit)),
+      Effect.uninterruptible,
+    );
+  });
 
 export function subscribeMessages(listener: () => void) {
   listeners.add(listener);

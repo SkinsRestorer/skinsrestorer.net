@@ -59,16 +59,11 @@ function manualPreview() {
   const waiting: (() => void)[] = [];
   return {
     pending,
-    preview: (file: File, events: PreviewEvents, signal: AbortSignal) => {
-      pending.push({ file, events, signal });
-      for (const wake of waiting.splice(0)) wake();
-      return new Promise<void>((_resolve, reject) => {
-        signal.addEventListener("abort", () => {
-          // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- an abort reason is typed any; the signal rejects with its DOMException
-          reject(signal.reason);
-        });
-      });
-    },
+    preview: (file: File, events: PreviewEvents) =>
+      Effect.callback<never>((_resume, signal) => {
+        pending.push({ file, events, signal });
+        for (const wake of waiting.splice(0)) wake();
+      }),
     async next(count = 1) {
       while (pending.length < count)
         await new Promise<void>((resolve) => {
@@ -79,16 +74,11 @@ function manualPreview() {
 }
 
 function autoPreview(variant: SkinVariant = "classic") {
-  return (file: File, events: PreviewEvents, signal: AbortSignal) => {
-    events.preview(`blob:${file.name}`);
-    events.detected(variant);
-    return new Promise<void>((_resolve, reject) => {
-      signal.addEventListener("abort", () => {
-        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- an abort reason is typed any; the signal rejects with its DOMException
-        reject(signal.reason);
-      });
+  return (file: File, events: PreviewEvents) =>
+    Effect.callback<never>(() => {
+      events.preview(`blob:${file.name}`);
+      events.detected(variant);
     });
-  };
 }
 
 async function until(check: () => boolean) {

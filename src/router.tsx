@@ -1,4 +1,6 @@
 import { createRouter } from "@tanstack/react-router";
+import { Effect } from "effect";
+import { runHttpEffect } from "./lib/effect-http";
 import { splitLocalePath } from "./lib/i18n";
 import { loadMessages } from "./lib/messages";
 import { watchNavigationsForStaleChunks } from "./lib/stale-chunks";
@@ -12,8 +14,10 @@ export function getRouter() {
     // Hydration skips route beforeLoad, so load the page's catalog here.
     // If it cannot load, the page still hydrates, with English text.
     hydrate: () =>
-      loadMessages(splitLocalePath(globalThis.location.pathname).locale).catch(
-        () => undefined,
+      runHttpEffect(
+        loadMessages(splitLocalePath(globalThis.location.pathname).locale).pipe(
+          Effect.ignore,
+        ),
       ),
   });
   watchNavigationsForStaleChunks(router);

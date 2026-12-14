@@ -25,7 +25,10 @@ import {
   type Message,
 } from "./messages";
 import type { RichMessageKey, RichMessageValues } from "./rich-messages";
-import { Record as Rec } from "effect";
+import { useAtomSet } from "@effect/atom-react";
+import { Effect, Record as Rec } from "effect";
+import { Atom } from "effect/reactivity";
+import { appRuntime } from "./atom-runtime";
 
 export const LocaleContext = createContext<Locale>("en");
 
@@ -47,11 +50,27 @@ export function useShownLocale(locale: Locale): Locale {
   );
   const [shown, setShown] = useState(locale);
   if (ready && shown !== locale) setShown(locale);
+  const load = useLoadMessages();
   useEffect(() => {
-    // Navigation retries a failed load, so this request may fail quietly.
-    if (!ready) loadMessages(locale).catch(() => undefined);
-  }, [locale, ready]);
+    if (!ready) load(locale);
+  }, [locale, ready, load]);
   return ready ? locale : shown;
+}
+
+/**
+ * Loads run side by side and finish after their component unmounts, so the
+ * catalog is ready for the next page. Navigation retries a failed load, so a
+ * load from here may fail quietly.
+ */
+const loadMessagesAtom = Atom.keepAlive(
+  appRuntime.fn((locale: Locale) => loadMessages(locale).pipe(Effect.ignore), {
+    concurrent: true,
+  }),
+);
+
+/** Start loading a catalog. `subscribeMessages` reports when it arrives. */
+export function useLoadMessages() {
+  return useAtomSet(loadMessagesAtom);
 }
 
 /**

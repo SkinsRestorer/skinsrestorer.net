@@ -42,8 +42,8 @@ import {
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
-  downloadSkin,
   skinChanged,
+  useDownloadSkin,
   type useSkinLibrary,
 } from "@/lib/hooks/use-skin-library";
 import { MAX_SKIN_NAME_LENGTH, type StoredSkin } from "@/lib/skin-library";
@@ -387,6 +387,7 @@ function LibraryItem(props: {
   onRemove: () => void;
 }) {
   const t = useT();
+  const downloadSkin = useDownloadSkin();
   const { skin } = props;
   const button = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);

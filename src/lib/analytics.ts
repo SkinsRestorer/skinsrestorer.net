@@ -1,3 +1,4 @@
+import { Effect, Schema } from "effect";
 import type { PostHog, PostHogConfig } from "posthog-js";
 import type { AnalyticsEvent, AnalyticsProperties } from "./analytics-events";
 import { redactEditorParams } from "./analytics-redact";
@@ -8,7 +9,15 @@ import {
   readConsent,
   writeConsent,
 } from "./analytics-consent";
+import { runHttpEffect } from "./effect-http";
 import { POSTHOG_HOST, POSTHOG_UI_HOST } from "./posthog-hosts";
+
+/** The PostHog chunk did not load. */
+// oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
+class PostHogLoadError extends Schema.TaggedError<
+  PostHogLoadError,
+  { readonly brand: unique symbol }
+>()("PostHogLoadError", { cause: Schema.Unknown }) {}
 
 interface PostHogClient extends Pick<
   PostHog,
@@ -141,30 +150,41 @@ export function createAnalytics(options: AnalyticsOptions) {
     clearStorage();
   };
 
-  /** Import and initialize PostHog once, unless consent changed meanwhile. */
+  /** Import and initialize PostHog, unless consent changed meanwhile. */
+  const loadPostHog = (token: string) =>
+    Effect.tryPromise({
+      try: () => options.loadPostHog(),
+      catch: (cause) => PostHogLoadError.make({ cause }),
+    }).pipe(
+      Effect.flatMap((posthog) =>
+        Effect.sync(() => {
+          if (getConsent() === "pending") {
+            client = undefined;
+            return undefined;
+          }
+          if (!started) {
+            posthog.init(token, postHogConfig());
+            started = posthog;
+            // An earlier visit may have left entries before a decline.
+            if (getConsent() === "denied") clearStorage();
+          }
+          return posthog;
+        }),
+      ),
+      // Try again on the next page view or choice.
+      Effect.catchTag("PostHogLoadError", () =>
+        Effect.sync(() => {
+          client = undefined;
+          return undefined;
+        }),
+      ),
+    );
+
+  /** Start PostHog once. Every caller shares the same start. */
   const startPostHog = () => {
     const token = options.token;
     if (!token) return Promise.resolve(undefined);
-    client ??= options.loadPostHog().then(
-      (posthog) => {
-        if (getConsent() === "pending") {
-          client = undefined;
-          return undefined;
-        }
-        if (!started) {
-          posthog.init(token, postHogConfig());
-          started = posthog;
-          // An earlier visit may have left entries before a decline.
-          if (getConsent() === "denied") clearStorage();
-        }
-        return posthog;
-      },
-      () => {
-        // Try again on the next page view or choice.
-        client = undefined;
-        return undefined;
-      },
-    );
+    client ??= runHttpEffect(loadPostHog(token));
     return client;
   };
 
@@ -221,14 +241,15 @@ export function createAnalytics(options: AnalyticsOptions) {
      * Send an event once the visitor answered the banner. Resolves to whether
      * PostHog accepted it.
      */
-    capture: async <E extends AnalyticsEvent>(
+    capture: <E extends AnalyticsEvent>(
       event: E,
       ...[properties]: AnalyticsProperties<E>
-    ) => {
-      if (getConsent() === "pending") return false;
-      const posthog = await startPostHog();
-      return posthog?.capture(event, properties) !== undefined;
-    },
+    ): Promise<boolean> =>
+      getConsent() === "pending"
+        ? Promise.resolve(false)
+        : startPostHog().then(
+            (posthog) => posthog?.capture(event, properties) !== undefined,
+          ),
   };
 }
 

@@ -1,31 +1,36 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LocationWrite, type Timer } from "./location-write";
+import { Effect } from "effect";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { TestClock } from "effect/testing";
+import type { Job, LatestTask } from "./latest-effect";
+import { LocationWrite } from "./location-write";
 
-/** A clock that moves only when the test advances it. */
-function manualClock() {
-  let now = 0;
-  const timers = new Set<{ at: number; callback: () => void }>();
-  const timer: Timer = (callback, ms) => {
-    const entry = { at: now + ms, callback };
-    timers.add(entry);
-    return () => {
-      timers.delete(entry);
-    };
+/** A task whose pauses end only when the test moves its clock forward. */
+function manualTask() {
+  const runtime = Atom.runtime(TestClock.layer());
+  const atom = Atom.keepAlive(runtime.fn((job: Job<never>) => job));
+  const registry = AtomRegistry.make();
+  const task: LatestTask<never> = {
+    run: (job) => {
+      registry.set(atom, job);
+    },
+    cancel: () => {
+      registry.set(atom, Atom.Reset);
+    },
   };
-  const advance = (ms: number) => {
-    now += ms;
-    for (const entry of [...timers].toSorted((a, b) => a.at - b.at)) {
-      if (entry.at > now || !timers.has(entry)) continue;
-      timers.delete(entry);
-      entry.callback();
-    }
+  const advance = async (ms: number) => {
+    const services = registry.get(runtime);
+    assert.ok(AsyncResult.isSuccess(services));
+    await Effect.runPromise(
+      TestClock.adjust(ms).pipe(Effect.provideContext(services.value)),
+    );
   };
-  return { timer, advance };
+  return { task, advance };
 }
 
 function setup() {
-  const clock = manualClock();
+  const clock = manualTask();
   const location = { key: "a" };
   const writes: (string | undefined)[] = [];
   const write = new LocationWrite<string | undefined>(
@@ -34,51 +39,51 @@ function setup() {
       writes.push(value);
     },
     20,
-    clock.timer,
+    clock.task,
   );
   return { advance: clock.advance, location, writes, write };
 }
 
-test("typing writes the URL once, after the pause, with the latest text", () => {
+test("typing writes the URL once, after the pause, with the latest text", async () => {
   const { advance, writes, write } = setup();
   write.schedule("r");
-  advance(15);
+  await advance(15);
   write.schedule("re");
-  advance(15);
+  await advance(15);
   write.schedule("red");
   // Each keystroke restarts the pause.
-  advance(19);
+  await advance(19);
   assert.deepEqual(writes, []);
-  advance(1);
+  await advance(1);
   assert.deepEqual(writes, ["red"]);
-  advance(100);
+  await advance(100);
   assert.deepEqual(writes, ["red"]);
 });
 
-test("a waiting write is dropped when the history entry changes", () => {
+test("a waiting write is dropped when the history entry changes", async () => {
   const { advance, location, writes, write } = setup();
   write.schedule("red");
   // Back, Forward, or a link moved to another entry before the pause ended.
   location.key = "b";
-  advance(20);
+  await advance(20);
   assert.deepEqual(writes, []);
   // Typing on the new entry writes to it.
   write.schedule("blue");
-  advance(20);
+  await advance(20);
   assert.deepEqual(writes, ["blue"]);
 });
 
-test("cancel drops the waiting write and flush writes it at once", () => {
+test("cancel drops the waiting write and flush writes it at once", async () => {
   const { advance, writes, write } = setup();
   write.schedule("red");
   write.cancel();
-  advance(20);
+  await advance(20);
   assert.deepEqual(writes, []);
   write.schedule(undefined);
   write.flush();
   assert.deepEqual(writes, [undefined]);
   // The flushed write does not run again when its pause ends.
-  advance(20);
+  await advance(20);
   assert.deepEqual(writes, [undefined]);
 });
 

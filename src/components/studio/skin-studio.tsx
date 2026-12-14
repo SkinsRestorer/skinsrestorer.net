@@ -1,10 +1,10 @@
 "use client";
 
-import type { MessageKey } from "@/lib/messages";
+import type { MessageKey, Translator } from "@/lib/messages";
 
 import { Link } from "@tanstack/react-router";
 import { useAtomSet } from "@effect/atom-react";
-import { Effect } from "effect";
+import { Cause, Effect } from "effect";
 import { Atom } from "effect/reactivity";
 import {
   FileArchive,
@@ -44,7 +44,11 @@ import {
   type SaveResult,
 } from "@/lib/editor-session";
 import { abortable } from "@/lib/latest-effect";
-import { useSkinLibrary, downloadSkin } from "@/lib/hooks/use-skin-library";
+import { appRuntime } from "@/lib/atom-runtime";
+import {
+  downloadSkinEffect,
+  useSkinLibrary,
+} from "@/lib/hooks/use-skin-library";
 import { useSkinSelection } from "@/lib/hooks/use-skin-selection";
 import {
   createTemplate,
@@ -847,18 +851,49 @@ export function SkinStudio(props: {
 }
 
 /**
- * The old editor draft as a PNG file, or undefined when the draft cannot be
- * read.
+ * Download the old editor draft as a PNG file. A draft that cannot be read
+ * or encoded shows a toast. The download finishes even when the alert closes.
  */
-const legacyDraftPngAtom = Atom.fn((storage: KeyValueStorage | undefined) =>
-  readDraft(storage).pipe(
-    Effect.flatMap((draft) =>
-      draft.status === "found"
-        ? exportSkinPng(draft.document.pixels).pipe(
-            Effect.map((png) => ({ png, updatedAt: draft.updatedAt })),
-          )
-        : Effect.undefined,
-    ),
+const downloadLegacyDraftAtom = Atom.keepAlive(
+  appRuntime.fn(
+    ({
+      storage,
+      t,
+      locale,
+    }: {
+      readonly storage: KeyValueStorage | undefined;
+      readonly t: Translator;
+      readonly locale: string;
+    }) =>
+      readDraft(storage).pipe(
+        Effect.flatMap((draft) =>
+          draft.status === "found"
+            ? exportSkinPng(draft.document.pixels).pipe(
+                Effect.flatMap((png) =>
+                  downloadSkinEffect(
+                    new Blob([png], { type: "image/png" }),
+                    t("library.recoveredDraftName", {
+                      date: new Date(draft.updatedAt).toLocaleDateString(
+                        locale,
+                      ),
+                    }),
+                  ),
+                ),
+              )
+            : Effect.sync(() => {
+                toast.error(t("studio.oldDraftCouldNotRead"));
+              }),
+        ),
+        Effect.catchCause((cause) =>
+          Effect.sync(() => {
+            toast.error(
+              t("studio.pngCouldNotMadeError", {
+                error: t.error(Cause.squash(cause)),
+              }),
+            );
+          }),
+        ),
+      ),
   ),
 );
 
@@ -866,25 +901,9 @@ function LegacyDraftAlerts(props: { migrated?: string | undefined }) {
   const t = useT();
   const locale = useLocale();
   const [hidden, setHidden] = useState(false);
-  const readLegacyDraftPng = useAtomSet(legacyDraftPngAtom, {
-    mode: "promise",
-  });
-  const downloadLegacyDraft = async () => {
-    try {
-      const draft = await readLegacyDraftPng(browserStorage());
-      if (!draft) {
-        toast.error(t("studio.oldDraftCouldNotRead"));
-        return;
-      }
-      downloadSkin(
-        new Blob([draft.png], { type: "image/png" }),
-        t("library.recoveredDraftName", {
-          date: new Date(draft.updatedAt).toLocaleDateString(locale),
-        }),
-      );
-    } catch (cause) {
-      toast.error(t("studio.pngCouldNotMadeError", { error: t.error(cause) }));
-    }
+  const downloadDraft = useAtomSet(downloadLegacyDraftAtom);
+  const downloadLegacyDraft = () => {
+    downloadDraft({ storage: browserStorage(), t, locale });
   };
   if (props.migrated === "unmoved")
     return (
@@ -896,7 +915,7 @@ function LegacyDraftAlerts(props: { migrated?: string | undefined }) {
             size="sm"
             variant="outline"
             className="mt-1"
-            onClick={() => void downloadLegacyDraft()}
+            onClick={downloadLegacyDraft}
           >
             {t("studio.downloadDraft")}
           </Button>

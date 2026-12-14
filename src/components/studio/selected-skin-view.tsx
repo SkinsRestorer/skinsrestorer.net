@@ -14,7 +14,7 @@ import { SaveStatus, type SaveState } from "@/components/save-status";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { downloadSkin } from "@/lib/hooks/use-skin-library";
+import { useDownloadSkin } from "@/lib/hooks/use-skin-library";
 import { useT } from "@/lib/i18n-react";
 import { selectionEditable, type SelectedSkin } from "@/lib/skin-selection";
 import { loadSkinView } from "./load-skin-view";
@@ -41,6 +41,7 @@ export function SelectedSkinView(props: {
   keepButtonId?: string;
 }) {
   const t = useT();
+  const downloadSkin = useDownloadSkin();
   const { selection, galleryLink } = props;
   const editable = selectionEditable(selection);
   const editHintId = useId();

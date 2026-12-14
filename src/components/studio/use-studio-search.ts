@@ -1,6 +1,7 @@
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useAsRef } from "@/hooks/use-as-ref";
+import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
 import { LocationWrite } from "@/lib/location-write";
 import {
   MAX_GALLERY_QUERY,
@@ -63,6 +64,8 @@ export function useStudioSearch(search: StudioSearch) {
   ]);
   const previousQueryLocation = useRef(queryLocation);
   const queryWrite = useRef<LocationWrite<string | undefined>>(null);
+  // The pause runs on a mounted atom, so leaving the Studio stops it.
+  const queryPause = useLatestEffect();
   useEffect(() => {
     const writer = new LocationWrite<string | undefined>(
       () =>
@@ -72,13 +75,14 @@ export function useStudioSearch(search: StudioSearch) {
         void updateSearchRef.current((prev) => ({ ...prev, q }));
       },
       QUERY_WRITE_MS,
+      queryPause,
     );
     queryWrite.current = writer;
     return () => {
       writer.cancel();
       queryWrite.current = null;
     };
-  }, [router, updateSearchRef]);
+  }, [router, updateSearchRef, queryPause]);
   useEffect(() => {
     const moved = previousQueryLocation.current !== queryLocation;
     previousQueryLocation.current = queryLocation;

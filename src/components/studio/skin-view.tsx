@@ -4,16 +4,13 @@ import { Box } from "lucide-react";
 import { useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { IdleAnimation, SkinViewer } from "skinview3d";
-import {
-  runSkinEffect,
-  withSkinImageEffect,
-  type SkinVariant,
-} from "@/lib/skin";
+import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
+import { withSkinImageEffect, type SkinVariant } from "@/lib/skin";
 import { releaseSkinViewer } from "@/lib/release-skin-viewer";
 import { ensureHttpsTextureUrl } from "@/lib/textures";
 import { useT } from "@/lib/i18n-react";
 import { cn } from "@/lib/utils";
-import { Number } from "effect";
+import { Effect, Number } from "effect";
 
 const FRONT = -0.5;
 const BACK = Math.PI + 0.5;
@@ -147,30 +144,32 @@ export function SkinView(props: {
 
   // Each load owns its image. A superseded load is cancelled before it can
   // draw, so only the latest skin and cape reach the viewer.
+  const skinLoad = useLatestEffect();
   useEffect((): (() => void) | undefined => {
     const viewer = viewerRef.current;
     const url = props.skinUrl;
     if (!viewer || !url) return undefined;
-    const owner = new AbortController();
     const model = props.variant === "slim" ? "slim" : "default";
-    runSkinEffect(
+    skinLoad.run(
       withSkinImageEffect(url, (image) => {
-        if (viewer.disposed || owner.signal.aborted) return;
+        if (viewer.disposed) return;
         viewer.loadSkin(image, { model });
         redrawRef.current();
         // A skin that failed before can load on a later try.
         setBadSkin((bad) => (bad === url ? null : bad));
-      }),
-      owner.signal,
-    ).catch(() => {
-      if (!owner.signal.aborted) setBadSkin(url);
-    });
-    return () => {
-      owner.abort();
-    };
-  }, [ready, props.skinUrl, props.variant]);
+      }).pipe(
+        Effect.catchCause(() =>
+          Effect.sync(() => {
+            setBadSkin(url);
+          }),
+        ),
+      ),
+    );
+    return skinLoad.cancel;
+  }, [ready, props.skinUrl, props.variant, skinLoad]);
 
   const capeUrl = ensureHttpsTextureUrl(props.capeUrl) ?? undefined;
+  const capeLoad = useLatestEffect();
   useEffect((): (() => void) | undefined => {
     const viewer = viewerRef.current;
     if (!viewer) return undefined;
@@ -180,26 +179,26 @@ export function SkinView(props: {
       redrawRef.current();
       return undefined;
     }
-    const owner = new AbortController();
     viewer.playerWrapper.rotation.y = BACK;
     redrawRef.current();
     // A cape that does not load leaves the skin visible without it.
-    runSkinEffect(
+    capeLoad.run(
       withSkinImageEffect(capeUrl, (image) => {
         if (viewer.disposed) return;
         viewer.loadCape(image);
         redrawRef.current();
-      }),
-      owner.signal,
-    ).catch(() => {
-      if (owner.signal.aborted || viewer.disposed) return;
-      viewer.resetCape();
-      redrawRef.current();
-    });
-    return () => {
-      owner.abort();
-    };
-  }, [ready, capeUrl]);
+      }).pipe(
+        Effect.catchCause(() =>
+          Effect.sync(() => {
+            if (viewer.disposed) return;
+            viewer.resetCape();
+            redrawRef.current();
+          }),
+        ),
+      ),
+    );
+    return capeLoad.cancel;
+  }, [ready, capeUrl, capeLoad]);
 
   return (
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The WebGL viewer is a named image that also rotates with the arrow keys; no native element fits.

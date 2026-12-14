@@ -8,7 +8,7 @@ import {
   type Translator,
 } from "@/lib/messages";
 
-import { useAtom, useAtomValue } from "@effect/atom-react";
+import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { DateTime, Effect, Option, Schema } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { analytics } from "@/lib/analytics";
@@ -31,6 +31,7 @@ import {
   type RemovedSkin,
   type StoredSkin,
 } from "../skin-library";
+import { appRuntime } from "../atom-runtime";
 import { abortable } from "../latest-effect";
 import { useLocale, useNotificationT } from "@/lib/i18n-react";
 
@@ -103,18 +104,52 @@ export function skinChanged(skin: StoredSkin) {
   );
 }
 
-export function downloadSkin(png: Blob, name: string) {
-  const url = URL.createObjectURL(png);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = skinFileName(name);
-  link.click();
-  setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 0);
-  void analytics.capture("skin_library_action_completed", {
-    action: "download",
-  });
+/**
+ * Save `png` through a temporary link. The link's URL is released once the
+ * browser has started the download.
+ */
+export const downloadSkinEffect = Effect.fn("downloadSkin")(
+  (png: Blob, name: string) =>
+    Effect.acquireUseRelease(
+      Effect.sync(() => URL.createObjectURL(png)),
+      (url) =>
+        Effect.sync(() => {
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = skinFileName(name);
+          link.click();
+          void analytics.capture("skin_library_action_completed", {
+            action: "download",
+          });
+        }).pipe(Effect.andThen(Effect.yieldNow)),
+      (url) =>
+        Effect.sync(() => {
+          URL.revokeObjectURL(url);
+        }),
+    ),
+);
+
+/**
+ * Downloads run side by side and finish even when the component that asked
+ * for them unmounts, so every link URL is released.
+ */
+const downloadSkinAtom = Atom.keepAlive(
+  appRuntime.fn(
+    ({ png, name }: { readonly png: Blob; readonly name: string }) =>
+      downloadSkinEffect(png, name),
+    { concurrent: true },
+  ),
+);
+
+/** Save a skin PNG under its file name. */
+export function useDownloadSkin() {
+  const download = useAtomSet(downloadSkinAtom);
+  return useCallback(
+    (png: Blob, name: string) => {
+      download({ png, name });
+    },
+    [download],
+  );
 }
 
 /**
