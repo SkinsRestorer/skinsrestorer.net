@@ -113,11 +113,14 @@ async function keptSkin(library: LibraryClient, seed = 1) {
 }
 
 async function open(session: EditorSession, skin: StoredSkin) {
-  session.start(await documentOf(skin.current.png, skin.current.variant), {
-    skinId: skin.id,
-    baseRevision: skin.revision,
-    name: skin.name,
-  });
+  session.start(
+    await Effect.runPromise(documentOf(skin.current.png, skin.current.variant)),
+    {
+      skinId: skin.id,
+      baseRevision: skin.revision,
+      name: skin.name,
+    },
+  );
 }
 
 /** Let settled promise callbacks, such as a lock release, run. */
@@ -266,7 +269,7 @@ test("a queued draft keeps its pixels and owner when another skin opens", async 
   assert.equal(draft.skinId, skin.id);
   assert.equal(draft.variant, "slim");
   assert.deepEqual(
-    (await documentOf(draft.png, draft.variant)).pixels,
+    (await Effect.runPromise(documentOf(draft.png, draft.variant))).pixels,
     previous.pixels,
   );
   assert.equal(session.getSnapshot().dirty, false);
@@ -493,7 +496,9 @@ test("without a library, saving returns the edited PNG for the form only", async
   assert.equal(result.kind, "saved");
   assert.equal(result.skin, undefined);
   assert.equal(result.file.name, "harbor.png");
-  const reopened = await documentOf(result.file, result.variant);
+  const reopened = await Effect.runPromise(
+    documentOf(result.file, result.variant),
+  );
   assert.deepEqual(reopened.pixels, store.pixels);
 });
 
@@ -612,9 +617,8 @@ test("a page-hide flush starts its write at once and wins over an older queued w
   await Promise.all([queued, hidden]);
   assert.equal(session.getSnapshot().drafts.kind, "saved");
   const [draft] = (await list(real)).sessions;
-  const kept = await documentOf(
-    required(draft, "draft").png,
-    required(draft, "draft").variant,
+  const kept = await Effect.runPromise(
+    documentOf(required(draft, "draft").png, required(draft, "draft").variant),
   );
   assert.deepEqual(kept.pixels, store.pixels);
   // New work has no draft yet.
@@ -679,7 +683,9 @@ test("a failed skin read leaves the draft in place instead of losing its base", 
   assert.equal(await b.session.continueDraft(recovered), "continued");
   assert.equal(b.session.getSnapshot().target.skinId, skin.id);
   await b.session.discard();
-  const original = await documentOf(skin.current.png, skin.current.variant);
+  const original = await Effect.runPromise(
+    documentOf(skin.current.png, skin.current.variant),
+  );
   assert.deepEqual(b.store.pixels, original.pixels);
 });
 
@@ -844,6 +850,33 @@ test("a failed recovery read is shown and does not stop drafts", async () => {
   assert.equal(await session.flush(), true);
   assert.equal(session.getSnapshot().drafts.kind, "saved");
   await session.loadRecovery();
+  assert.equal(session.getSnapshot().recoveryError, undefined);
+});
+
+test("a newer recovery read cancels the older one and keeps its own result", async () => {
+  const real = tab(new IDBFactory());
+  const signals: (AbortSignal | undefined)[] = [];
+  let hold = true;
+  const client: LibraryClient = {
+    ...real,
+    // The first read waits until it is cancelled.
+    run: (effect, signal) => {
+      signals.push(signal);
+      if (!hold) return real.run(effect, signal);
+      hold = false;
+      return new Promise((_resolve, reject) => {
+        signal?.addEventListener("abort", () => {
+          reject(new Error("aborted"));
+        });
+      });
+    },
+  };
+  const { session } = editor(client);
+  const older = session.loadRecovery();
+  const newer = session.loadRecovery();
+  assert.deepEqual(await newer, []);
+  assert.deepEqual(await older, []);
+  assert.equal(signals[0]?.aborted, true);
   assert.equal(session.getSnapshot().recoveryError, undefined);
 });
 

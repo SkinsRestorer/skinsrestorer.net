@@ -425,7 +425,7 @@ export function SkinStudio(props: {
     const { token } = current;
     cancelImport();
     imports.task.run(
-      abortable(() => documentOf(current.file, state.variant)).pipe(
+      documentOf(current.file, state.variant).pipe(
         Effect.match({
           onSuccess: (document) => {
             // Another skin was selected while this one was decoding.

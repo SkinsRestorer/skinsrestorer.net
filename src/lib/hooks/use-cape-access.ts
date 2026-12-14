@@ -3,11 +3,11 @@ import { Effect, Option } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 import { toast } from "sonner";
-import { abortable } from "../latest-effect";
+import { httpAtomRuntime } from "../http-atom-runtime";
 
 import {
-  fetchCapeSupport,
-  fetchMineSkinSupportedCapes,
+  fetchCapeSupportEffect,
+  fetchMineSkinSupportedCapesEffect,
   type MineSkinCape,
 } from "@/lib/mineskin";
 import { useNotificationT } from "@/lib/i18n-react";
@@ -19,9 +19,9 @@ import type { CapeStatus } from "@/lib/studio-options";
  * The public cape list. Every picker shares it while one is open, and the
  * server renders it as loading.
  */
-const publicCapesAtom = Atom.make(
-  abortable((signal) => fetchMineSkinSupportedCapes(undefined, signal)),
-).pipe(Atom.withServerValueInitial);
+const publicCapesAtom = httpAtomRuntime
+  .atom(fetchMineSkinSupportedCapesEffect())
+  .pipe(Atom.withServerValueInitial);
 
 type KeyCheck =
   | { readonly status: "missing" | "denied" }
@@ -30,10 +30,10 @@ type KeyCheck =
 /** One key check at a time; a newer check or a reset interrupts it. */
 const keyCheckAtom = (t: Translator) =>
   Atom.setIdleTTL(
-    Atom.fn((apiKey: string) =>
+    httpAtomRuntime.fn((apiKey: string) =>
       // The key field shows both problems as its own error.
       apiKey
-        ? abortable((signal) => fetchCapeSupport(apiKey, signal)).pipe(
+        ? fetchCapeSupportEffect(apiKey).pipe(
             Effect.map(({ hasCapeGrant, capes }): KeyCheck => {
               if (!hasCapeGrant) return { status: "denied" };
               // The key field says when the key has no capes.
@@ -43,11 +43,7 @@ const keyCheckAtom = (t: Translator) =>
             }),
             Effect.tapError((error) =>
               Effect.sync(() => {
-                toast.error(
-                  error.cause instanceof Error
-                    ? t.error(error.cause)
-                    : t("capes.failedVerifyCapeSupport"),
-                );
+                toast.error(t.error(error, "capes.failedVerifyCapeSupport"));
               }),
             ),
           )

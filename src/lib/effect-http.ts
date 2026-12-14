@@ -1,6 +1,6 @@
 import { type MessageKey, messageFields } from "./messages";
 import { messageKeySchema, messageValuesSchema } from "./messages/schema";
-import { Effect, Exit, Layer, Schema, Scope } from "effect";
+import { Effect, Exit, Layer, ManagedRuntime, Schema, Scope } from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -243,18 +243,19 @@ export const httpClientLayer = fetchClientLayer(
   ),
 );
 
-/** Promise interop belongs to framework, browser, and command entry points. */
-export async function runHttpEffect<A, E>(
+/** One runtime for every HTTP read that leaves Effect through a Promise. */
+const httpRuntime = ManagedRuntime.make(httpClientLayer);
+
+/**
+ * Promise interop belongs to framework, browser, and command entry points.
+ * An aborted read rejects with the signal's reason.
+ */
+export function runHttpEffect<A, E>(
   program: Effect.Effect<A, E, HttpClient.HttpClient>,
   signal?: AbortSignal,
 ): Promise<A> {
-  try {
-    return await Effect.runPromise(
-      program.pipe(Effect.provide(httpClientLayer)),
-      { signal },
-    );
-  } catch (cause) {
+  return httpRuntime.runPromise(program, { signal }).catch((cause: unknown) => {
     signal?.throwIfAborted();
     throw cause;
-  }
+  });
 }

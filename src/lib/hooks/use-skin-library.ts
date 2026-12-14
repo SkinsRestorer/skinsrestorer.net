@@ -9,7 +9,7 @@ import {
 } from "@/lib/messages";
 
 import { useAtom, useAtomValue } from "@effect/atom-react";
-import { Effect, Schema } from "effect";
+import { DateTime, Effect, Option, Schema } from "effect";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { analytics } from "@/lib/analytics";
 import { useCallback, useEffect, useSyncExternalStore } from "react";
@@ -24,6 +24,7 @@ import {
 } from "../skin-library-client";
 import {
   skinFileName,
+  type SkinLibrary,
   SkinLibraryError,
   type DamagedRecord,
   type LibraryListing,
@@ -55,23 +56,39 @@ interface MigrationInput {
  */
 const migrationAtom = Atom.keepAlive(
   Atom.fn(({ client, t, locale }: MigrationInput) =>
-    Effect.promise(() => {
+    Effect.suspend(() => {
       const storage = browserStorage();
-      return migrateLegacyDraft(client, storage, {
-        name: (updatedAt) =>
-          t("library.recoveredDraftName", {
-            date: new Date(updatedAt).toLocaleDateString(locale),
-          }),
-      }).catch(async (): Promise<MigrationResult> =>
+      return abortable(() =>
+        migrateLegacyDraft(client, storage, {
+          name: (updatedAt) =>
+            t("library.recoveredDraftName", {
+              date: localDate(updatedAt, locale),
+            }),
+        }),
+      ).pipe(
         // The library could not open or write. A readable old draft is still
         // in place, so the page offers it as a download.
-        (await readDraft(storage)).status === "found"
-          ? { status: "unmoved" }
-          : { status: "unavailable" },
+        Effect.catch(() =>
+          Effect.promise(() => readDraft(storage)).pipe(
+            Effect.map((draft): MigrationResult =>
+              draft.status === "found"
+                ? { status: "unmoved" }
+                : { status: "unavailable" },
+            ),
+          ),
+        ),
       );
     }),
   ),
 );
+
+/** The day of `millis` in the visitor's time zone and language. */
+function localDate(millis: number, locale: string) {
+  return Option.match(DateTime.make(millis), {
+    onNone: () => String(millis),
+    onSome: (date) => DateTime.formatLocal(date, { locale }),
+  });
+}
 
 /** Another tab upgraded or closed the database for this page. */
 function needsReload(cause: unknown) {
@@ -186,76 +203,96 @@ export function useSkinLibrary() {
     ? migration.value
     : undefined;
 
+  /**
+   * Run one library action from an event handler. A failure shows a toast,
+   * and the result is then undefined.
+   */
   const act = useCallback(
-    async <A>(
+    <A, E>(
       action: AnalyticsEvents["skin_library_action_completed"]["action"],
-      run: (client: LibraryClient) => Promise<A>,
+      effect: Effect.Effect<A, E, SkinLibrary>,
     ): Promise<A | undefined> => {
-      if (!client) return undefined;
-      try {
-        const result = await run(client);
-        void analytics.capture("skin_library_action_completed", { action });
-        return result;
-      } catch (cause) {
-        toast.error(t.error(cause));
-        return undefined;
-      }
+      if (!client) return Promise.resolve(undefined);
+      // The rejection also covers a library that could not open.
+      return client
+        .run(
+          effect.pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                void analytics.capture("skin_library_action_completed", {
+                  action,
+                });
+              }),
+            ),
+          ),
+        )
+        .catch((cause: unknown) => {
+          toast.error(t.error(cause));
+          return undefined;
+        });
     },
     [client, t],
   );
 
   const actions = {
     rename: (id: string, name: string) =>
-      act("rename", (c) => c.run(withLibrary((l) => l.rename(id, name)))),
+      act(
+        "rename",
+        withLibrary((l) => l.rename(id, name)),
+      ),
     duplicate: (id: string) =>
-      act("duplicate", (c) =>
-        c.run(withLibrary((l) => l.duplicate(id, locale))),
+      act(
+        "duplicate",
+        withLibrary((l) => l.duplicate(id, locale)),
       ).then((copy) => {
         if (copy) toast(t("library.skinDuplicated", { name: copy.name }));
         return copy;
       }),
     /** `onRestored` runs after Undo puts the skin back. */
     remove: (id: string, onRestored?: (skin: StoredSkin) => void) =>
-      act("remove", (c) => c.run(withLibrary((l) => l.remove(id)))).then(
-        (removed): RemovedSkin | undefined => {
-          if (!removed) return undefined;
-          toast(t("library.skinRemoved"), {
-            action: {
-              label: t("common.undo"),
-              onClick: () =>
-                void act("restore", (c) =>
-                  c
-                    .run(withLibrary((l) => l.restore(removed)))
-                    .then(() => removed.skin),
-                ).then((skin) => {
-                  if (skin) onRestored?.(skin);
-                }),
-            },
-          });
-          return removed;
-        },
-      ),
-    revert: (id: string) =>
-      act("revert", (c) => c.run(withLibrary((l) => l.revert(id)))).then(
-        (reverted): StoredSkin | undefined => {
-          if (!reverted) return undefined;
-          toast(t("library.skinReverted"), {
-            action: {
-              label: t("common.undo"),
-              onClick: () =>
-                void act("undo_revert", (c) =>
-                  c.run(
-                    withLibrary((l) => l.setContent(id, reverted.previous)),
-                  ),
+      act(
+        "remove",
+        withLibrary((l) => l.remove(id)),
+      ).then((removed): RemovedSkin | undefined => {
+        if (!removed) return undefined;
+        toast(t("library.skinRemoved"), {
+          action: {
+            label: t("common.undo"),
+            onClick: () =>
+              void act(
+                "restore",
+                withLibrary((l) => l.restore(removed)).pipe(
+                  Effect.as(removed.skin),
                 ),
-            },
-          });
-          return reverted.skin;
-        },
-      ),
+              ).then((skin) => {
+                if (skin) onRestored?.(skin);
+              }),
+          },
+        });
+        return removed;
+      }),
+    revert: (id: string) =>
+      act(
+        "revert",
+        withLibrary((l) => l.revert(id)),
+      ).then((reverted): StoredSkin | undefined => {
+        if (!reverted) return undefined;
+        toast(t("library.skinReverted"), {
+          action: {
+            label: t("common.undo"),
+            onClick: () =>
+              void act(
+                "undo_revert",
+                withLibrary((l) => l.setContent(id, reverted.previous)),
+              ),
+          },
+        });
+        return reverted.skin;
+      }),
     removeDamaged: (record: DamagedRecord) =>
-      act("remove_damaged", (c) =>
-        c.run(withLibrary((l) => l.removeDamaged(record))),
+      act(
+        "remove_damaged",
+        withLibrary((l) => l.removeDamaged(record)),
       ),
   };
 

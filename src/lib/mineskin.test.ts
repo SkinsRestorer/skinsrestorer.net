@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Effect, Fiber, Result } from "effect";
 import { TestClock } from "effect/testing";
+import { runHttpEffect } from "./effect-http";
 import {
-  fetchCapeSupport,
-  fetchMineSkinSupportedCapes,
+  fetchCapeSupportEffect,
+  fetchMineSkinSupportedCapesEffect,
   type MineSkinUploadOptions,
   uploadMineSkinFile,
   uploadMineSkinFileEffect,
@@ -271,7 +272,7 @@ test("does not fetch capes when the API key lacks access", async () => {
   const fetchMock = serve(() =>
     Promise.resolve(Response.json({ success: true, grants: {} })),
   );
-  assert.deepEqual(await fetchCapeSupport("test-key"), {
+  assert.deepEqual(await runHttpEffect(fetchCapeSupportEffect("test-key")), {
     hasCapeGrant: false,
     capes: [],
   });
@@ -327,7 +328,7 @@ test("supported capes are normalized and private fields are validated at the bou
       }),
     ),
   );
-  assert.deepEqual(await fetchMineSkinSupportedCapes(), [
+  assert.deepEqual(await runHttpEffect(fetchMineSkinSupportedCapesEffect()), [
     {
       uuid: "yes",
       alias: "Cape",
@@ -402,7 +403,7 @@ test("MineSkin failures without a message report the response status", async () 
   serve(() =>
     Promise.resolve(Response.json({ success: false }, { status: 403 })),
   );
-  await assert.rejects(fetchCapeSupport("test-key"), {
+  await assert.rejects(runHttpEffect(fetchCapeSupportEffect("test-key")), {
     messageKey: "errors.mineskinStatus",
     message: "MineSkin could not process the request (status 403).",
   });

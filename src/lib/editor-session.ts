@@ -1,5 +1,14 @@
 import { errorMessage, message, type Message } from "@/lib/messages";
-import { Effect, Schema } from "effect";
+import {
+  Cause,
+  Clock,
+  Deferred,
+  Effect,
+  Result,
+  Schema,
+  Semaphore,
+} from "effect";
+import { abortable, PromiseRejection } from "./latest-effect";
 import { encodePngSync } from "./png";
 import type { SkinVariant } from "./skin";
 import {
@@ -21,6 +30,7 @@ import {
   SkinNotFoundError,
   type EditSession,
   type SkinContent,
+  type SkinLibrary,
   type StoredSkin,
 } from "./skin-library";
 
@@ -89,7 +99,6 @@ export interface SessionLocks {
 
 interface EditorSessionOptions {
   readonly id?: () => string;
-  readonly now?: () => number;
   readonly saveDelayMs?: number;
   /** Schedules autosave. `setTimeout` by default. */
   readonly schedule?: Timer;
@@ -113,6 +122,19 @@ function browserLocks(): SessionLocks | undefined {
   }
 }
 
+/** One library operation. A rejection keeps the library's own error. */
+function libraryCall<A, E>(
+  library: LibraryClient,
+  effect: Effect.Effect<A, E, SkinLibrary>,
+) {
+  return abortable(() => library.run(effect));
+}
+
+/** The error of the Promise API underneath, or the Effect's own error. */
+function unwrapRejection(error: unknown) {
+  return Schema.is(PromiseRejection)(error) ? error.cause : error;
+}
+
 /**
  * Connect a SkinEditorStore to the library. Autosave writes only this
  * editor's own session record and never changes a skin. A skin changes only
@@ -132,7 +154,7 @@ export class EditorSession {
    */
   private stopAutosave: (() => void) | undefined;
   /** Session writes and saves run one at a time, in order. */
-  private queue: Promise<void> = Promise.resolve();
+  private readonly queue = Semaphore.makeUnsafe(1);
   private readonly stopStore: () => void;
   /** The library failed to open, so saves return the PNG only. */
   private unavailable = false;
@@ -150,14 +172,14 @@ export class EditorSession {
   /** The newest draft write that has started, for each session. */
   private readonly started = new Map<
     string,
-    { readonly write: number; readonly written: Promise<boolean> }
+    { readonly write: number; readonly written: Deferred.Deferred<boolean> }
   >();
   /** Draft writes that have started and not yet ended. */
-  private readonly writing = new Set<Promise<boolean>>();
+  private readonly writing = new Set<Deferred.Deferred<boolean>>();
   /** Changes whenever the editor starts other work. */
   private generation = 0;
-  /** Cancels a recovery read that a newer one replaced. */
-  private recoveryRead: AbortController | undefined;
+  /** Completes to cancel a recovery read that a newer one replaced. */
+  private recoveryRead: Deferred.Deferred<undefined> | undefined;
 
   constructor(
     store: SkinEditorStore,
@@ -204,6 +226,18 @@ export class EditorSession {
   getSnapshot = () => this.state;
 
   /**
+   * The session's runtime boundary. Each public method composes its work as
+   * one Effect and runs it here. The Effect starts in the caller's task, so
+   * work before its first wait, such as a draft write during page hide,
+   * starts at once. A failed Promise API rejects with its own error.
+   */
+  private run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
+    return Effect.runPromise(effect).catch((error: unknown) => {
+      throw unwrapRejection(error);
+    });
+  }
+
+  /**
    * Stop following the store. The returned promise ends after the last
    * write. The session's lock lasts until then, so another tab cannot
    * continue the draft while it is still being written.
@@ -212,7 +246,8 @@ export class EditorSession {
     const written = this.flush();
     this.disposed = true;
     this.stopStore();
-    this.recoveryRead?.abort();
+    if (this.recoveryRead)
+      Deferred.doneUnsafe(this.recoveryRead, Effect.undefined);
     this.releaseAfterWrites();
     return written;
   }
@@ -241,13 +276,21 @@ export class EditorSession {
     const release = this.releaseLock;
     this.releaseLock = undefined;
     if (!release) return;
-    void Promise.allSettled([this.queue, ...this.writing])
-      .then(release)
-      .then(() => {
+    const writing = [...this.writing];
+    void this.run(
+      Effect.gen({ self: this }, function* () {
+        // The queue serves in order, so this waits for the work queued so far.
+        yield* this.enqueue(Effect.void);
+        yield* Effect.forEach(writing, Deferred.await, {
+          concurrency: "unbounded",
+          discard: true,
+        });
+        yield* Effect.promise(release);
         // The released session's draft, for example one kept on close, can
         // now be offered here too.
-        if (this.recoveryShown && !this.disposed) void this.loadRecovery();
-      });
+        if (this.recoveryShown && !this.disposed) yield* this.readRecovery();
+      }),
+    );
   }
 
   private newId() {
@@ -287,22 +330,24 @@ export class EditorSession {
   }
 
   /** Session ids that an open editor in any tab owns. */
-  private async liveSessions() {
-    const live = new Set<string>();
-    if (!this.locks) return live;
-    try {
-      const snapshot = await this.locks.query();
-      // A pending request also marks an editor that takes the session.
-      for (const lock of [
-        ...(snapshot.held ?? []),
-        ...(snapshot.pending ?? []),
-      ])
-        if (lock.name?.startsWith(SESSION_LOCK))
-          live.add(lock.name.slice(SESSION_LOCK.length));
-    } catch {
+  private liveSessions() {
+    const locks = this.locks;
+    if (!locks) return Effect.succeed(new Set<string>());
+    return abortable(() => locks.query()).pipe(
+      Effect.map((snapshot) => {
+        const live = new Set<string>();
+        // A pending request also marks an editor that takes the session.
+        for (const lock of [
+          ...(snapshot.held ?? []),
+          ...(snapshot.pending ?? []),
+        ])
+          if (lock.name?.startsWith(SESSION_LOCK))
+            live.add(lock.name.slice(SESSION_LOCK.length));
+        return live;
+      }),
       // Without the lock list, every other draft is offered.
-    }
-    return live;
+      Effect.orElseSucceed(() => new Set<string>()),
+    );
   }
 
   /** A new session has no draft yet. */
@@ -312,22 +357,14 @@ export class EditorSession {
       : this.state.drafts;
   }
 
-  private now() {
-    return this.options.now?.() ?? Date.now();
-  }
-
   private set(next: Partial<EditorSessionState>) {
     this.state = { ...this.state, ...next };
     for (const listener of this.listeners) listener();
   }
 
-  private enqueue<A>(task: () => Promise<A>) {
-    const result = this.queue.then(task);
-    // The queue only orders tasks. Each caller handles its own result.
-    this.queue = result
-      .then((): undefined => undefined)
-      .catch((): undefined => undefined);
-    return result;
+  /** The queue only orders tasks. Each caller handles its own result. */
+  private enqueue<A, E>(task: Effect.Effect<A, E>) {
+    return this.queue.withPermit(task);
   }
 
   private markClean(revision: number, document: SkinDocument) {
@@ -369,22 +406,52 @@ export class EditorSession {
    * List drafts that are not this editor's own work and that no open editor
    * in another tab owns. A newer call replaces a read that is still running.
    */
-  async loadRecovery(): Promise<readonly EditSession[]> {
-    const library = this.library;
-    if (!library) return [];
-    this.recoveryShown = true;
-    this.recoveryRead?.abort();
-    const read = new AbortController();
-    this.recoveryRead = read;
-    try {
-      const [listing, live] = await Promise.all([
-        library.run(
-          withLibrary((l) => l.list),
-          read.signal,
-        ),
-        this.liveSessions(),
-      ]);
-      if (read.signal.aborted) return this.state.recovery;
+  loadRecovery(): Promise<readonly EditSession[]> {
+    return this.run(this.readRecovery());
+  }
+
+  private readonly readRecovery = Effect.fn("EditorSession.loadRecovery")(
+    function* (this: EditorSession) {
+      const library = this.library;
+      if (!library) return [];
+      this.recoveryShown = true;
+      const previous = this.recoveryRead;
+      const cancel = yield* Deferred.make<undefined>();
+      this.recoveryRead = cancel;
+      if (previous) yield* Deferred.succeed(previous, undefined);
+      const result = yield* Effect.all(
+        [
+          // Cancelling the read interrupts it, which aborts the library call.
+          abortable((signal) =>
+            library.run(
+              withLibrary((l) => l.list),
+              signal,
+            ),
+          ),
+          this.liveSessions(),
+        ],
+        { concurrency: "unbounded" },
+      ).pipe(Effect.result, Effect.raceFirst(Deferred.await(cancel)));
+      if (!result || (yield* Deferred.isDone(cancel)))
+        return this.state.recovery;
+      if (Result.isFailure(result)) {
+        const { cause } = result.failure;
+        // A failed read, for example a busy disk, says nothing about later
+        // writes. Only a library that cannot open stops drafts.
+        if (!isLibraryGone(cause)) {
+          this.set({ recoveryError: errorMessage(cause) });
+          return this.state.recovery;
+        }
+        this.unavailable = true;
+        this.set({
+          drafts: { kind: "off", message: errorMessage(cause) },
+          recovery: [],
+          orphans: [],
+          recoveryError: undefined,
+        });
+        return [];
+      }
+      const [listing, live] = result.success;
       const recovery = listing.sessions.filter(
         (session) =>
           session.id !== this.state.sessionId && !live.has(session.id),
@@ -395,24 +462,8 @@ export class EditorSession {
         .map((draft) => draft.id);
       this.set({ recovery, orphans, recoveryError: undefined });
       return recovery;
-    } catch (cause) {
-      if (read.signal.aborted) return this.state.recovery;
-      // A failed read, for example a busy disk, says nothing about later
-      // writes. Only a library that cannot open stops drafts.
-      if (!isLibraryGone(cause)) {
-        this.set({ recoveryError: errorMessage(cause) });
-        return this.state.recovery;
-      }
-      this.unavailable = true;
-      this.set({
-        drafts: { kind: "off", message: errorMessage(cause) },
-        recovery: [],
-        orphans: [],
-        recoveryError: undefined,
-      });
-      return [];
-    }
-  }
+    },
+  );
 
   /**
    * Continue a draft as this editor's own session. The result is `missing`
@@ -421,85 +472,112 @@ export class EditorSession {
    * is `superseded` when the editor started other work meanwhile, for
    * example because the user chose Create skin; that work stays open.
    */
-  async continueDraft(draft: EditSession): Promise<ContinueResult> {
-    const library = this.library;
-    if (!library) return "missing";
-    const generation = this.generation;
-    const document = await documentOf(draft.png, draft.variant);
-    let base: SkinDocument | undefined;
-    let owner = draft.skinId;
-    if (owner)
-      try {
+  continueDraft(draft: EditSession): Promise<ContinueResult> {
+    return this.run(this.continueEffect(draft));
+  }
+
+  private readonly continueEffect = Effect.fn("EditorSession.continueDraft")(
+    function* (
+      this: EditorSession,
+      draft: EditSession,
+    ): Generator<
+      Effect.Effect<unknown, PromiseRejection>,
+      ContinueResult,
+      never
+    > {
+      const library = this.library;
+      if (!library) return "missing";
+      const generation = this.generation;
+      const document = yield* documentOf(draft.png, draft.variant);
+      let base: SkinDocument | undefined;
+      let owner = draft.skinId;
+      if (owner) {
         const skinId = owner;
-        const skin = await library.run(withLibrary((l) => l.get(skinId)));
-        base = await documentOf(skin.current.png, skin.current.variant);
-      } catch (cause) {
-        // A failed read, such as a busy disk, ends this attempt. Without the
-        // skin, Discard would keep the draft's pixels as if they were saved.
-        if (Schema.is(SkinLibraryError)(cause) && cause.reason !== "damaged")
-          throw cause;
-        // The skin was removed or cannot be read. Continue the draft as new
-        // work, so saving creates a skin instead of failing.
-        owner = undefined;
-      }
-    if (this.generation !== generation) return "superseded";
-    const sessionId = this.newId();
-    // Hold the new id before the draft moves to it, so other tabs never
-    // offer the moved draft while this editor takes it.
-    const lock = this.lock(sessionId);
-    const unlock = () => void lock?.();
-    try {
-      const moved = await this.enqueue(async () => {
-        // A queued write ran first and the editor moved on.
-        if (this.generation !== generation) return false;
-        await library.run(
-          withLibrary((l) =>
-            l.continueSession(draft.id, {
-              ...draft,
-              id: sessionId,
-              skinId: owner,
-              baseRevision: owner ? draft.baseRevision : undefined,
-              updatedAt: this.now(),
-            }),
+        const read = yield* libraryCall(
+          library,
+          withLibrary((l) => l.get(skinId)),
+        ).pipe(
+          Effect.flatMap((skin) =>
+            documentOf(skin.current.png, skin.current.variant),
           ),
+          Effect.result,
         );
-        return true;
-      });
-      if (!moved) {
+        if (Result.isSuccess(read)) base = read.success;
+        else {
+          const { cause } = read.failure;
+          // A failed read, such as a busy disk, ends this attempt. Without the
+          // skin, Discard would keep the draft's pixels as if they were saved.
+          if (Schema.is(SkinLibraryError)(cause) && cause.reason !== "damaged")
+            return yield* read.failure;
+          // The skin was removed or cannot be read. Continue the draft as new
+          // work, so saving creates a skin instead of failing.
+          owner = undefined;
+        }
+      }
+      if (this.generation !== generation) return "superseded";
+      const sessionId = this.newId();
+      // Hold the new id before the draft moves to it, so other tabs never
+      // offer the moved draft while this editor takes it.
+      const lock = this.lock(sessionId);
+      const unlock = () => void lock?.();
+      const skinId = owner;
+      const moved = yield* this.enqueue(
+        Effect.gen({ self: this }, function* () {
+          // A queued write ran first and the editor moved on.
+          if (this.generation !== generation) return false;
+          const updatedAt = yield* Clock.currentTimeMillis;
+          yield* libraryCall(
+            library,
+            withLibrary((l) =>
+              l.continueSession(draft.id, {
+                ...draft,
+                id: sessionId,
+                skinId,
+                baseRevision: skinId ? draft.baseRevision : undefined,
+                updatedAt,
+              }),
+            ),
+          );
+          return true;
+        }),
+      ).pipe(Effect.result);
+      if (Result.isFailure(moved)) {
+        unlock();
+        if (!Schema.is(SkinNotFoundError)(moved.failure.cause))
+          return yield* moved.failure;
+        this.forget(draft.id);
+        return "missing";
+      }
+      if (!moved.success) {
         unlock();
         return "superseded";
       }
-    } catch (cause) {
-      unlock();
-      if (!Schema.is(SkinNotFoundError)(cause)) throw cause;
+      // The draft moved to the new id before the editor changed. Nothing
+      // owns that id, so it stays offered for recovery.
+      if (this.generation !== generation) {
+        unlock();
+        this.forget(draft.id);
+        return "superseded";
+      }
+      this.begin(
+        document,
+        skinId
+          ? { skinId, baseRevision: draft.baseRevision, name: draft.name }
+          : { name: draft.name },
+        { sessionId, base: base ?? document },
+        lock,
+      );
       this.forget(draft.id);
-      return "missing";
-    }
-    // The draft moved to the new id before the editor changed. Nothing
-    // owns that id, so it stays offered for recovery.
-    if (this.generation !== generation) {
-      unlock();
-      this.forget(draft.id);
-      return "superseded";
-    }
-    this.begin(
-      document,
-      owner
-        ? { skinId: owner, baseRevision: draft.baseRevision, name: draft.name }
-        : { name: draft.name },
-      { sessionId, base: base ?? document },
-      lock,
-    );
-    this.forget(draft.id);
-    // The continued draft is this session's draft.
-    this.set({
-      drafts:
-        this.state.drafts.kind === "off"
-          ? this.state.drafts
-          : { kind: "saved" },
-    });
-    return "continued";
-  }
+      // The continued draft is this session's draft.
+      this.set({
+        drafts:
+          this.state.drafts.kind === "off"
+            ? this.state.drafts
+            : { kind: "saved" },
+      });
+      return "continued";
+    },
+  );
 
   /**
    * Keep a draft as a new skin without opening it, for example when its skin
@@ -507,16 +585,18 @@ export class EditorSession {
    * The result is undefined when the draft is gone, for example because
    * another tab continued it. It then leaves the recovery list.
    */
-  async saveDraftAsSkin(draft: EditSession): Promise<StoredSkin | undefined> {
-    const library = this.library;
-    if (!library) return undefined;
-    const content = await Effect.runPromise(
-      prepareSkinContent(draft.png, draft.variant),
-    );
-    let skin: StoredSkin | undefined;
-    try {
-      skin = await this.enqueue(() =>
-        library.run(
+  saveDraftAsSkin(draft: EditSession): Promise<StoredSkin | undefined> {
+    return this.run(this.saveDraftEffect(draft));
+  }
+
+  private readonly saveDraftEffect = Effect.fn("EditorSession.saveDraftAsSkin")(
+    function* (this: EditorSession, draft: EditSession) {
+      const library = this.library;
+      if (!library) return undefined;
+      const content = yield* prepareSkinContent(draft.png, draft.variant);
+      const created = yield* this.enqueue(
+        libraryCall(
+          library,
           withLibrary((l) =>
             l.createFromSession({
               sessionId: draft.id,
@@ -526,13 +606,16 @@ export class EditorSession {
             }),
           ),
         ),
-      );
-    } catch (cause) {
-      if (!Schema.is(SkinNotFoundError)(cause)) throw cause;
-    }
-    this.forget(draft.id);
-    return skin;
-  }
+      ).pipe(Effect.result);
+      if (
+        Result.isFailure(created) &&
+        !Schema.is(SkinNotFoundError)(created.failure.cause)
+      )
+        return yield* created.failure;
+      this.forget(draft.id);
+      return Result.getOrUndefined(created);
+    },
+  );
 
   private forget(id: string) {
     this.set({
@@ -545,23 +628,37 @@ export class EditorSession {
    * Delete a recovered draft. It leaves the list only after the delete
    * commits, so a failed delete keeps it offered.
    */
-  async discardDraft(draft: EditSession) {
+  discardDraft(draft: EditSession): Promise<void> {
     const library = this.library;
-    if (!library) return;
-    await this.enqueue(() =>
-      library.run(withLibrary((l) => l.deleteSession(draft.id))),
+    if (!library) return Promise.resolve();
+    return this.run(
+      this.enqueue(
+        libraryCall(
+          library,
+          withLibrary((l) => l.deleteSession(draft.id)),
+        ),
+      ).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            this.forget(draft.id);
+          }),
+        ),
+      ),
     );
-    this.forget(draft.id);
   }
 
   /** Undo `discardDraft`: write the draft again and offer it again. */
-  async restoreDraft(draft: EditSession) {
+  restoreDraft(draft: EditSession): Promise<void> {
     const library = this.library;
-    if (!library) return;
-    await this.enqueue(() =>
-      library.run(withLibrary((l) => l.saveSession(draft))),
+    if (!library) return Promise.resolve();
+    return this.run(
+      this.enqueue(
+        libraryCall(
+          library,
+          withLibrary((l) => l.saveSession(draft)),
+        ),
+      ).pipe(Effect.andThen(this.readRecovery()), Effect.asVoid),
     );
-    await this.loadRecovery();
   }
 
   /**
@@ -580,50 +677,62 @@ export class EditorSession {
     const { sessionId, target } = this.state;
     const document = this.store.document();
     const png = encodePngSync(document.pixels, SKIN_SIZE, SKIN_SIZE);
-    return this.writeDraft(library, {
-      sessionId,
-      target,
-      variant: document.variant,
-      png,
-      write: ++this.writes,
-    });
+    return this.run(
+      this.writeDraft(library, {
+        sessionId,
+        target,
+        variant: document.variant,
+        png,
+        write: ++this.writes,
+      }),
+    );
   }
 
   /**
-   * Start one draft write. The code before the first await runs in the
-   * caller's task, and the library starts its transaction there once it is
-   * open, so `flushNow` can call this during page hide. The result tells
+   * Run one draft write. Everything before the library call runs without
+   * waiting, and the library starts its transaction there once it is open,
+   * so `flushNow` can start a write during page hide. The result tells
    * whether the draft was written.
    */
-  private writeDraft(
-    library: LibraryClient,
-    draft: {
-      readonly sessionId: string;
-      readonly target: EditTarget;
-      readonly variant: SkinVariant;
-      readonly png: Uint8Array<ArrayBuffer>;
-      readonly write: number;
+  private readonly writeDraft = Effect.fn("EditorSession.writeDraft")(
+    function* (
+      this: EditorSession,
+      library: LibraryClient,
+      draft: {
+        readonly sessionId: string;
+        readonly target: EditTarget;
+        readonly variant: SkinVariant;
+        readonly png: Uint8Array<ArrayBuffer>;
+        readonly write: number;
+      },
+    ) {
+      const written = yield* Deferred.make<boolean>();
+      this.started.set(draft.sessionId, { write: draft.write, written });
+      this.writing.add(written);
+      return yield* this.runDraftWrite(library, draft).pipe(
+        Effect.onExit((exit) => {
+          this.writing.delete(written);
+          return Deferred.done(written, exit);
+        }),
+      );
     },
-  ) {
-    const written = this.runDraftWrite(library, draft);
-    this.started.set(draft.sessionId, { write: draft.write, written });
-    this.writing.add(written);
-    void written.then(() => this.writing.delete(written));
-    return written;
-  }
+  );
 
-  private async runDraftWrite(
-    library: LibraryClient,
-    draft: {
-      readonly sessionId: string;
-      readonly target: EditTarget;
-      readonly variant: SkinVariant;
-      readonly png: Uint8Array<ArrayBuffer>;
-    },
-  ) {
-    const { sessionId, target } = draft;
-    try {
-      await library.run(
+  private readonly runDraftWrite = Effect.fn("EditorSession.runDraftWrite")(
+    function* (
+      this: EditorSession,
+      library: LibraryClient,
+      draft: {
+        readonly sessionId: string;
+        readonly target: EditTarget;
+        readonly variant: SkinVariant;
+        readonly png: Uint8Array<ArrayBuffer>;
+      },
+    ) {
+      const { sessionId, target } = draft;
+      const updatedAt = yield* Clock.currentTimeMillis;
+      const saved = yield* libraryCall(
+        library,
         withLibrary((l) =>
           l.saveSession({
             id: sessionId,
@@ -632,20 +741,22 @@ export class EditorSession {
             name: target.name,
             png: pngBlob(draft.png),
             variant: draft.variant,
-            updatedAt: this.now(),
+            updatedAt,
           }),
         ),
-      );
-      if (this.state.sessionId === sessionId)
-        this.set({ drafts: { kind: "saved" } });
-      return true;
-    } catch (cause) {
+      ).pipe(Effect.result);
+      if (Result.isSuccess(saved)) {
+        if (this.state.sessionId === sessionId)
+          this.set({ drafts: { kind: "saved" } });
+        return true;
+      }
+      const { cause } = saved.failure;
       if (isLibraryGone(cause)) this.unavailable = true;
       if (this.state.sessionId === sessionId)
         this.set({ drafts: { kind: "off", message: errorMessage(cause) } });
       return false;
-    }
-  }
+    },
+  );
 
   /**
    * Write this editor's draft after earlier writes and saves. The result is
@@ -665,29 +776,41 @@ export class EditorSession {
     const { sessionId, target } = this.state;
     const document = this.store.document();
     const write = ++this.writes;
-    return this.enqueue(async () => {
-      // An earlier queued save may already have committed this work.
-      if (this.state.sessionId === sessionId && !this.state.dirty) return true;
-      let png: Uint8Array<ArrayBuffer>;
-      try {
-        png = await exportSkinPng(document.pixels);
-      } catch (cause) {
-        if (this.state.sessionId === sessionId)
-          this.set({ drafts: { kind: "off", message: errorMessage(cause) } });
-        return false;
-      }
-      // A page-hide write of newer work started while this PNG encoded.
-      const newer = this.started.get(sessionId);
-      if (newer && newer.write > write) return newer.written;
-      return this.writeDraft(library, {
-        sessionId,
-        // A save that ran first gave the same session a new skin or revision.
-        target: this.state.sessionId === sessionId ? this.state.target : target,
-        variant: document.variant,
-        png,
-        write,
-      });
-    });
+    return this.run(
+      this.enqueue(
+        Effect.gen({ self: this }, function* () {
+          // An earlier queued save may already have committed this work.
+          if (this.state.sessionId === sessionId && !this.state.dirty)
+            return true;
+          const png = yield* abortable(() =>
+            exportSkinPng(document.pixels),
+          ).pipe(Effect.result);
+          if (Result.isFailure(png)) {
+            if (this.state.sessionId === sessionId)
+              this.set({
+                drafts: {
+                  kind: "off",
+                  message: errorMessage(png.failure.cause),
+                },
+              });
+            return false;
+          }
+          // A page-hide write of newer work started while this PNG encoded.
+          const newer = this.started.get(sessionId);
+          if (newer && newer.write > write)
+            return yield* Deferred.await(newer.written);
+          return yield* this.writeDraft(library, {
+            sessionId,
+            // A save that ran first gave the same session a new skin or revision.
+            target:
+              this.state.sessionId === sessionId ? this.state.target : target,
+            variant: document.variant,
+            png: png.success,
+            write,
+          });
+        }),
+      ),
+    );
   }
 
   /**
@@ -696,132 +819,160 @@ export class EditorSession {
    * `keep: false`, the result only returns the PNG.
    */
   save(options: { readonly replace?: boolean; readonly keep?: boolean } = {}) {
-    return this.finish(async (content) => {
-      const { target, sessionId } = this.state;
-      const library =
-        options.keep === false || this.unavailable ? undefined : this.library;
-      if (!library) return { content, skin: undefined, name: target.name };
-      const { skinId } = target;
-      const skin = skinId
-        ? await library.run(
-            withLibrary((l) =>
-              l.commitSession({
-                sessionId,
-                skinId,
-                baseRevision: target.baseRevision ?? -1,
-                content,
-                replace: options.replace ?? false,
-              }),
-            ),
-          )
-        : await library.run(
-            withLibrary((l) =>
-              l.createFromSession({
-                sessionId,
-                skin: {
-                  name: target.name,
+    return this.finish((content) =>
+      Effect.gen({ self: this }, function* () {
+        const { target, sessionId } = this.state;
+        const library =
+          options.keep === false || this.unavailable ? undefined : this.library;
+        if (!library) return { content, skin: undefined, name: target.name };
+        const { skinId } = target;
+        const skin = skinId
+          ? yield* libraryCall(
+              library,
+              withLibrary((l) =>
+                l.commitSession({
+                  sessionId,
+                  skinId,
+                  baseRevision: target.baseRevision ?? -1,
                   content,
-                  source: { kind: "editor" },
-                },
-              }),
-            ),
-          );
-      return { content, skin, name: skin.name };
-    });
+                  replace: options.replace ?? false,
+                }),
+              ),
+            )
+          : yield* libraryCall(
+              library,
+              withLibrary((l) =>
+                l.createFromSession({
+                  sessionId,
+                  skin: {
+                    name: target.name,
+                    content,
+                    source: { kind: "editor" },
+                  },
+                }),
+              ),
+            );
+        return { content, skin, name: skin.name };
+      }),
+    );
   }
 
   /** Save the work as a new skin. The source skin does not change. */
   saveCopy() {
-    return this.finish(async (content) => {
-      const { target, sessionId } = this.state;
-      const name = copyName(target.name, this.options.locale?.());
-      const library = this.unavailable ? undefined : this.library;
-      if (!library) return { content, skin: undefined, name };
-      const skin = await library.run(
-        withLibrary((l) =>
-          l.createFromSession({
-            sessionId,
-            skin: {
-              name,
-              content,
-              source: { kind: "copy", copiedFrom: target.skinId },
-            },
-          }),
-        ),
-      );
-      return { content, skin, name: skin.name };
-    });
+    return this.finish((content) =>
+      Effect.gen({ self: this }, function* () {
+        const { target, sessionId } = this.state;
+        const name = copyName(target.name, this.options.locale?.());
+        const library = this.unavailable ? undefined : this.library;
+        if (!library) return { content, skin: undefined, name };
+        const skin = yield* libraryCall(
+          library,
+          withLibrary((l) =>
+            l.createFromSession({
+              sessionId,
+              skin: {
+                name,
+                content,
+                source: { kind: "copy", copiedFrom: target.skinId },
+              },
+            }),
+          ),
+        );
+        return { content, skin, name: skin.name };
+      }),
+    );
   }
 
   /** Drop unsaved work and its draft. The skin does not change. */
-  async discard() {
+  discard(): Promise<void> {
     this.cancelAutosave();
     this.generation++;
     const { sessionId } = this.state;
     const library = this.library;
     // Queue the delete first: the old session's lock lasts until it ends.
     const deleted = library
-      ? this.enqueue(() =>
-          library
-            .run(withLibrary((l) => l.deleteSession(sessionId)))
-            .catch(() => {}),
+      ? this.run(
+          this.enqueue(
+            libraryCall(
+              library,
+              withLibrary((l) => l.deleteSession(sessionId)),
+            ).pipe(Effect.ignore),
+          ),
         )
       : Promise.resolve();
     this.store.load(this.base);
     this.markClean(this.store.getSnapshot().revision, this.base);
     this.set({ sessionId: this.claim(this.newId()), drafts: this.draftsFor() });
-    await deleted;
+    return deleted;
   }
 
-  private async finish(
-    write: (content: SkinContent) => Promise<{
-      content: SkinContent;
-      skin: StoredSkin | undefined;
-      name: string;
-    }>,
+  private finish<E>(
+    write: (content: SkinContent) => Effect.Effect<
+      {
+        content: SkinContent;
+        skin: StoredSkin | undefined;
+        name: string;
+      },
+      E
+    >,
   ): Promise<SaveResult> {
     this.cancelAutosave();
     this.set({ busy: true });
     const revision = this.store.getSnapshot().revision;
     const document = this.store.document();
-    try {
-      return await this.enqueue(async () => {
-        const png = await exportSkinPng(document.pixels);
-        const content = await Effect.runPromise(
-          prepareSkinContent(pngBlob(png), document.variant),
-        );
-        const saved = await write(content);
-        if (saved.skin)
-          this.set({
-            target: {
-              skinId: saved.skin.id,
-              baseRevision: saved.skin.revision,
-              name: saved.skin.name,
-            },
-          });
-        else this.set({ target: { ...this.state.target, name: saved.name } });
-        // The save ended the draft.
-        this.set({ drafts: this.draftsFor() });
-        this.markClean(revision, document);
-        return {
-          kind: "saved" as const,
-          file: new File([saved.content.png], skinFileName(saved.name), {
-            type: "image/png",
+    return this.run(
+      this.enqueue(
+        Effect.gen({ self: this }, function* () {
+          const png = yield* abortable(() => exportSkinPng(document.pixels));
+          const content = yield* prepareSkinContent(
+            pngBlob(png),
+            document.variant,
+          );
+          const saved = yield* write(content);
+          if (saved.skin)
+            this.set({
+              target: {
+                skinId: saved.skin.id,
+                baseRevision: saved.skin.revision,
+                name: saved.skin.name,
+              },
+            });
+          else this.set({ target: { ...this.state.target, name: saved.name } });
+          // The save ended the draft.
+          this.set({ drafts: this.draftsFor() });
+          this.markClean(revision, document);
+          return {
+            kind: "saved" as const,
+            file: new File([saved.content.png], skinFileName(saved.name), {
+              type: "image/png",
+            }),
+            name: saved.name,
+            variant: document.variant,
+            skin: saved.skin,
+          };
+        }),
+      ).pipe(
+        Effect.catchCause((failure) =>
+          Effect.succeed(
+            failure.pipe(Cause.squash, unwrapRejection, saveFailure),
+          ),
+        ),
+        Effect.ensuring(
+          Effect.sync(() => {
+            this.set({ busy: false });
           }),
-          name: saved.name,
-          variant: document.variant,
-          skin: saved.skin,
-        };
-      });
-    } catch (cause) {
-      if (Schema.is(SkinChangedError)(cause))
-        return { kind: "changed", skin: cause.skin };
-      if (Schema.is(SkinNotFoundError)(cause)) return { kind: "removed" };
-      return { kind: "failed", message: errorMessage(cause) };
-    } finally {
-      this.set({ busy: false });
-    }
+        ),
+      ),
+    );
   }
+}
+
+/** The result of a save that did not complete. */
+function saveFailure(cause: unknown): SaveResult {
+  if (Schema.is(SkinChangedError)(cause))
+    return { kind: "changed", skin: cause.skin };
+  if (Schema.is(SkinNotFoundError)(cause)) return { kind: "removed" };
+  return { kind: "failed", message: errorMessage(cause) };
 }
 
 /** The database did not open, so no later write can work. */
@@ -836,11 +987,16 @@ function pngBlob(png: Uint8Array<ArrayBuffer>) {
   return new Blob([png], { type: "image/png" });
 }
 
-/** Open a stored PNG with an explicit model. */
-export async function documentOf(
+/**
+ * Open a stored PNG with an explicit model. A failure holds the error of the
+ * read or the decoder.
+ */
+export const documentOf = Effect.fn("EditorSession.documentOf")(function* (
   png: Blob,
   variant: SkinVariant,
-): Promise<SkinDocument> {
-  const imported = await importSkinPng(new Uint8Array(await png.arrayBuffer()));
-  return { pixels: imported.document.pixels, variant };
-}
+) {
+  const bytes = yield* abortable(() => png.arrayBuffer());
+  const imported = yield* abortable(() => importSkinPng(new Uint8Array(bytes)));
+  const document: SkinDocument = { pixels: imported.document.pixels, variant };
+  return document;
+});

@@ -317,43 +317,38 @@ const fetchMineSkinCapeGrantEffect = Effect.fn("MineSkin.capeGrant")(function* (
   );
   return Boolean(data.grants?.["capes"]);
 });
-const fetchMineSkinSupportedCapesEffect = Effect.fn("MineSkin.supportedCapes")(
-  function* (apiKey?: string) {
-    const data = yield* mineSkinRequest(
-      HttpClientRequest.get(`${MINESKIN_API_BASE_URL}/capes`, {
-        headers: createMineSkinHeaders(apiKey),
-      }),
-      capesSchema,
-    );
-    return (data.capes ?? [])
-      .filter((cape) => cape.supported)
-      .map((cape): MineSkinCape => ({
-        uuid: cape.uuid,
-        alias: cape.alias,
-        url: ensureHttpsTextureUrl(cape.url) ?? cape.url,
-        supported: true,
-      }));
+export const fetchMineSkinSupportedCapesEffect = Effect.fn(
+  "MineSkin.supportedCapes",
+)(function* (apiKey?: string) {
+  const data = yield* mineSkinRequest(
+    HttpClientRequest.get(`${MINESKIN_API_BASE_URL}/capes`, {
+      headers: createMineSkinHeaders(apiKey),
+    }),
+    capesSchema,
+  );
+  return (data.capes ?? [])
+    .filter((cape) => cape.supported)
+    .map((cape): MineSkinCape => ({
+      uuid: cape.uuid,
+      alias: cape.alias,
+      url: ensureHttpsTextureUrl(cape.url) ?? cape.url,
+      supported: true,
+    }));
+});
+export const fetchCapeSupportEffect = Effect.fn("MineSkin.capeSupport")(
+  function* (apiKey: string) {
+    const hasCapeGrant = yield* fetchMineSkinCapeGrantEffect(apiKey);
+    return {
+      hasCapeGrant,
+      capes: hasCapeGrant
+        ? yield* fetchMineSkinSupportedCapesEffect(apiKey)
+        : [],
+    };
   },
 );
-const fetchCapeSupportEffect = Effect.fn("MineSkin.capeSupport")(function* (
-  apiKey: string,
-) {
-  const hasCapeGrant = yield* fetchMineSkinCapeGrantEffect(apiKey);
-  return {
-    hasCapeGrant,
-    capes: hasCapeGrant ? yield* fetchMineSkinSupportedCapesEffect(apiKey) : [],
-  };
-});
-// React event handlers and external callers consume Promises at this boundary.
+// Studio generation consumes a Promise at this boundary.
 export const uploadMineSkinFile = (
   options: MineSkinUploadOptions,
   signal?: AbortSignal,
 ): Promise<MineSkinCompletedResponse> =>
   runHttpEffect(uploadMineSkinFileEffect(options), signal);
-
-export const fetchMineSkinSupportedCapes = (
-  apiKey?: string,
-  signal?: AbortSignal,
-) => runHttpEffect(fetchMineSkinSupportedCapesEffect(apiKey), signal);
-export const fetchCapeSupport = (apiKey: string, signal?: AbortSignal) =>
-  runHttpEffect(fetchCapeSupportEffect(apiKey), signal);
