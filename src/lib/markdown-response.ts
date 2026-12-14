@@ -1,9 +1,10 @@
+import { Effect } from "effect";
 import { docFileInfo, type Locale } from "./i18n";
 import { getLLMText } from "./get-llm-text";
 import { absoluteDocsUrl } from "./llm-markdown";
 import { source } from "./source";
 
-export async function markdownResponse(
+export const markdownResponse = Effect.fn("Docs.markdownResponse")(function* (
   slug: string | undefined,
   request: Request,
   locale: Locale = "en",
@@ -15,7 +16,7 @@ export async function markdownResponse(
   // the HTML page's own canonical link does.
   const canonical = absoluteDocsUrl(page.url, contentLocale);
   return new Response(
-    request.method === "HEAD" ? null : await getLLMText(page, request.signal),
+    request.method === "HEAD" ? null : yield* getLLMText(page),
     {
       headers: {
         "Content-Type": "text/markdown; charset=utf-8",
@@ -26,4 +27,4 @@ export async function markdownResponse(
       },
     },
   );
-}
+});

@@ -3,6 +3,9 @@ import {
   ComponentType,
   type APIContainerComponent,
 } from "discord-api-types/v10";
+import { Option, Schema } from "effect";
+
+const encodeJson = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown));
 
 export interface DiscordEmbedOptions {
   title: string;
@@ -40,7 +43,11 @@ function publicUrl(value: string, maximum = 512): string | undefined {
 }
 
 export function serializeDiscordEmbed(component: APIContainerComponent) {
-  return JSON.stringify({ component }).replaceAll("<", String.raw`\u003c`);
+  // A component holds only strings, numbers, and arrays, so it always encodes.
+  return Option.getOrThrow(encodeJson({ component })).replaceAll(
+    "<",
+    String.raw`\u003c`,
+  );
 }
 
 export function createDiscordEmbed(

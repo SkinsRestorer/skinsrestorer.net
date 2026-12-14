@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import { readHttpJson, runHttpEffect } from "./effect-http";
 import { type Locale, localizePath, splitLocalePath } from "./i18n";
 import type { source } from "./source";
@@ -12,14 +12,14 @@ export function docsTreeUrl(locale: Locale) {
   return `/api/docs-tree/${locale}`;
 }
 
+const decodeJson = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown));
+
 /** `serializePageTree` stores the tree as a JSON string. */
 function isJsonObject(text: string) {
-  try {
-    const value: unknown = JSON.parse(text);
-    return typeof value === "object" && value !== null;
-  } catch {
-    return false;
-  }
+  return Option.exists(
+    decodeJson(text),
+    (value) => typeof value === "object" && value !== null,
+  );
 }
 
 const serializedDocsTree = Schema.declare(
@@ -88,7 +88,9 @@ export function findTreePages(
   paths: readonly string[],
 ) {
   const titles = new Map<string, string>();
-  for (const page of treePages(JSON.parse(tree.data))) {
+  for (const page of treePages(
+    decodeJson(tree.data).pipe(Option.getOrUndefined),
+  )) {
     const path = splitLocalePath(page.url).path;
     if (titles.has(path)) continue;
     const title = htmlText(page.name);

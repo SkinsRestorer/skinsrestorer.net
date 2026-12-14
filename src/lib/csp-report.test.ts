@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { Effect } from "effect";
 import {
   forwardCspReport,
+  handleCspReport,
   isCspReportContentType,
   readBoundedText,
   sanitizeCspReport,
@@ -122,15 +123,18 @@ function chunks(...parts: string[]) {
   return { stream, cancelled: () => cancelled };
 }
 
+const read = (body: ReadableStream<Uint8Array> | null) =>
+  Effect.runPromise(readBoundedText(body, 5));
+
 test("bodies are read up to the byte limit", async () => {
   // "é" takes two bytes, so this body is exactly 5 bytes long.
   const small = chunks("ab", "c\u00E9");
-  assert.equal(await readBoundedText(small.stream, 5), "abc\u00E9");
+  assert.equal(await read(small.stream), "abc\u00E9");
   // A chunked body without Content-Length stops at the limit.
   const large = chunks("abc", "def", "never read");
-  assert.equal(await readBoundedText(large.stream, 5), undefined);
+  assert.equal(await read(large.stream), undefined);
   assert.ok(large.cancelled());
-  assert.equal(await readBoundedText(null, 5), "");
+  assert.equal(await read(null), "");
 });
 
 test("reports go to PostHog with the project token from the environment", async () => {
@@ -162,4 +166,27 @@ test("reports go to PostHog with the project token from the environment", async 
     new Headers(requests[0].init?.headers).get("content-type"),
     "application/csp-report",
   );
+});
+
+const status = (body: string, contentType = "application/csp-report") =>
+  Effect.runPromise(
+    handleCspReport(
+      new Request("https://skinsrestorer.net/api/csp-report", {
+        method: "POST",
+        headers: { "Content-Type": contentType },
+        body,
+      }),
+    ).pipe(
+      Effect.map((response) => response.status),
+      provideFetch({
+        fetch: () => Promise.resolve(new Response(null, { status: 200 })),
+      }),
+    ),
+  );
+
+test("the handler rejects other content types, large bodies, and other JSON", async () => {
+  assert.equal(await status("{}", "application/json"), 415);
+  assert.equal(await status("x".repeat(64 * 1024 + 1)), 413);
+  assert.equal(await status('{"type":"other"}'), 400);
+  assert.equal(await status('{"csp-report":{}}'), 204);
 });

@@ -22,15 +22,13 @@ const decodeExport = Schema.decodeUnknownEffect(
 );
 
 /** Export one locale, so the browser downloads and builds only its index. */
-export function getDocsSearchIndex(locale: Locale) {
-  return Effect.runPromise(
-    Effect.gen(function* () {
-      const raw = yield* Effect.promise(() => searchAPI.export());
-      const exported = yield* decodeExport(raw);
-      return Response.json({
-        type: "i18n",
-        data: { [locale]: exported.data[locale] },
-      });
-    }),
-  );
-}
+export const docsSearchIndex = Effect.fn("Docs.searchIndex")(function* (
+  locale: Locale,
+) {
+  const raw = yield* Effect.promise(() => searchAPI.export());
+  const exported = yield* decodeExport(raw);
+  return Response.json({
+    type: "i18n",
+    data: { [locale]: exported.data[locale] },
+  });
+});

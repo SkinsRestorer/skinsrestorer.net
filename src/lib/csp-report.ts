@@ -1,4 +1,4 @@
-import { Effect, Record as Rec } from "effect";
+import { Effect, Option, Record as Rec, Schema } from "effect";
 import { HttpBody, HttpClientRequest } from "effect/http";
 import { readHttpBytes } from "./effect-http";
 import { POSTHOG_HOST } from "./posthog-hosts";
@@ -8,12 +8,20 @@ import { POSTHOG_HOST } from "./posthog-hosts";
 const posthogToken: string | undefined = import.meta.env["VITE_POSTHOG_KEY"];
 
 /** Browsers send a few kilobytes per report; anything larger is not a report. */
-export const MAX_CSP_REPORT_BYTES = 64 * 1024;
+const MAX_CSP_REPORT_BYTES = 64 * 1024;
 
 const reportContentTypes = new Set([
   "application/csp-report",
   "application/reports+json",
 ]);
+
+// oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
+class CspReportReadError extends Schema.TaggedError<
+  CspReportReadError,
+  { readonly brand: unique symbol }
+>()("CspReportReadError", { cause: Schema.Unknown }) {}
+
+const json = Schema.fromJsonString(Schema.Unknown);
 
 // Script samples copy page content into the report.
 const droppedFields = new Set(["script-sample", "sample"]);
@@ -70,12 +78,11 @@ function cspReports(report: unknown): unknown {
  * Returns undefined when the body is not a JSON CSP report.
  */
 export function sanitizeCspReport(body: string): string | undefined {
-  try {
-    const report = cspReports(JSON.parse(body));
-    return report === undefined ? undefined : JSON.stringify(sanitize(report));
-  } catch {
-    return undefined;
-  }
+  return Schema.decodeOption(json)(body).pipe(
+    Option.flatMap((value) => Option.fromUndefinedOr(cspReports(value))),
+    Option.flatMap((report) => Schema.encodeOption(json)(sanitize(report))),
+    Option.getOrUndefined,
+  );
 }
 
 /**
@@ -83,26 +90,31 @@ export function sanitizeCspReport(body: string): string | undefined {
  * body is longer, without reading the rest. A chunked request has no
  * Content-Length, so the length header alone cannot limit it.
  */
-export async function readBoundedText(
-  body: ReadableStream<Uint8Array> | null,
-  maxBytes: number,
-): Promise<string | undefined> {
-  if (!body) return "";
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let size = 0;
-  let text = "";
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return text + decoder.decode();
-    size += value.byteLength;
-    if (size > maxBytes) {
-      await reader.cancel();
-      return undefined;
+export const readBoundedText = Effect.fn("CspReport.readBoundedText")(
+  function* (body: ReadableStream<Uint8Array> | null, maxBytes: number) {
+    if (!body) return "";
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let size = 0;
+    let text = "";
+    for (;;) {
+      const { done, value } = yield* Effect.tryPromise({
+        try: () => reader.read(),
+        catch: (cause) => CspReportReadError.make({ cause }),
+      });
+      if (done) return text + decoder.decode();
+      size += value.byteLength;
+      if (size > maxBytes) {
+        yield* Effect.tryPromise({
+          try: () => reader.cancel(),
+          catch: (cause) => CspReportReadError.make({ cause }),
+        }).pipe(Effect.ignore);
+        return undefined;
+      }
+      text += decoder.decode(value, { stream: true });
     }
-    text += decoder.decode(value, { stream: true });
-  }
-}
+  },
+);
 
 export function isCspReportContentType(contentType: string | null) {
   const type = contentType?.split(";")[0]?.trim().toLowerCase() ?? "";
@@ -123,3 +135,21 @@ export function forwardCspReport(body: string, contentType: string) {
     { timeoutMs: 5000, maxBytes: 16 * 1024 },
   ).pipe(Effect.asVoid, Effect.ignore);
 }
+
+/**
+ * Check, sanitize, and forward one report. The visitor's request headers,
+ * such as the IP address, stay here.
+ */
+export const handleCspReport = Effect.fn("CspReport.handle")(function* (
+  request: Request,
+) {
+  const contentType = request.headers.get("Content-Type");
+  if (!contentType || !isCspReportContentType(contentType))
+    return new Response(null, { status: 415 });
+  const body = yield* readBoundedText(request.body, MAX_CSP_REPORT_BYTES);
+  if (body === undefined) return new Response(null, { status: 413 });
+  const report = sanitizeCspReport(body);
+  if (!report) return new Response(null, { status: 400 });
+  yield* forwardCspReport(report, contentType);
+  return new Response(null, { status: 204 });
+});

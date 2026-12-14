@@ -23,7 +23,7 @@ class DocumentTextError extends Schema.TaggedError<
   cause: Schema.Unknown,
 }) {}
 
-const getLLMTextEffect = Effect.fn("Docs.getText")(function* (page: DocsPage) {
+export const getLLMText = Effect.fn("Docs.getText")(function* (page: DocsPage) {
   const processed = yield* Effect.tryPromise({
     try: () => page.data.getText("processed"),
     catch: (cause) => DocumentTextError.make({ url: page.url, cause }),
@@ -60,13 +60,13 @@ function pagesByUrl(locale: Locale) {
   return new Map(source.getPages(locale).map((page) => [page.url, page]));
 }
 
-const getFullLLMTextEffect = Effect.fn("Docs.getFullText")(function* () {
+export const getFullLLMText = Effect.fn("Docs.getFullText")(function* () {
   const remaining = pagesByUrl("en");
   const pages = [
     ...orderPages(source.getPageTree("en").children, remaining),
     ...remaining.values(),
   ];
-  const texts = yield* Effect.forEach(pages, getLLMTextEffect, {
+  const texts = yield* Effect.forEach(pages, getLLMText, {
     concurrency: 4,
   });
   return texts.join("\n\n");
@@ -139,8 +139,3 @@ export function getLLMIndex() {
       .join("\n")}`,
   ].join("\n\n");
 }
-
-export const getLLMText = (page: DocsPage, signal?: AbortSignal) =>
-  Effect.runPromise(getLLMTextEffect(page), { signal });
-export const getFullLLMText = (signal?: AbortSignal) =>
-  Effect.runPromise(getFullLLMTextEffect(), { signal });

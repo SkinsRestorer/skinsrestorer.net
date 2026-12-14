@@ -1,4 +1,3 @@
-import { posix } from "node:path";
 import { localizeHref, localizePath, type Locale } from "./i18n";
 
 export interface ResolvedLink {
@@ -25,6 +24,13 @@ interface LinkSource {
     | undefined;
 }
 
+/** The folder of a content path, as `path.posix.dirname` gives it. */
+function contentDir(path: string) {
+  const slash = path.lastIndexOf("/");
+  if (slash === -1) return ".";
+  return slash === 0 ? "/" : path.slice(0, slash);
+}
+
 /**
  * Resolve the docs links on a page for hover previews. Content links use
  * English site paths, while page URLs in other locales carry a locale prefix,
@@ -39,7 +45,7 @@ export function resolveDocLinks(
   for (const { href } of page.data.extractedReferences) {
     const found = source.getPageByHref(
       href.startsWith("/") ? localizeHref(href, locale) : href,
-      { dir: posix.dirname(page.path), language: locale },
+      { dir: contentDir(page.path), language: locale },
     );
     if (!found) continue;
     const url = localizePath(found.page.url, locale);

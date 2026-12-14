@@ -70,3 +70,17 @@ test("unknown links have no preview", () => {
   );
   assert.deepEqual(links, {});
 });
+
+test("relative links resolve from the page's own folder", () => {
+  const links = resolveDocLinks(
+    source,
+    {
+      path: "installation/index.mdx",
+      data: { extractedReferences: [{ href: "../features/skins.mdx" }] },
+    },
+    "en",
+  );
+  assert.deepEqual(links, {
+    "../features/skins.mdx": { url: "/docs/features/skins", title: "Skins" },
+  });
+});
