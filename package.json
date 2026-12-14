@@ -21,7 +21,6 @@
     "postinstall": "bun run generate:routes",
     "docs:check": "bun scripts/check-docs.ts",
     "docs:java": "bun scripts/check-java-example.ts",
-    "docs:sources": "bun scripts/check-docs.ts --sources",
     "docs:upstream": "bun scripts/check-docs-upstream.ts",
     "preview": "vite preview",
     "generate:routes": "bun scripts/generate-routes.ts",

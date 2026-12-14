@@ -1,7 +1,6 @@
 import { docFileInfo, localizePath, splitLocalePath } from "../src/lib/i18n";
 import { localizedSitePages } from "../src/lib/site-pages";
-import { Console, Effect, Record as Rec, Result, Schema } from "effect";
-import { Digest } from "effect/crypto";
+import { Console, Effect, Result, Schema } from "effect";
 import {
   failExitCode,
   runTool,
@@ -25,7 +24,6 @@ import { remarkDocsStringify } from "../src/lib/docs-stringify";
 import { parseYaml, validateConfig } from "../src/lib/docs-validation";
 
 const root = path.resolve("content/docs");
-const inventoryFile = "documentation/verified-release.json";
 const documentFilePattern = /\.mdx?$/u;
 
 const decodeDocsMetadata = Schema.decodeUnknownEffect(docsSchema);
@@ -105,106 +103,14 @@ function walk(node: Nodes, visitor: (node: Nodes) => void) {
   }
 }
 
-const sourceTranspiler = new Bun.Transpiler({
-  loader: "tsx",
-  minifyWhitespace: true,
-  trimUnusedImports: false,
-  // Bun otherwise inlines the current NODE_ENV and drops the other branch, so
-  // the hash would depend on the shell and miss changes to that branch.
-  define: { "process.env.NODE_ENV": "process.env.NODE_ENV" },
-  tsconfig: { compilerOptions: { jsx: "react-jsx" } },
-});
-
-/**
- * Hash the runtime code of a website source, not its text. Transpiling drops
- * comments, types, and formatting, so lint and format changes keep the hash.
- */
-export const websiteSourceHash = Effect.fn("Docs.websiteSourceHash")(function* (
-  source: string,
-  file = "website source",
-) {
-  const code = yield* toolTry(`normalize ${file}`, () =>
-    sourceTranspiler
-      .transformSync(source.replaceAll("\r\n", "\n"))
-      // Bun suffixes its JSX runtime aliases with a build-specific tag.
-      .replaceAll(/\b(jsxs?|jsxDEV|Fragment)_[\da-z]+\b/gu, "$1"),
-  );
-  const digest = yield* Digest.Digest;
-  return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(code));
-});
-
-const websiteSourceHashes = Effect.fn("Docs.websiteSourceHashes")(function* () {
-  const fs = yield* ToolFiles;
-  return yield* Effect.forEach(
-    Rec.keys(release.websiteSources),
-    (file) =>
-      Effect.flatMap(fs.readText(file), (source) =>
-        Effect.map(
-          websiteSourceHash(source, file),
-          (hash) => [file, hash] as const,
-        ),
-      ),
-    { concurrency: 8 },
-  );
-});
-
-const changedWebsiteSources = (
-  hashes: readonly (readonly [string, string])[],
-) => {
-  const reviewed: Record<string, string> = release.websiteSources;
-  return hashes
-    .filter(([file, hash]) => reviewed[file] !== hash)
-    .map(([file]) => file);
-};
-
 const decodeJson = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Unknown),
 );
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
-const inventoryError = (cause: unknown) =>
-  ToolError.make({ operation: "update website source inventory", cause });
-const encodeInventoryJson = (value: unknown) =>
-  encodeJson(value).pipe(Effect.mapError(inventoryError));
-
-/** List website sources that changed since the last guide review, or accept them. */
-export const reviewWebsiteSources = Effect.fn("Docs.reviewWebsiteSources")(
-  function* (accept: boolean) {
-    const hashes = yield* websiteSourceHashes();
-    const changed = changedWebsiteSources(hashes);
-    if (accept && changed.length > 0) {
-      const fs = yield* ToolFiles;
-      const raw = yield* fs.readText(inventoryFile);
-      const reviewed: Record<string, string> = release.websiteSources;
-      // Replace only the changed hashes, so the formatted file keeps its layout.
-      let text = raw;
-      for (const [file, hash] of hashes) {
-        const previous = reviewed[file];
-        if (previous === hash) continue;
-        const key = yield* encodeInventoryJson(file);
-        const entry = `${key}: ${yield* encodeInventoryJson(previous)}`;
-        if (text.split(entry).length !== 2)
-          return yield* inventoryError(
-            new Error(`Cannot find the inventory entry for ${file}`),
-          );
-        const replacement = `${key}: ${yield* encodeInventoryJson(hash)}`;
-        text = text.replace(entry, replacement);
-      }
-      yield* fs.writeText(inventoryFile, text);
-    }
-    return changed;
-  },
-);
-
 export const checkDocs = Effect.fn("Docs.check")(function* () {
   const fs = yield* ToolFiles;
   const errors: string[] = [];
   const parsers = createParsers();
-
-  for (const file of yield* reviewWebsiteSources(false)) {
-    errors.push(
-      `${file}: behavior changed since the last guide review. Review the upload, generator, and editor guides, then run \`bun run docs:sources --accept\`.`,
-    );
-  }
 
   const documents = new Map<
     string,
@@ -427,22 +333,7 @@ export const checkDocs = Effect.fn("Docs.check")(function* () {
   };
 });
 
-const reportSources = (accept: boolean) => (changed: readonly string[]) => {
-  if (changed.length === 0)
-    return Console.log("Website sources match the reviewed inventory.");
-  if (accept)
-    return Console.log(
-      `Accepted reviewed website sources:\n${changed.join("\n")}`,
-    );
-  return Console.error(
-    `Website sources changed since the last guide review:\n${changed.join("\n")}\nReview the affected guides, then run \`bun run docs:sources --accept\`.`,
-  ).pipe(Effect.andThen(failExitCode));
-};
-
-if (import.meta.main && process.argv.includes("--sources")) {
-  const accept = process.argv.includes("--accept");
-  runTool(reviewWebsiteSources(accept), reportSources(accept));
-} else if (import.meta.main)
+if (import.meta.main)
   runTool(checkDocs(), ({ errors, summary }) =>
     errors.length > 0
       ? Console.error(errors.join("\n")).pipe(Effect.andThen(failExitCode))

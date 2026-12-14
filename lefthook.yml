@@ -27,8 +27,8 @@ pre-push:
       run: bun run format:check
     test:
       run: bun run test
-    # Translations and docs checks read catalogs, guides, the release inventory,
-    # and website sources across the tree. They take seconds, so run them on
+    # Translations and docs checks read catalogs, guides, and the release
+    # inventory across the tree. They take seconds, so run them on
     # every push instead of maintaining path globs.
     translations:
       run: bun run i18n:check

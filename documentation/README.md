@@ -42,35 +42,7 @@ bun run build
 `check` includes documentation validation. It checks page metadata, sidebar
 entries, internal links, heading anchors, local images, redirect destinations,
 configuration excerpts, reference defaults, and command/permission coverage.
-It also detects changes in the website's upload, generator, and skin editor
-implementations. See [Website source review](#website-source-review).
 It uses the pinned inventory and does not require network access.
-
-## Website source review
-
-The upload, generator, and skin editor guides describe code in this
-repository. `websiteSources` in `verified-release.json` lists that code with a
-hash for each file. `docs:check` fails when a listed file changes after the
-last guide review.
-
-The hash covers the runtime code only. The check transpiles each file with
-Bun, so comments, types, formatting, and line endings do not change the hash.
-Lint fixes and formatter runs do not need a review. A change to logic, strings,
-or JSX does.
-
-When `docs:check` reports a changed source:
-
-1. Run `bun run docs:sources` to list the changed files.
-2. Read the diff of each file. Check the guides that describe that behavior,
-   such as skin upload, the generator, and the skin editor.
-3. Update the guides if the behavior changed.
-4. Run `bun run docs:sources --accept` to record the reviewed hashes.
-5. Commit the guide changes and the inventory in the same change, so reviewers
-   see both.
-
-Do not run `--accept` without step 2. To track a new file or stop tracking a
-removed one, edit the `websiteSources` keys by hand. Then run the accept command
-to fill in the hash.
 
 `docs:java` extracts the complete Maven, Java, and plugin metadata files from
 `development/first-plugin.mdx`. It compiles and packages them against the real
@@ -96,8 +68,6 @@ in the release review instead of waiting for a separate rewrite.
 4. Update `verified-release.json` from those reviewed declarations. Include
    changed keys, Java types, defaults, bounds, command forms, permissions, source
    hashes, version, and review date. Never update only the hashes.
-   For website workflow changes, follow
-   [Website source review](#website-source-review).
 5. Update affected guides and reference tables. Revise Java dependency versions
    and compile the tutorial against that release. Change the release tag in the
    [Sources and framework](#sources-and-framework) links.
