@@ -527,20 +527,6 @@
       }
     },
     {
-      "files": [
-        "scripts/lib/runtime.ts",
-        "scripts/lib/static-images.ts",
-        "scripts/static-docs.ts",
-        "scripts/check-docs*.ts",
-        "scripts/check-java-example.ts",
-        "vite.config.ts"
-      ],
-      "rules": {
-        // Retain the platform adapter, synchronous Vite config and build tooling that uses Node paths and SHA-256.
-        "effecttsgo/node-builtin-import": "off"
-      }
-    },
-    {
       // Vite targets Safari 16.4, which lacks the static Response.json method.
       "files": ["src/**/*.{ts,tsx}"],
       "rules": {

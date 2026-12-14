@@ -1,14 +1,13 @@
-import { Config, Effect, Option } from "effect";
+import { Config, Effect, Option, Path } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { docsFunctionId, staticDocsMetadata } from "./scripts/static-docs.ts";
-import { readdirSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { toolFilesLayer, walkFiles } from "./scripts/lib/runtime.ts";
 import {
   docFileInfo,
   locales,
   localizePath,
   splitLocalePath,
 } from "./src/lib/i18n.ts";
-import { execFileSync } from "node:child_process";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import posthog from "@posthog/rollup-plugin";
 import tailwindcss from "@tailwindcss/vite";
@@ -20,18 +19,51 @@ import { localizedSitePages } from "./src/lib/site-pages.ts";
 import { securityHeaders } from "./src/lib/security-headers.ts";
 import * as MdxConfig from "./source.config.ts";
 
-function getDocsPrerenderPages() {
-  const directory = resolve("content/docs");
-  const docs = readdirSync(directory, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile() && /\.mdx?$/u.test(entry.name))
-    .map((entry) =>
-      docFileInfo(relative(directory, join(entry.parentPath, entry.name))),
-    );
-  const paths = new Set(docs.map((doc) => doc.path));
-  return [...paths].flatMap((path) =>
-    locales.map((locale) => ({ path: localizePath(path, locale) })),
+const docsPrerenderPages = Effect.gen(function* () {
+  const path = yield* Path.Path;
+  const directory = path.resolve("content/docs");
+  const files = yield* walkFiles(directory);
+  const paths = new Set(
+    files
+      .filter((file) => /\.mdx?$/u.test(path.basename(file)))
+      .map((file) => docFileInfo(path.relative(directory, file)).path),
   );
-}
+  return [...paths].flatMap((page) =>
+    locales.map((locale) => ({ path: localizePath(page, locale) })),
+  );
+});
+
+/** The commit that source maps are uploaded for. */
+const releaseVersion = Config.String("GITHUB_SHA").pipe(
+  Config.option,
+  Effect.flatMap(
+    Option.match({
+      onSome: Effect.succeed,
+      onNone: () =>
+        Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, (spawner) =>
+          spawner.string(ChildProcess.make("git", ["rev-parse", "HEAD"])),
+        ).pipe(Effect.map((sha) => sha.trim())),
+    }),
+  ),
+);
+
+/** The PostHog key and release for source map uploads, only in builds. */
+const posthogUpload = (command: string) =>
+  command === "build"
+    ? Config.String("POSTHOG_PERSONAL_API_KEY").pipe(
+        Config.option,
+        Effect.map(Option.filter((key) => key !== "")),
+        Effect.flatMap(
+          Option.match({
+            onNone: () => Effect.succeedNone,
+            onSome: (personalApiKey) =>
+              Effect.map(releaseVersion, (version) =>
+                Option.some({ personalApiKey, version }),
+              ),
+          }),
+        ),
+      )
+    : Effect.succeedNone;
 
 // One search index and one navigation tree per locale, as static files.
 const staticApiPaths = locales.flatMap((locale) => [
@@ -39,14 +71,12 @@ const staticApiPaths = locales.flatMap((locale) => [
   `/api/docs-tree/${locale}`,
 ]);
 
-export default defineConfig(({ command }) => {
-  const posthogKey =
-    command === "build"
-      ? Config.String("POSTHOG_PERSONAL_API_KEY").pipe(
-          Config.option,
-          Effect.runSync,
-        )
-      : Option.none();
+export default defineConfig(async ({ command }) => {
+  const [docsPages, upload] = await Effect.runPromise(
+    Effect.all([docsPrerenderPages, posthogUpload(command)], {
+      concurrency: 2,
+    }).pipe(Effect.provide(toolFilesLayer)),
+  );
   return {
     server: { port: 3000, headers: securityHeaders },
     preview: { port: 3000, headers: securityHeaders },
@@ -62,7 +92,7 @@ export default defineConfig(({ command }) => {
       tanstackStart({
         serverFns: { generateFunctionId: docsFunctionId },
         pages: [
-          ...getDocsPrerenderPages(),
+          ...docsPages,
           ...localizedSitePages.map((path) => ({ path })),
           ...staticApiPaths.map((path) => ({
             path,
@@ -87,25 +117,17 @@ export default defineConfig(({ command }) => {
       }),
       staticDocsMetadata(),
       react(),
-      ...(Option.isSome(posthogKey) && posthogKey.value !== ""
+      ...(Option.isSome(upload)
         ? [
             {
               ...posthog({
-                personalApiKey: posthogKey.value,
+                personalApiKey: upload.value.personalApiKey,
                 projectId: "101544",
                 host: "https://eu.posthog.com",
                 sourcemaps: {
                   enabled: true,
                   releaseName: "skinsrestorer.net",
-                  releaseVersion:
-                    Config.String("GITHUB_SHA").pipe(
-                      Config.option,
-                      Effect.runSync,
-                      Option.getOrUndefined,
-                    ) ??
-                    execFileSync("git", ["rev-parse", "HEAD"], {
-                      encoding: "utf8",
-                    }).trim(),
+                  releaseVersion: upload.value.version,
                   deleteAfterUpload: true,
                 },
               }),
