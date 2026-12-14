@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Effect } from "effect";
 import { mockFetch } from "@/test/fakes";
-import { uploadMineSkinFile, type MineSkinCompletedResponse } from "./mineskin";
+import {
+  uploadMineSkinFileEffect,
+  type MineSkinCompletedResponse,
+} from "./mineskin";
+import { HttpError } from "./effect-http";
+import { abortable } from "./latest-effect";
 import type { GenerationInput } from "./skin-selection";
 import {
   fixedPurpose,
@@ -65,10 +71,20 @@ function manualUpload() {
     resolve: (value: MineSkinCompletedResponse) => void;
     reject: (cause: unknown) => void;
   }[] = [];
-  const upload: Upload = (options, signal) =>
-    new Promise((resolve, reject) => {
-      calls.push({ file: options.file, signal, resolve, reject });
-    });
+  const upload: Upload = (options) =>
+    abortable(
+      (signal) =>
+        new Promise<MineSkinCompletedResponse>((resolve, reject) => {
+          calls.push({ file: options.file, signal, resolve, reject });
+        }),
+    ).pipe(
+      Effect.mapError(({ cause }) =>
+        HttpError.make({
+          reason: "response",
+          message: cause instanceof Error ? cause.message : String(cause),
+        }),
+      ),
+    );
   return { calls, upload };
 }
 
@@ -207,11 +223,13 @@ test("generation sends the exact selected file once and builds the command", asy
     name: "lobby",
     variant: "slim",
   });
-  const done = generation.generate(chosen, {
-    file: chosen.file,
-    variant: "slim",
-    name: "lobby",
-  });
+  const done = Effect.runPromise(
+    generation.generate(chosen, {
+      file: chosen.file,
+      variant: "slim",
+      name: "lobby",
+    }),
+  );
   assert.equal(generation.for(chosen).status, "pending");
   assert.equal(calls.length, 1);
   assert.equal(calls[0]?.file, chosen.file);
@@ -230,10 +248,12 @@ test("a result is hidden for other choices and a superseded upload never publish
   const { calls, upload } = manualUpload();
   const generation = new StudioGeneration(upload);
   const first = input();
-  const firstRun = generation.generate(first, {
-    file: first.file,
-    variant: "classic",
-  });
+  const firstRun = Effect.runPromise(
+    generation.generate(first, {
+      file: first.file,
+      variant: "classic",
+    }),
+  );
   for (const change of [
     { variant: "slim" as const },
     { method: "mineskin" },
@@ -251,10 +271,12 @@ test("a result is hidden for other choices and a superseded upload never publish
   assert.equal(generation.for(first).status, "idle");
 
   const second = input({ variant: "slim" });
-  const secondRun = generation.generate(second, {
-    file: second.file,
-    variant: "slim",
-  });
+  const secondRun = Effect.runPromise(
+    generation.generate(second, {
+      file: second.file,
+      variant: "slim",
+    }),
+  );
   calls[1]?.reject(new Error("Queue is full"));
   await secondRun;
   const failed = generation.for(second);
@@ -269,14 +291,18 @@ test("a newer generation aborts the older upload and only the newer one publishe
   const generation = new StudioGeneration(upload);
   const first = input();
   const second = input({ variant: "slim" });
-  const firstRun = generation.generate(first, {
-    file: first.file,
-    variant: "classic",
-  });
-  const secondRun = generation.generate(second, {
-    file: second.file,
-    variant: "slim",
-  });
+  const firstRun = Effect.runPromise(
+    generation.generate(first, {
+      file: first.file,
+      variant: "classic",
+    }),
+  );
+  const secondRun = Effect.runPromise(
+    generation.generate(second, {
+      file: second.file,
+      variant: "slim",
+    }),
+  );
   assert.equal(calls[0]?.signal.aborted, true);
   assert.equal(calls[1]?.signal.aborted, false);
   // The superseded call settles without waiting for its upload.
@@ -303,14 +329,16 @@ test("the Axolotl cape route posts the selected bytes without the user key", asy
   );
   try {
     const chosen = input({ capeUuid: "cape-id" });
-    const generation = new StudioGeneration(uploadMineSkinFile);
-    await generation.generate(chosen, {
-      file: chosen.file,
-      variant: "classic",
-      capeUuid: "cape-id",
-      apiKey: "secret",
-      useCapeProxy: true,
-    });
+    const generation = new StudioGeneration(uploadMineSkinFileEffect);
+    await Effect.runPromise(
+      generation.generate(chosen, {
+        file: chosen.file,
+        variant: "classic",
+        capeUuid: "cape-id",
+        apiKey: "secret",
+        useCapeProxy: true,
+      }),
+    );
     assert.equal(server.calls.length, 1);
     const { url, init } = required(server.calls[0], "proxy request");
     assert.equal(url, "https://axolotl.skinsrestorer.net/mineskin/skins");

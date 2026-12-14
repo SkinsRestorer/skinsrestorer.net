@@ -9,7 +9,7 @@ import {
   withLibrary,
   type LibraryClient,
 } from "./skin-library-client";
-import { skinLibraryLayer } from "./skin-library";
+import { libraryError, skinLibraryLayer } from "./skin-library";
 import {
   sameGenerationInput,
   SkinSelectionStore,
@@ -19,7 +19,9 @@ import { required } from "./utils";
 
 const clients: LibraryClient[] = [];
 afterEach(async () => {
-  await Promise.all(clients.splice(0).map((client) => client.dispose()));
+  await Promise.all(
+    clients.splice(0).map((client) => Effect.runPromise(client.dispose)),
+  );
 });
 
 function library(factory = new IDBFactory()) {
@@ -30,14 +32,15 @@ function library(factory = new IDBFactory()) {
 
 /** A library whose calls never finish or always fail. */
 const stalled: LibraryClient = {
-  run: () => new Promise(() => {}),
+  run: () => Effect.never,
   subscribe: () => () => {},
-  dispose: () => Promise.resolve(),
+  dispose: Effect.void,
 };
 const failing: LibraryClient = {
-  run: () => Promise.reject(new Error("Browser storage is full.")),
+  run: () =>
+    Effect.fail(libraryError("full", undefined, "Browser storage is full.")),
   subscribe: () => () => {},
-  dispose: () => Promise.resolve(),
+  dispose: Effect.void,
 };
 
 async function skinFile(seed: number, name = `skin-${seed}.png`) {
@@ -204,7 +207,9 @@ test("gallery selection preserves its model and pixels without writing to the li
       ...failing,
       run: () => {
         writes++;
-        return Promise.reject(new Error("Unexpected library write"));
+        return Effect.fail(
+          libraryError("failed", undefined, "Unexpected library write"),
+        );
       },
     },
   });
@@ -236,10 +241,8 @@ test("a late library write links only the selection that started it", async () =
   });
   const slow: LibraryClient = {
     ...client,
-    run: async (effect, signal) => {
-      await gate;
-      return client.run(effect, signal);
-    },
+    run: (effect) =>
+      Effect.promise(() => gate).pipe(Effect.andThen(client.run(effect))),
   };
   const store = new SkinSelectionStore({
     preview: autoPreview(),
@@ -252,12 +255,12 @@ test("a late library write links only the selection that started it", async () =
   release();
   await until(() => store.getSnapshot().selection?.keep.kind === "kept");
   // The first write can still be running once the second selection is kept.
-  let listing = await client.run(withLibrary((l) => l.list));
+  let listing = await Effect.runPromise(client.run(withLibrary((l) => l.list)));
   for (let i = 0; i < 200 && listing.skins.length < 2; i++) {
     await new Promise((resolve) => {
       setTimeout(resolve, 1);
     });
-    listing = await client.run(withLibrary((l) => l.list));
+    listing = await Effect.runPromise(client.run(withLibrary((l) => l.list)));
   }
   const second = required(
     listing.skins.find((skin) => skin.name === "second"),
@@ -279,10 +282,12 @@ test("a model picked while the skin is kept is saved to the skin", async () => {
   store.setVariant("slim");
   await until(() => store.getSnapshot().selection?.keep.kind === "kept");
   await until(() => (store.getSnapshot().selection?.revision ?? 0) > 1);
-  const skin = await client.run(
-    withLibrary((l) =>
-      l.get(
-        required(store.getSnapshot().selection?.skinId, "selected skin id"),
+  const skin = await Effect.runPromise(
+    client.run(
+      withLibrary((l) =>
+        l.get(
+          required(store.getSnapshot().selection?.skinId, "selected skin id"),
+        ),
       ),
     ),
   );
@@ -312,7 +317,9 @@ test("multi-file drops keep every valid skin but select only the first", async (
   await until(() => store.getSnapshot().selection?.keep.kind === "kept");
   assert.deepEqual(imported, [[2, 1]]);
   assert.equal(store.getSnapshot().selection?.name, "a");
-  const listing = await client.run(withLibrary((l) => l.list));
+  const listing = await Effect.runPromise(
+    client.run(withLibrary((l) => l.list)),
+  );
   assert.deepEqual(listing.skins.map((skin) => skin.name).toSorted(), [
     "a",
     "b",
@@ -379,9 +386,11 @@ test("a change in another tab is offered, never swapped into the form", async ()
     store.getSnapshot().selection,
     "store.getSnapshot().selection",
   );
-  await tabB.run(
-    withLibrary((l) =>
-      l.setVariant(required(selected.skinId, "selected.skinId"), "slim"),
+  await Effect.runPromise(
+    tabB.run(
+      withLibrary((l) =>
+        l.setVariant(required(selected.skinId, "selected.skinId"), "slim"),
+      ),
     ),
   );
   store.refresh();
@@ -394,10 +403,12 @@ test("a change in another tab is offered, never swapped into the form", async ()
   assert.equal(store.getSnapshot().variant, "slim");
   assert.equal(store.getSnapshot().selection?.origin, "library");
 
-  await tabB.run(
-    withLibrary((l) =>
-      l.remove(
-        required(store.getSnapshot().selection?.skinId, "selected skin id"),
+  await Effect.runPromise(
+    tabB.run(
+      withLibrary((l) =>
+        l.remove(
+          required(store.getSnapshot().selection?.skinId, "selected skin id"),
+        ),
       ),
     ),
   );
@@ -430,13 +441,17 @@ test("a populated library stays unselected on startup and library updates", asyn
   });
   store.connect();
   try {
-    const { skins } = await client.run(withLibrary((l) => l.list));
+    const { skins } = await Effect.runPromise(
+      client.run(withLibrary((l) => l.list)),
+    );
     assert.equal(skins.length, 2);
     assert.equal(store.getSnapshot().selection, null);
 
-    await client.run(
-      withLibrary((l) =>
-        l.rename(required(skins[0], "stored skin").id, "Renamed skin"),
+    await Effect.runPromise(
+      client.run(
+        withLibrary((l) =>
+          l.rename(required(skins[0], "stored skin").id, "Renamed skin"),
+        ),
       ),
     );
     store.refresh();
@@ -457,7 +472,9 @@ test("a skin selected from the library is the stored current version", async () 
   keep.selectFiles([await skinFile(5, "moss.png")]);
   await until(() => keep.getSnapshot().selection?.keep.kind === "kept");
   keep.dispose();
-  const [skin] = (await client.run(withLibrary((l) => l.list))).skins;
+  const [skin] = (
+    await Effect.runPromise(client.run(withLibrary((l) => l.list)))
+  ).skins;
   assert.ok(skin);
   const store = new SkinSelectionStore({
     preview: autoPreview("classic"),

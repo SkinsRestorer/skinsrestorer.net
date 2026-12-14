@@ -25,6 +25,8 @@ import {
   libraryError,
   prepareSkinContent,
   skinLibraryLayer,
+  type EditSession,
+  type SkinLibrary,
   type StoredSkin,
 } from "./skin-library";
 import { required } from "./utils";
@@ -36,9 +38,42 @@ afterEach(async () => {
 
 function tab(factory: IDBFactory) {
   const client = createLibraryClient(skinLibraryLayer({ factory }));
-  disposers.push(() => client.dispose());
+  disposers.push(() => Effect.runPromise(client.dispose));
   return client;
 }
+
+/** The session with each effect started at once and read as a Promise. */
+const run = <A, E>(effect: Effect.Effect<A, E>) => Effect.runPromise(effect);
+
+function started(session: EditorSession) {
+  return {
+    getSnapshot: session.getSnapshot,
+    subscribe: session.subscribe,
+    start: (...args: Parameters<EditorSession["start"]>) => {
+      session.start(...args);
+    },
+    loadRecovery: () => run(session.loadRecovery()),
+    continueDraft: (draft: EditSession) => run(session.continueDraft(draft)),
+    saveDraftAsSkin: (draft: EditSession) =>
+      run(session.saveDraftAsSkin(draft)),
+    discardDraft: (draft: EditSession) => run(session.discardDraft(draft)),
+    restoreDraft: (draft: EditSession) => run(session.restoreDraft(draft)),
+    flushNow: () => run(session.flushNow()),
+    flush: () => run(session.flush()),
+    save: (...args: Parameters<EditorSession["save"]>) =>
+      run(session.save(...args)),
+    saveCopy: () => run(session.saveCopy()),
+    discard: () => run(session.discard()),
+    dispose: () => run(session.dispose()),
+  };
+}
+type Started = ReturnType<typeof started>;
+
+/** Run one library operation. */
+const runOn = <A, E>(
+  library: LibraryClient,
+  effect: Effect.Effect<A, E, SkinLibrary>,
+) => Effect.runPromise(library.run(effect));
 
 /** Timers that run only when a test moves time forward. */
 function manualTimers() {
@@ -78,8 +113,8 @@ function editor(
     locks,
     ...(schedule ? { schedule } : {}),
   });
-  disposers.push(() => session.dispose());
-  return { store, session };
+  disposers.push(() => Effect.runPromise(session.dispose()));
+  return { store, session: started(session) };
 }
 
 /** A client that counts its draft writes. */
@@ -87,9 +122,9 @@ function counting(real: LibraryClient) {
   const count = { writes: 0 };
   const client: LibraryClient = {
     ...real,
-    run: (effect, signal) => {
+    run: (effect) => {
       count.writes++;
-      return real.run(effect, signal);
+      return real.run(effect);
     },
   };
   return { client, count };
@@ -105,7 +140,8 @@ async function keptSkin(library: LibraryClient, seed = 1) {
   document.pixels.set([seed, 0, 0, 255], pixelOffset(8, 8));
   const png = await Effect.runPromise(exportSkinPng(document.pixels));
   const content = await Effect.runPromise(prepareSkinContent(new Blob([png])));
-  const { skin } = await library.run(
+  const { skin } = await runOn(
+    library,
     withLibrary((l) =>
       l.add(
         { name: "Harbor", content, source: { kind: "file" } },
@@ -116,7 +152,7 @@ async function keptSkin(library: LibraryClient, seed = 1) {
   return skin;
 }
 
-async function open(session: EditorSession, skin: StoredSkin) {
+async function open(session: Started, skin: StoredSkin) {
   session.start(
     await Effect.runPromise(documentOf(skin.current.png, skin.current.variant)),
     {
@@ -141,7 +177,10 @@ const pencil: PaintSettings = {
 };
 
 const list = (library: LibraryClient) =>
-  library.run(withLibrary((l) => l.list));
+  runOn(
+    library,
+    withLibrary((l) => l.list),
+  );
 
 async function bytes(blob: Blob) {
   return new Uint8Array(await blob.arrayBuffer());
@@ -247,7 +286,7 @@ test("dispose writes pending work and resolves after the write", async () => {
     schedule: timers.schedule,
   });
   paint(store, 14);
-  await session.dispose();
+  await Effect.runPromise(session.dispose());
   assert.equal((await list(library)).sessions.length, 1);
   // The store no longer schedules writes for this session.
   paint(store, 15);
@@ -413,7 +452,10 @@ test("a skin removed while editing can still be saved as a copy", async () => {
   await open(session, skin);
   paint(store, 5);
   await session.flush();
-  await tabB.run(withLibrary((l) => l.remove(skin.id)));
+  await runOn(
+    tabB,
+    withLibrary((l) => l.remove(skin.id)),
+  );
   assert.equal((await session.save()).kind, "removed");
   const copy = await session.saveCopy();
   assert.equal(copy.kind, "saved");
@@ -440,7 +482,10 @@ test("a draft written after another tab removed its skin can become a new skin",
   // Tab B removes the skin, then tab A's next autosave writes a draft for it.
   const a = editor(tabA);
   await open(a.session, skin);
-  await tabB.run(withLibrary((l) => l.remove(skin.id)));
+  await runOn(
+    tabB,
+    withLibrary((l) => l.remove(skin.id)),
+  );
   paint(a.store, 6);
   await a.session.flush();
 
@@ -470,7 +515,10 @@ test("continuing a draft whose skin was removed saves it as a new skin", async (
   const skin = await keptSkin(tabA);
   const a = editor(tabA);
   await open(a.session, skin);
-  await tabA.run(withLibrary((l) => l.remove(skin.id)));
+  await runOn(
+    tabA,
+    withLibrary((l) => l.remove(skin.id)),
+  );
   paint(a.store, 8);
   await a.session.flush();
 
@@ -529,7 +577,7 @@ test("when the library cannot open, saving returns the PNG without asking", asyn
       },
     }),
   );
-  disposers.push(() => blocked.dispose());
+  disposers.push(() => Effect.runPromise(blocked.dispose));
   const { store, session } = editor(blocked);
   session.start(createTemplate("classic"), { name: "harbor" });
   await session.loadRecovery();
@@ -545,10 +593,8 @@ test("drafts come back after a full storage write, and stop when the library can
   let failWith: "full" | "unavailable" | undefined = "full";
   const flaky: LibraryClient = {
     ...real,
-    run: (effect, signal) =>
-      failWith
-        ? Promise.reject(libraryError(failWith))
-        : real.run(effect, signal),
+    run: (effect) =>
+      failWith ? Effect.fail(libraryError(failWith)) : real.run(effect),
   };
   const { store, session } = editor(flaky);
   paint(store, 1);
@@ -595,11 +641,11 @@ function failing(real: LibraryClient) {
   const control = { fail: false, runs: 0 };
   const client: LibraryClient = {
     ...real,
-    run: (effect, signal) => {
+    run: (effect) => {
       control.runs++;
       return control.fail
-        ? Promise.reject(libraryError("full"))
-        : real.run(effect, signal);
+        ? Effect.fail(libraryError("full"))
+        : real.run(effect);
     },
   };
   return { client, control };
@@ -664,10 +710,10 @@ test("a failed skin read leaves the draft in place instead of losing its base", 
   let failNext = false;
   const library: LibraryClient = {
     ...real,
-    run: (effect, signal) => {
-      if (!failNext) return real.run(effect, signal);
+    run: (effect) => {
+      if (!failNext) return real.run(effect);
       failNext = false;
-      return Promise.reject(libraryError("failed"));
+      return Effect.fail(libraryError("failed"));
     },
   };
   const b = editor(library);
@@ -757,10 +803,10 @@ function gated(real: LibraryClient) {
   let release: (() => void) | undefined;
   const client: LibraryClient = {
     ...real,
-    run: async (effect, signal) => {
-      await wait;
-      return real.run(effect, signal);
-    },
+    run: (effect) =>
+      Effect.promise(() => wait ?? Promise.resolve()).pipe(
+        Effect.andThen(real.run(effect)),
+      ),
   };
   return {
     client,
@@ -859,20 +905,21 @@ test("a failed recovery read is shown and does not stop drafts", async () => {
 
 test("a newer recovery read cancels the older one and keeps its own result", async () => {
   const real = tab(new IDBFactory());
-  const signals: (AbortSignal | undefined)[] = [];
+  let interrupted = false;
   let hold = true;
   const client: LibraryClient = {
     ...real,
     // The first read waits until it is cancelled.
-    run: (effect, signal) => {
-      signals.push(signal);
-      if (!hold) return real.run(effect, signal);
+    run: (effect) => {
+      if (!hold) return real.run(effect);
       hold = false;
-      return new Promise((_resolve, reject) => {
-        signal?.addEventListener("abort", () => {
-          reject(new Error("aborted"));
-        });
-      });
+      return Effect.never.pipe(
+        Effect.onInterrupt(() =>
+          Effect.sync(() => {
+            interrupted = true;
+          }),
+        ),
+      );
     },
   };
   const { session } = editor(client);
@@ -880,7 +927,7 @@ test("a newer recovery read cancels the older one and keeps its own result", asy
   const newer = session.loadRecovery();
   assert.deepEqual(await newer, []);
   assert.deepEqual(await older, []);
-  assert.equal(signals[0]?.aborted, true);
+  assert.equal(interrupted, true);
   assert.equal(session.getSnapshot().recoveryError, undefined);
 });
 
@@ -892,7 +939,8 @@ test("continuing a draft leaves new work alone when the editor moved on", async 
   await a.session.dispose();
 
   const library = tab(factory);
-  const b = editor(library);
+  // No autosave of the new work, so the listing shows only the old draft.
+  const b = editor(library, 10_000);
   const [draft] = await b.session.loadRecovery();
   const recovered = required(draft, "recovered draft");
   const continuing = b.session.continueDraft(recovered);
@@ -943,16 +991,21 @@ test("other tabs never offer a draft while it moves to the editor that continues
   // opens the moved draft.
   const client: LibraryClient = {
     ...real,
-    run: async (effect, signal) => {
-      const result = await real.run(effect, signal);
-      seen.push(ids(await c.session.loadRecovery()));
-      return result;
-    },
+    run: (effect) =>
+      real.run(effect).pipe(
+        Effect.tap(() =>
+          Effect.promise(() => c.session.loadRecovery()).pipe(
+            Effect.flatMap((recovery) =>
+              Effect.sync(() => {
+                seen.push(ids(recovery));
+              }),
+            ),
+          ),
+        ),
+      ),
   };
   const b = editor(client, 0, undefined, locks);
-  const [draft] = await real
-    .run(withLibrary((l) => l.list))
-    .then((listing) => listing.sessions);
+  const [draft] = (await list(real)).sessions;
   assert.equal(
     await b.session.continueDraft(required(draft, "draft")),
     "continued",

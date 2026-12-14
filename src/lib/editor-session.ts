@@ -8,7 +8,13 @@ import {
   Schema,
   Semaphore,
 } from "effect";
-import { abortable, PromiseRejection } from "./latest-effect";
+import { SecureRandom } from "effect/crypto";
+import {
+  abortable,
+  BackgroundEffects,
+  PromiseRejection,
+  rejectionCause,
+} from "./latest-effect";
 import { encodePngSync } from "./png";
 import type { SkinVariant } from "./skin";
 import {
@@ -29,7 +35,6 @@ import {
   SkinNotFoundError,
   type EditSession,
   type SkinContent,
-  type SkinLibrary,
   type StoredSkin,
 } from "./skin-library";
 
@@ -124,19 +129,6 @@ function browserLocks(): SessionLocks | undefined {
   }
 }
 
-/** One library operation. A rejection keeps the library's own error. */
-function libraryCall<A, E>(
-  library: LibraryClient,
-  effect: Effect.Effect<A, E, SkinLibrary>,
-) {
-  return abortable(() => library.run(effect));
-}
-
-/** The error of the Promise API underneath, or the Effect's own error. */
-function unwrapRejection(error: unknown) {
-  return Schema.is(PromiseRejection)(error) ? error.cause : error;
-}
-
 /**
  * Connect a SkinEditorStore to the library. Autosave writes only this
  * editor's own session record and never changes a skin. A skin changes only
@@ -157,6 +149,8 @@ export class EditorSession {
   private stopAutosave: (() => void) | undefined;
   /** Session writes and saves run one at a time, in order. */
   private readonly queue = Semaphore.makeUnsafe(1);
+  /** Work that outlives its caller, such as autosave and lock releases. */
+  private readonly background = new BackgroundEffects();
   private readonly stopStore: () => void;
   /** The library failed to open, so saves return the PNG only. */
   private unavailable = false;
@@ -228,24 +222,27 @@ export class EditorSession {
   getSnapshot = () => this.state;
 
   /**
-   * The session's runtime boundary. Each public method composes its work as
-   * one Effect and runs it here. The Effect starts in the caller's task, so
-   * work before its first wait, such as a draft write during page hide,
-   * starts at once. A failed Promise API rejects with its own error.
+   * Start `effect` now, in the caller's task, so work before its first wait
+   * starts at once. The result waits for it; interrupting the wait does not
+   * stop the work.
    */
-  private run<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
-    return Effect.runPromise(effect).catch((error: unknown) => {
-      throw unwrapRejection(error);
-    });
+  private startNow<A>(effect: Effect.Effect<A>) {
+    const done = Deferred.makeUnsafe<A>();
+    this.background.run(Deferred.into(effect, done));
+    return Deferred.await(done);
   }
 
   /**
-   * Stop following the store. The returned promise ends after the last
-   * write. The session's lock lasts until then, so another tab cannot
-   * continue the draft while it is still being written.
+   * Stop following the store. The effect ends after the last write. The
+   * session's lock lasts until then, so another tab cannot continue the
+   * draft while it is still being written.
    */
-  dispose() {
-    const written = this.flush();
+  dispose(): Effect.Effect<boolean> {
+    return Effect.suspend(() => this.close());
+  }
+
+  private close() {
+    const written = this.startNow(this.flush());
     this.disposed = true;
     this.stopStore();
     if (this.recoveryRead)
@@ -259,7 +256,7 @@ export class EditorSession {
     const schedule = this.options.schedule ?? this.sleep;
     this.stopAutosave = schedule(() => {
       this.stopAutosave = undefined;
-      void this.flush();
+      this.background.run(this.flush());
     }, this.options.saveDelayMs ?? SAVE_DELAY_MS);
   }
 
@@ -269,7 +266,7 @@ export class EditorSession {
    */
   private readonly sleep: Timer = (callback, ms) => {
     const cancelled = Deferred.makeUnsafe<undefined>();
-    void this.run(
+    this.background.run(
       Deferred.await(cancelled).pipe(
         Effect.timeoutOrElse({
           duration: ms,
@@ -298,7 +295,7 @@ export class EditorSession {
     this.releaseLock = undefined;
     if (!release) return;
     const writing = [...this.writing];
-    void this.run(
+    this.background.run(
       Effect.gen({ self: this }, function* () {
         // The queue serves in order, so this waits for the work queued so far.
         yield* this.enqueue(Effect.void);
@@ -315,7 +312,7 @@ export class EditorSession {
   }
 
   private newId() {
-    return this.options.id?.() ?? crypto.randomUUID();
+    return this.options.id?.() ?? SecureRandom.uuidV4Unsafe();
   }
 
   /**
@@ -427,8 +424,8 @@ export class EditorSession {
    * List drafts that are not this editor's own work and that no open editor
    * in another tab owns. A newer call replaces a read that is still running.
    */
-  loadRecovery(): Promise<readonly EditSession[]> {
-    return this.run(this.readRecovery());
+  loadRecovery(): Effect.Effect<readonly EditSession[]> {
+    return this.readRecovery();
   }
 
   private readonly readRecovery = Effect.fn("EditorSession.loadRecovery")(
@@ -443,12 +440,7 @@ export class EditorSession {
       const result = yield* Effect.all(
         [
           // Cancelling the read interrupts it, which aborts the library call.
-          abortable((signal) =>
-            library.run(
-              withLibrary((l) => l.list),
-              signal,
-            ),
-          ),
+          library.run(withLibrary((l) => l.list)),
           this.liveSessions(),
         ],
         { concurrency: "unbounded" },
@@ -456,7 +448,7 @@ export class EditorSession {
       if (!result || (yield* Deferred.isDone(cancel)))
         return this.state.recovery;
       if (Result.isFailure(result)) {
-        const { cause } = result.failure;
+        const cause = result.failure;
         // A failed read, for example a busy disk, says nothing about later
         // writes. Only a library that cannot open stops drafts.
         if (!isLibraryGone(cause)) {
@@ -493,8 +485,8 @@ export class EditorSession {
    * is `superseded` when the editor started other work meanwhile, for
    * example because the user chose Create skin; that work stays open.
    */
-  continueDraft(draft: EditSession): Promise<ContinueResult> {
-    return this.run(this.continueEffect(draft));
+  continueDraft(draft: EditSession) {
+    return this.continueEffect(draft);
   }
 
   private readonly continueEffect = Effect.fn("EditorSession.continueDraft")(
@@ -502,7 +494,10 @@ export class EditorSession {
       this: EditorSession,
       draft: EditSession,
     ): Generator<
-      Effect.Effect<unknown, PromiseRejection>,
+      Effect.Effect<
+        unknown,
+        PromiseRejection | SkinLibraryError | SkinNotFoundError
+      >,
       ContinueResult,
       never
     > {
@@ -514,10 +509,7 @@ export class EditorSession {
       let owner = draft.skinId;
       if (owner) {
         const skinId = owner;
-        const read = yield* libraryCall(
-          library,
-          withLibrary((l) => l.get(skinId)),
-        ).pipe(
+        const read = yield* library.run(withLibrary((l) => l.get(skinId))).pipe(
           Effect.flatMap((skin) =>
             documentOf(skin.current.png, skin.current.variant),
           ),
@@ -525,7 +517,7 @@ export class EditorSession {
         );
         if (Result.isSuccess(read)) base = read.success;
         else {
-          const { cause } = read.failure;
+          const cause = rejectionCause(read.failure);
           // A failed read, such as a busy disk, ends this attempt. Without the
           // skin, Discard would keep the draft's pixels as if they were saved.
           if (Schema.is(SkinLibraryError)(cause) && cause.reason !== "damaged")
@@ -547,8 +539,7 @@ export class EditorSession {
           // A queued write ran first and the editor moved on.
           if (this.generation !== generation) return false;
           const updatedAt = yield* Clock.currentTimeMillis;
-          yield* libraryCall(
-            library,
+          yield* library.run(
             withLibrary((l) =>
               l.continueSession(draft.id, {
                 ...draft,
@@ -564,7 +555,7 @@ export class EditorSession {
       ).pipe(Effect.result);
       if (Result.isFailure(moved)) {
         unlock();
-        if (!Schema.is(SkinNotFoundError)(moved.failure.cause))
+        if (!Schema.is(SkinNotFoundError)(moved.failure))
           return yield* moved.failure;
         this.forget(draft.id);
         return "missing";
@@ -606,8 +597,8 @@ export class EditorSession {
    * The result is undefined when the draft is gone, for example because
    * another tab continued it. It then leaves the recovery list.
    */
-  saveDraftAsSkin(draft: EditSession): Promise<StoredSkin | undefined> {
-    return this.run(this.saveDraftEffect(draft));
+  saveDraftAsSkin(draft: EditSession) {
+    return this.saveDraftEffect(draft);
   }
 
   private readonly saveDraftEffect = Effect.fn("EditorSession.saveDraftAsSkin")(
@@ -616,8 +607,7 @@ export class EditorSession {
       if (!library) return undefined;
       const content = yield* prepareSkinContent(draft.png, draft.variant);
       const created = yield* this.enqueue(
-        libraryCall(
-          library,
+        library.run(
           withLibrary((l) =>
             l.createFromSession({
               sessionId: draft.id,
@@ -630,7 +620,7 @@ export class EditorSession {
       ).pipe(Effect.result);
       if (
         Result.isFailure(created) &&
-        !Schema.is(SkinNotFoundError)(created.failure.cause)
+        !Schema.is(SkinNotFoundError)(created.failure)
       )
         return yield* created.failure;
       this.forget(draft.id);
@@ -649,64 +639,56 @@ export class EditorSession {
    * Delete a recovered draft. It leaves the list only after the delete
    * commits, so a failed delete keeps it offered.
    */
-  discardDraft(draft: EditSession): Promise<void> {
+  discardDraft(draft: EditSession) {
     const library = this.library;
-    if (!library) return Promise.resolve();
-    return this.run(
-      this.enqueue(
-        libraryCall(
-          library,
-          withLibrary((l) => l.deleteSession(draft.id)),
-        ),
-      ).pipe(
-        Effect.andThen(
-          Effect.sync(() => {
-            this.forget(draft.id);
-          }),
-        ),
+    if (!library) return Effect.void;
+    return this.enqueue(
+      library.run(withLibrary((l) => l.deleteSession(draft.id))),
+    ).pipe(
+      Effect.andThen(
+        Effect.sync(() => {
+          this.forget(draft.id);
+        }),
       ),
     );
   }
 
   /** Undo `discardDraft`: write the draft again and offer it again. */
-  restoreDraft(draft: EditSession): Promise<void> {
+  restoreDraft(draft: EditSession) {
     const library = this.library;
-    if (!library) return Promise.resolve();
-    return this.run(
-      this.enqueue(
-        libraryCall(
-          library,
-          withLibrary((l) => l.saveSession(draft)),
-        ),
-      ).pipe(Effect.andThen(this.readRecovery()), Effect.asVoid),
-    );
+    if (!library) return Effect.void;
+    return this.enqueue(
+      library.run(withLibrary((l) => l.saveSession(draft))),
+    ).pipe(Effect.andThen(this.readRecovery()), Effect.asVoid);
   }
 
   /**
    * Write this editor's draft before this call returns, for a page that
    * hides or closes. The browser may stop the page after the event, so the
    * PNG is not compressed and the database write starts in this call.
-   * The returned promise ends when the write commits.
+   * Run the returned effect at once; it ends when the write commits.
    */
-  flushNow(): Promise<boolean> {
+  flushNow(): Effect.Effect<boolean> {
+    return Effect.suspend(() => this.writeNow());
+  }
+
+  private writeNow(): Effect.Effect<boolean> {
     this.cancelAutosave();
     const library = this.library;
     // A running save deletes the draft when it commits; let it finish.
     if (this.state.busy) return this.flush();
-    if (!this.state.dirty) return Promise.resolve(true);
-    if (!library || this.unavailable) return Promise.resolve(false);
+    if (!this.state.dirty) return Effect.succeed(true);
+    if (!library || this.unavailable) return Effect.succeed(false);
     const { sessionId, target } = this.state;
     const document = this.store.document();
     const png = encodePngSync(document.pixels, SKIN_SIZE, SKIN_SIZE);
-    return this.run(
-      this.writeDraft(library, {
-        sessionId,
-        target,
-        variant: document.variant,
-        png,
-        write: ++this.writes,
-      }),
-    );
+    return this.writeDraft(library, {
+      sessionId,
+      target,
+      variant: document.variant,
+      png,
+      write: ++this.writes,
+    });
   }
 
   /**
@@ -752,26 +734,27 @@ export class EditorSession {
     ) {
       const { sessionId, target } = draft;
       const updatedAt = yield* Clock.currentTimeMillis;
-      const saved = yield* libraryCall(
-        library,
-        withLibrary((l) =>
-          l.saveSession({
-            id: sessionId,
-            skinId: target.skinId,
-            baseRevision: target.baseRevision,
-            name: target.name,
-            png: pngBlob(draft.png),
-            variant: draft.variant,
-            updatedAt,
-          }),
-        ),
-      ).pipe(Effect.result);
+      const saved = yield* library
+        .run(
+          withLibrary((l) =>
+            l.saveSession({
+              id: sessionId,
+              skinId: target.skinId,
+              baseRevision: target.baseRevision,
+              name: target.name,
+              png: pngBlob(draft.png),
+              variant: draft.variant,
+              updatedAt,
+            }),
+          ),
+        )
+        .pipe(Effect.result);
       if (Result.isSuccess(saved)) {
         if (this.state.sessionId === sessionId)
           this.set({ drafts: { kind: "saved" } });
         return true;
       }
-      const { cause } = saved.failure;
+      const cause = saved.failure;
       if (isLibraryGone(cause)) this.unavailable = true;
       if (this.state.sessionId === sessionId)
         this.set({ drafts: { kind: "off", message: errorMessage(cause) } });
@@ -784,54 +767,56 @@ export class EditorSession {
    * `true` when the work is kept: as a draft, or because nothing changed
    * since the last save. On `false`, `drafts` holds the reason.
    */
-  flush(): Promise<boolean> {
+  flush(): Effect.Effect<boolean> {
+    return Effect.suspend(() => this.writeQueued());
+  }
+
+  private writeQueued(): Effect.Effect<boolean> {
     this.cancelAutosave();
     const library = this.library;
     // A failed draft write is tried again with the next change, so drafts
     // come back after the user frees space. Only a library that cannot open
     // stops them.
-    if (!this.state.dirty) return Promise.resolve(true);
-    if (!library || this.unavailable) return Promise.resolve(false);
+    if (!this.state.dirty) return Effect.succeed(true);
+    if (!library || this.unavailable) return Effect.succeed(false);
     // Capture before queueing: opening another skin can replace the store
     // before this write starts, but the previous work still needs a draft.
     const { sessionId, target } = this.state;
     const document = this.store.document();
     const write = ++this.writes;
-    return this.run(
-      this.enqueue(
-        Effect.gen({ self: this }, function* () {
-          // An earlier queued save may already have committed this work.
-          if (this.state.sessionId === sessionId && !this.state.dirty)
-            return true;
-          const png = yield* exportSkinPng(document.pixels).pipe(
-            Effect.mapError((cause) => PromiseRejection.make({ cause })),
-            Effect.result,
-          );
-          if (Result.isFailure(png)) {
-            if (this.state.sessionId === sessionId)
-              this.set({
-                drafts: {
-                  kind: "off",
-                  message: errorMessage(png.failure.cause),
-                },
-              });
-            return false;
-          }
-          // A page-hide write of newer work started while this PNG encoded.
-          const newer = this.started.get(sessionId);
-          if (newer && newer.write > write)
-            return yield* Deferred.await(newer.written);
-          return yield* this.writeDraft(library, {
-            sessionId,
-            // A save that ran first gave the same session a new skin or revision.
-            target:
-              this.state.sessionId === sessionId ? this.state.target : target,
-            variant: document.variant,
-            png: png.success,
-            write,
-          });
-        }),
-      ),
+    return this.enqueue(
+      Effect.gen({ self: this }, function* () {
+        // An earlier queued save may already have committed this work.
+        if (this.state.sessionId === sessionId && !this.state.dirty)
+          return true;
+        const png = yield* exportSkinPng(document.pixels).pipe(
+          Effect.mapError((cause) => PromiseRejection.make({ cause })),
+          Effect.result,
+        );
+        if (Result.isFailure(png)) {
+          if (this.state.sessionId === sessionId)
+            this.set({
+              drafts: {
+                kind: "off",
+                message: errorMessage(png.failure.cause),
+              },
+            });
+          return false;
+        }
+        // A page-hide write of newer work started while this PNG encoded.
+        const newer = this.started.get(sessionId);
+        if (newer && newer.write > write)
+          return yield* Deferred.await(newer.written);
+        return yield* this.writeDraft(library, {
+          sessionId,
+          // A save that ran first gave the same session a new skin or revision.
+          target:
+            this.state.sessionId === sessionId ? this.state.target : target,
+          variant: document.variant,
+          png: png.success,
+          write,
+        });
+      }),
     );
   }
 
@@ -849,8 +834,7 @@ export class EditorSession {
         if (!library) return { content, skin: undefined, name: target.name };
         const { skinId } = target;
         const skin = skinId
-          ? yield* libraryCall(
-              library,
+          ? yield* library.run(
               withLibrary((l) =>
                 l.commitSession({
                   sessionId,
@@ -861,8 +845,7 @@ export class EditorSession {
                 }),
               ),
             )
-          : yield* libraryCall(
-              library,
+          : yield* library.run(
               withLibrary((l) =>
                 l.createFromSession({
                   sessionId,
@@ -887,8 +870,7 @@ export class EditorSession {
         const name = copyName(target.name, this.options.locale?.());
         const library = this.unavailable ? undefined : this.library;
         if (!library) return { content, skin: undefined, name };
-        const skin = yield* libraryCall(
-          library,
+        const skin = yield* library.run(
           withLibrary((l) =>
             l.createFromSession({
               sessionId,
@@ -906,22 +888,25 @@ export class EditorSession {
   }
 
   /** Drop unsaved work and its draft. The skin does not change. */
-  discard(): Promise<void> {
+  discard(): Effect.Effect<void> {
+    return Effect.suspend(() => this.drop());
+  }
+
+  private drop() {
     this.cancelAutosave();
     this.generation++;
     const { sessionId } = this.state;
     const library = this.library;
     // Queue the delete first: the old session's lock lasts until it ends.
     const deleted = library
-      ? this.run(
+      ? this.startNow(
           this.enqueue(
-            libraryCall(
-              library,
-              withLibrary((l) => l.deleteSession(sessionId)),
-            ).pipe(Effect.ignore),
+            library
+              .run(withLibrary((l) => l.deleteSession(sessionId)))
+              .pipe(Effect.ignore),
           ),
         )
-      : Promise.resolve();
+      : Effect.void;
     this.store.load(this.base);
     this.markClean(this.store.getSnapshot().revision, this.base);
     this.set({ sessionId: this.claim(this.newId()), drafts: this.draftsFor() });
@@ -937,13 +922,13 @@ export class EditorSession {
       },
       E
     >,
-  ): Promise<SaveResult> {
-    this.cancelAutosave();
-    this.set({ busy: true });
-    const revision = this.store.getSnapshot().revision;
-    const document = this.store.document();
-    return this.run(
-      this.enqueue(
+  ): Effect.Effect<SaveResult> {
+    return Effect.suspend(() => {
+      this.cancelAutosave();
+      this.set({ busy: true });
+      const revision = this.store.getSnapshot().revision;
+      const document = this.store.document();
+      return this.enqueue(
         Effect.gen({ self: this }, function* () {
           const png = yield* exportSkinPng(document.pixels).pipe(
             Effect.mapError((cause) => PromiseRejection.make({ cause })),
@@ -978,7 +963,7 @@ export class EditorSession {
       ).pipe(
         Effect.catchCause((failure) =>
           Effect.succeed(
-            failure.pipe(Cause.squash, unwrapRejection, saveFailure),
+            failure.pipe(Cause.squash, rejectionCause, saveFailure),
           ),
         ),
         Effect.ensuring(
@@ -986,8 +971,8 @@ export class EditorSession {
             this.set({ busy: false });
           }),
         ),
-      ),
-    );
+      );
+    });
   }
 }
 

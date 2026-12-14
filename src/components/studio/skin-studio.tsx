@@ -43,7 +43,6 @@ import {
   EditorSession,
   type SaveResult,
 } from "@/lib/editor-session";
-import { abortable } from "@/lib/latest-effect";
 import { appRuntime } from "@/lib/atom-runtime";
 import {
   downloadSkinEffect,
@@ -161,6 +160,13 @@ function skinFileAccept() {
   return appleTouch ? "" : SKIN_FILE_ACCEPT;
 }
 
+/** Ends an editor session. The last draft write finishes on its own. */
+const disposeSessionAtom = Atom.keepAlive(
+  appRuntime.fn((session: EditorSession) => session.dispose(), {
+    concurrent: true,
+  }),
+);
+
 /** One pixel store and library session for the whole Studio visit. */
 function useEditorSession() {
   const t = useT();
@@ -176,7 +182,14 @@ function useEditorSession() {
     session.start(createTemplate("classic"), { name: t("common.newSkin") });
     return { store, session };
   });
-  useEffect(() => () => void editor.session.dispose(), [editor]);
+  // Disposing writes the last draft, which finishes after the Studio closes.
+  const dispose = useAtomSet(disposeSessionAtom);
+  useEffect(
+    () => () => {
+      dispose(editor.session);
+    },
+    [editor, dispose],
+  );
   return editor;
 }
 
@@ -393,8 +406,8 @@ export function SkinStudio(props: {
     const variant = state.variant;
     cancelImport();
     imports.task.run(
-      abortable((signal) =>
-        client.run(
+      client
+        .run(
           Effect.gen(function* () {
             const content = yield* prepareSkinContent(current.file, variant);
             return yield* withLibrary((l) =>
@@ -404,31 +417,33 @@ export function SkinStudio(props: {
               ),
             );
           }),
-          signal,
+        )
+        .pipe(
+          Effect.match({
+            onSuccess: ({ skin }) => {
+              const latest = store.getSnapshot();
+              if (
+                latest.selection?.token !== token ||
+                latest.variant !== variant
+              )
+                return;
+              // The save button unmounts with the gallery skin. Move focus to
+              // the kept skin unless the user has moved it elsewhere.
+              const active = document.activeElement;
+              if (
+                !active ||
+                active === document.body ||
+                active.id === keepButtonId
+              )
+                focusAfter.current = "selection";
+              store.selectSkin(skin);
+              dropSkinReference();
+            },
+            onFailure: (error) => {
+              toast.error(t.error(error));
+            },
+          }),
         ),
-      ).pipe(
-        Effect.match({
-          onSuccess: ({ skin }) => {
-            const latest = store.getSnapshot();
-            if (latest.selection?.token !== token || latest.variant !== variant)
-              return;
-            // The save button unmounts with the gallery skin. Move focus to
-            // the kept skin unless the user has moved it elsewhere.
-            const active = document.activeElement;
-            if (
-              !active ||
-              active === document.body ||
-              active.id === keepButtonId
-            )
-              focusAfter.current = "selection";
-            store.selectSkin(skin);
-            dropSkinReference();
-          },
-          onFailure: (error) => {
-            toast.error(t.error(error.cause));
-          },
-        }),
-      ),
     );
   };
   const editSelected = () => {

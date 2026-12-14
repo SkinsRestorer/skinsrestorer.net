@@ -32,7 +32,7 @@ import {
   type StoredSkin,
 } from "../skin-library";
 import { appRuntime } from "../atom-runtime";
-import { abortable } from "../latest-effect";
+import type { Job } from "../latest-effect";
 import { useLocale, useNotificationT } from "@/lib/i18n-react";
 
 export type LibraryState =
@@ -153,6 +153,14 @@ export function useDownloadSkin() {
 }
 
 /**
+ * Library actions from event handlers. They run side by side and finish even
+ * when the component that started them unmounts.
+ */
+const libraryActionAtom = Atom.keepAlive(
+  appRuntime.fn((job: Job) => job, { concurrent: true }),
+);
+
+/**
  * Library events since the listing atom first read them. The subscription
  * ends when nothing reads the listing.
  */
@@ -186,17 +194,10 @@ const listingAtom = Atom.family((client: LibraryClient) =>
         reload: true,
       });
     return get.result(migrationAtom).pipe(
-      Effect.andThen(
-        abortable((signal) =>
-          client.run(
-            withLibrary((l) => l.list),
-            signal,
-          ),
-        ),
-      ),
+      Effect.andThen(client.run(withLibrary((l) => l.list))),
       Effect.match({
         onSuccess: (listing): LibraryState => ({ status: "ready", listing }),
-        onFailure: ({ cause }): LibraryState => ({
+        onFailure: (cause): LibraryState => ({
           status: "unavailable",
           message: errorMessage(cause),
           reload: needsReload(cause),
@@ -236,97 +237,112 @@ export function useSkinLibrary() {
     ? migration.value
     : undefined;
 
+  const run = useAtomSet(libraryActionAtom);
   /**
    * Run one library action from an event handler. A failure shows a toast,
-   * and the result is then undefined.
+   * and `then` does not run.
    */
   const act = useCallback(
     <A, E>(
       action: AnalyticsEvents["skin_library_action_completed"]["action"],
       effect: Effect.Effect<A, E, SkinLibrary>,
-    ): Promise<A | undefined> => {
-      if (!client) return Promise.resolve(undefined);
-      // The rejection also covers a library that could not open.
-      return client
-        .run(
-          effect.pipe(
-            Effect.tap(() =>
-              Effect.sync(() => {
-                void analytics.capture("skin_library_action_completed", {
-                  action,
-                });
-              }),
-            ),
+      then: (result: A) => void = () => {},
+    ) => {
+      // The failure also covers a library that could not open.
+      if (client)
+        run(
+          client.run(effect).pipe(
+            Effect.matchEffect({
+              onSuccess: (result) =>
+                Effect.sync(() => {
+                  void analytics.capture("skin_library_action_completed", {
+                    action,
+                  });
+                  then(result);
+                }),
+              onFailure: (cause) =>
+                Effect.sync(() => {
+                  toast.error(t.error(cause));
+                }),
+            }),
           ),
-        )
-        .catch((cause: unknown) => {
-          toast.error(t.error(cause));
-          return undefined;
-        });
+        );
     },
-    [client, t],
+    [client, run, t],
   );
 
   const actions = {
-    rename: (id: string, name: string) =>
+    rename: (id: string, name: string) => {
       act(
         "rename",
         withLibrary((l) => l.rename(id, name)),
-      ),
-    duplicate: (id: string) =>
+      );
+    },
+    duplicate: (id: string, then?: (copy: StoredSkin) => void) => {
       act(
         "duplicate",
         withLibrary((l) => l.duplicate(id, locale)),
-      ).then((copy) => {
-        if (copy) toast(t("library.skinDuplicated", { name: copy.name }));
-        return copy;
-      }),
-    /** `onRestored` runs after Undo puts the skin back. */
-    remove: (id: string, onRestored?: (skin: StoredSkin) => void) =>
+        (copy) => {
+          toast(t("library.skinDuplicated", { name: copy.name }));
+          then?.(copy);
+        },
+      );
+    },
+    /**
+     * `then` runs after the skin is removed, and `onRestored` after Undo
+     * puts it back.
+     */
+    remove: (
+      id: string,
+      then: (removed: RemovedSkin) => void,
+      onRestored?: (skin: StoredSkin) => void,
+    ) => {
       act(
         "remove",
         withLibrary((l) => l.remove(id)),
-      ).then((removed): RemovedSkin | undefined => {
-        if (!removed) return undefined;
-        toast(t("library.skinRemoved"), {
-          action: {
-            label: t("common.undo"),
-            onClick: () =>
-              void act(
-                "restore",
-                withLibrary((l) => l.restore(removed)).pipe(
-                  Effect.as(removed.skin),
-                ),
-              ).then((skin) => {
-                if (skin) onRestored?.(skin);
-              }),
-          },
-        });
-        return removed;
-      }),
-    revert: (id: string) =>
+        (removed) => {
+          toast(t("library.skinRemoved"), {
+            action: {
+              label: t("common.undo"),
+              onClick: () => {
+                act(
+                  "restore",
+                  withLibrary((l) => l.restore(removed)),
+                  () => onRestored?.(removed.skin),
+                );
+              },
+            },
+          });
+          then(removed);
+        },
+      );
+    },
+    revert: (id: string, then?: (skin: StoredSkin) => void) => {
       act(
         "revert",
         withLibrary((l) => l.revert(id)),
-      ).then((reverted): StoredSkin | undefined => {
-        if (!reverted) return undefined;
-        toast(t("library.skinReverted"), {
-          action: {
-            label: t("common.undo"),
-            onClick: () =>
-              void act(
-                "undo_revert",
-                withLibrary((l) => l.setContent(id, reverted.previous)),
-              ),
-          },
-        });
-        return reverted.skin;
-      }),
-    removeDamaged: (record: DamagedRecord) =>
+        (reverted) => {
+          toast(t("library.skinReverted"), {
+            action: {
+              label: t("common.undo"),
+              onClick: () => {
+                act(
+                  "undo_revert",
+                  withLibrary((l) => l.setContent(id, reverted.previous)),
+                );
+              },
+            },
+          });
+          then?.(reverted.skin);
+        },
+      );
+    },
+    removeDamaged: (record: DamagedRecord) => {
       act(
         "remove_damaged",
         withLibrary((l) => l.removeDamaged(record)),
-      ),
+      );
+    },
   };
 
   return { client, state, migrated, actions };

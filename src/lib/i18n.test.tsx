@@ -281,18 +281,20 @@ test("failure messages keep their keys through Effect and async generation state
     );
     return true;
   });
-  const generation = new StudioGeneration(() => Promise.reject(failure));
+  const generation = new StudioGeneration(() => Effect.fail(failure));
   const file = new File(["png"], "common.cancel.png");
-  await generation.generate(
-    {
-      file,
-      variant: "slim",
-      method: "axolotl",
-      purpose: "skin-url",
-      name: "",
-      capeUuid: "",
-    },
-    { file, variant: "slim" },
+  await Effect.runPromise(
+    generation.generate(
+      {
+        file,
+        variant: "slim",
+        method: "axolotl",
+        purpose: "skin-url",
+        name: "",
+        capeUuid: "",
+      },
+      { file, variant: "slim" },
+    ),
   );
   const state = generation.getSnapshot();
   assert.equal(state.status, "failed");

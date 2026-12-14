@@ -31,7 +31,9 @@ import { legacyDraftJson } from "@/test/skins";
 
 const clients: LibraryClient[] = [];
 afterEach(async () => {
-  await Promise.all(clients.splice(0).map((client) => client.dispose()));
+  await Promise.all(
+    clients.splice(0).map((client) => Effect.runPromise(client.dispose)),
+  );
 });
 
 /** Tabs in one browser share the factory and a broadcast bus. */
@@ -75,11 +77,13 @@ const runIn = <A, E>(
   client: LibraryClient,
   f: (library: SkinLibrary["Service"]) => Effect.Effect<A, E>,
 ) =>
-  client.run(
-    Effect.gen(function* () {
-      const library = yield* SkinLibrary;
-      return yield* f(library);
-    }),
+  Effect.runPromise(
+    client.run(
+      Effect.gen(function* () {
+        const library = yield* SkinLibrary;
+        return yield* f(library);
+      }),
+    ),
   );
 
 async function skinPng(seed: number, variant: SkinVariant = "classic") {
@@ -554,15 +558,17 @@ test("an interrupted write aborts its transaction", async () => {
   await runIn(client, (library) => library.list);
   const content = await prepare(await skinPng(1));
   const controller = new AbortController();
-  const pending = client.run(
-    Effect.gen(function* () {
-      const library = yield* SkinLibrary;
-      return yield* library.add(
-        { name: "Harbor", content, source: { kind: "file" } },
-        { dedupe: false },
-      );
-    }),
-    controller.signal,
+  const pending = Effect.runPromise(
+    client.run(
+      Effect.gen(function* () {
+        const library = yield* SkinLibrary;
+        return yield* library.add(
+          { name: "Harbor", content, source: { kind: "file" } },
+          { dedupe: false },
+        );
+      }),
+    ),
+    { signal: controller.signal },
   );
   controller.abort();
   await failure(pending);

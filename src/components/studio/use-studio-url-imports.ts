@@ -5,7 +5,6 @@ import { analytics } from "@/lib/analytics";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
-import { abortable } from "@/lib/latest-effect";
 import { useSkinGallery } from "@/lib/hooks/use-skin-gallery";
 import { useNotificationT, useT } from "@/lib/i18n-react";
 import type { GallerySkin } from "@/lib/skin-gallery";
@@ -72,8 +71,8 @@ export function useStudioUrlImports(options: {
         });
         const client = options.client;
         const kept = client
-          ? yield* abortable((signal) =>
-              client.run(
+          ? yield* client
+              .run(
                 Effect.gen(function* () {
                   const content = yield* prepareSkinContent(png);
                   return yield* withLibrary((l) =>
@@ -87,9 +86,8 @@ export function useStudioUrlImports(options: {
                     ),
                   );
                 }),
-                signal,
-              ),
-            ).pipe(Effect.option)
+              )
+              .pipe(Effect.option)
           : Option.none();
         if (Option.isSome(kept)) store.selectSkin(kept.value.skin);
         else

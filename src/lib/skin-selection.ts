@@ -251,7 +251,7 @@ export class SkinSelectionStore {
       this.deps.events?.failed?.(token, error);
       this.takeFirstKept(token)?.(false);
     };
-    void this.detection.run(
+    this.detection.start(
       Effect.gen({ self: this }, function* () {
         // An in-memory copy: a later change to the file on disk cannot change
         // what the form shows or sends.
@@ -343,8 +343,8 @@ export class SkinSelectionStore {
     const library = this.deps.library;
     if (!selection?.skinId || !library) return;
     const { token, skinId } = selection;
-    void this.check.run(
-      abortable((signal) => library.run(getSkin(skinId), signal)).pipe(
+    this.check.start(
+      library.run(getSkin(skinId)).pipe(
         Effect.match({
           onSuccess: (skin) => {
             const current = this.state.selection;
@@ -378,38 +378,39 @@ export class SkinSelectionStore {
   }
 
   private touch(id: string) {
-    void this.deps.library
-      ?.run(withLibrary((library) => library.touch(id)))
-      .catch(() => {});
+    const library = this.deps.library;
+    if (library)
+      this.writes.run(
+        library
+          .run(withLibrary((store) => store.touch(id)))
+          .pipe(Effect.ignore),
+      );
   }
 
   private syncVariant(token: number, skinId: string, variant: SkinVariant) {
     const library = this.deps.library;
     if (!library) return;
     this.variantPending = true;
-    void this.variantSync.run(
-      abortable((signal) =>
-        library.run(
-          withLibrary((store) => store.setVariant(skinId, variant)),
-          signal,
+    this.variantSync.start(
+      library
+        .run(withLibrary((store) => store.setVariant(skinId, variant)))
+        .pipe(
+          Effect.match({
+            onSuccess: (skin) => {
+              this.variantPending = false;
+              if (this.state.variant !== variant) return;
+              this.update(token, { revision: skin.revision });
+            },
+            onFailure: (cause) => {
+              this.variantPending = false;
+              if (Schema.is(SkinNotFoundError)(cause))
+                this.update(token, {
+                  keep: { kind: "removed" },
+                  skinId: undefined,
+                });
+            },
+          }),
         ),
-      ).pipe(
-        Effect.match({
-          onSuccess: (skin) => {
-            this.variantPending = false;
-            if (this.state.variant !== variant) return;
-            this.update(token, { revision: skin.revision });
-          },
-          onFailure: ({ cause }) => {
-            this.variantPending = false;
-            if (Schema.is(SkinNotFoundError)(cause))
-              this.update(token, {
-                keep: { kind: "removed" },
-                skinId: undefined,
-              });
-          },
-        }),
-      ),
     );
   }
 
@@ -437,7 +438,7 @@ export class SkinSelectionStore {
             if (linked && this.state.variant !== skin.current.variant)
               this.syncVariant(token, skin.id, this.state.variant);
           },
-          onFailure: ({ cause }) => {
+          onFailure: (cause) => {
             reportKept?.(false);
             this.update(token, {
               keep: {
@@ -458,22 +459,19 @@ const keepFile = (
   file: Blob & { name?: string },
   variant?: SkinVariant,
 ) =>
-  abortable((signal) =>
-    library.run(
-      Effect.gen(function* () {
-        const content = yield* prepareSkinContent(file, variant);
-        const store = yield* SkinLibrary;
-        return yield* store.add(
-          {
-            name: cleanSkinName(file.name ?? "Skin"),
-            content,
-            source: { kind: "file" },
-          },
-          { dedupe: true },
-        );
-      }),
-      signal,
-    ),
+  library.run(
+    Effect.gen(function* () {
+      const content = yield* prepareSkinContent(file, variant);
+      const store = yield* SkinLibrary;
+      return yield* store.add(
+        {
+          name: cleanSkinName(file.name ?? "Skin"),
+          content,
+          source: { kind: "file" },
+        },
+        { dedupe: true },
+      );
+    }),
   );
 
 const getSkin = (id: string) =>

@@ -2,12 +2,7 @@ import { messageFields } from "./messages";
 import { messageKeySchema, messageValuesSchema } from "./messages/schema";
 import { Effect, Schedule, Schema } from "effect";
 import { HttpBody, HttpClientRequest } from "effect/http";
-import {
-  HttpError,
-  type HttpReadOptions,
-  readHttpJson,
-  runHttpEffect,
-} from "./effect-http";
+import { HttpError, type HttpReadOptions, readHttpJson } from "./effect-http";
 import type { SkinVariant } from "./skin";
 import { ensureHttpsTextureUrl } from "./textures";
 
@@ -346,9 +341,3 @@ export const fetchCapeSupportEffect = Effect.fn("MineSkin.capeSupport")(
     };
   },
 );
-// Studio generation consumes a Promise at this boundary.
-export const uploadMineSkinFile = (
-  options: MineSkinUploadOptions,
-  signal?: AbortSignal,
-): Promise<MineSkinCompletedResponse> =>
-  runHttpEffect(uploadMineSkinFileEffect(options), signal);

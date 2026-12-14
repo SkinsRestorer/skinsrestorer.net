@@ -199,13 +199,15 @@ export function StudioLibrary(props: {
   const remove = (id: string) => {
     const index = skins.findIndex((skin) => skin.id === id);
     const next = skins[index + 1] ?? skins[index - 1];
-    void actions
-      .remove(id, (restored) => {
+    actions.remove(
+      id,
+      () => {
+        requestFocus({ target: next?.id ?? EMPTY, gone: id });
+      },
+      (restored) => {
         requestFocus({ target: restored.id, appear: restored.id });
-      })
-      .then((removed) => {
-        if (removed) requestFocus({ target: next?.id ?? EMPTY, gone: id });
-      });
+      },
+    );
   };
 
   return (
@@ -275,22 +277,19 @@ export function StudioLibrary(props: {
             }}
             onRenamed={(name) => {
               setRenaming(null);
-              if (name && name !== skin.name)
-                void actions.rename(skin.id, name);
+              if (name && name !== skin.name) actions.rename(skin.id, name);
             }}
             onSelect={() => {
               props.onSelect(skin);
             }}
-            onDuplicate={() =>
-              void actions.duplicate(skin.id).then((copy) => {
-                if (copy) requestFocus({ target: copy.id, appear: copy.id });
-              })
-            }
-            onRevert={() =>
-              void actions.revert(skin.id).then((reverted) => {
-                if (reverted) props.onReverted(reverted);
-              })
-            }
+            onDuplicate={() => {
+              actions.duplicate(skin.id, (copy) => {
+                requestFocus({ target: copy.id, appear: copy.id });
+              });
+            }}
+            onRevert={() => {
+              actions.revert(skin.id, props.onReverted);
+            }}
             onRemove={() => {
               remove(skin.id);
             }}
@@ -307,7 +306,9 @@ export function StudioLibrary(props: {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => void actions.removeDamaged(record)}
+              onClick={() => {
+                actions.removeDamaged(record);
+              }}
             >
               {t("common.remove")}
             </Button>

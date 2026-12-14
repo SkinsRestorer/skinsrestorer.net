@@ -1,6 +1,6 @@
-import { Clock, Effect, Schema } from "effect";
-import { HttpClientRequest } from "effect/http";
-import { readHttpJson, runHttpEffect } from "./effect-http";
+import { Clock, Effect, Option, Schema, SynchronizedRef } from "effect";
+import { type HttpClient, HttpClientRequest } from "effect/http";
+import { readHttpJson } from "./effect-http";
 import { type SharedCache, workerCache } from "./worker-cache";
 
 const RELEASE_TTL_SECONDS = 120;
@@ -50,7 +50,14 @@ const sharedEntrySchema = Schema.Struct({
  * The result includes its age, so an in-memory copy can expire with the shared
  * entry.
  */
-export const sharedLatestReleaseEffect = (cache: SharedCache | undefined) =>
+interface SharedRelease {
+  readonly release: typeof releaseSchema.Type | null;
+  readonly ageMs: number;
+}
+
+export const sharedLatestReleaseEffect = (
+  cache: SharedCache | undefined,
+): Effect.Effect<SharedRelease, never, HttpClient.HttpClient> =>
   Effect.gen(function* () {
     if (!cache) return { release: yield* latestReleaseEffect, ageMs: 0 };
     const cached = yield* Effect.tryPromise({
@@ -100,21 +107,31 @@ export const sharedLatestReleaseEffect = (cache: SharedCache | undefined) =>
 
 /**
  * Keep the release in memory until the shared entry it came from expires.
- * Concurrent reads share one request.
+ * Concurrent reads share one request. The cache starts with the first read.
  */
-export const cacheLatestRelease = (cache: () => SharedCache | undefined) =>
-  Effect.runSync(
-    Effect.cachedWithTTL(
-      Effect.suspend(() => sharedLatestReleaseEffect(cache())),
-      (exit) =>
-        Math.max(
-          0,
-          RELEASE_TTL_SECONDS * 1000 -
-            (exit._tag === "Success" ? exit.value.ageMs : 0),
-        ),
-    ),
-  ).pipe(Effect.map(({ release }) => release));
+export const cacheLatestRelease = (cache: () => SharedCache | undefined) => {
+  const cached = SynchronizedRef.makeUnsafe(
+    Option.none<Effect.Effect<SharedRelease, never, HttpClient.HttpClient>>(),
+  );
+  return SynchronizedRef.modifyEffect(cached, (current) =>
+    Option.match(current, {
+      onSome: (read) => Effect.succeed([read, current] as const),
+      onNone: () =>
+        Effect.cachedWithTTL(
+          Effect.suspend(() => sharedLatestReleaseEffect(cache())),
+          (exit) =>
+            Math.max(
+              0,
+              RELEASE_TTL_SECONDS * 1000 -
+                (exit._tag === "Success" ? exit.value.ageMs : 0),
+            ),
+        ).pipe(Effect.map((read) => [read, Option.some(read)] as const)),
+    }),
+  ).pipe(
+    Effect.flatten,
+    Effect.map(({ release }) => release),
+  );
+};
 
-const cachedLatestReleaseEffect = cacheLatestRelease(workerCache);
-
-export const getLatestRelease = () => runHttpEffect(cachedLatestReleaseEffect);
+/** The latest release, cached for this Worker isolate. */
+export const latestRelease = cacheLatestRelease(workerCache);

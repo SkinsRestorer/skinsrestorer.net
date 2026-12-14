@@ -1,9 +1,11 @@
 import { errorMessage, type Message } from "@/lib/messages";
 import { Effect } from "effect";
-import { abortable, LatestEffect } from "./latest-effect";
+import type { AppServices } from "./atom-runtime";
+import { LatestEffect } from "./latest-effect";
 import type {
   MineSkinCompletedResponse,
   MineSkinUploadOptions,
+  uploadMineSkinFileEffect,
 } from "./mineskin";
 import { sameGenerationInput, type GenerationInput } from "./skin-selection";
 import {
@@ -34,10 +36,12 @@ export type GenerationState =
       readonly message: Message;
     };
 
+type UploadError = Effect.Error<ReturnType<typeof uploadMineSkinFileEffect>>;
+
+/** Interrupting the upload aborts its request. */
 export type Upload = (
   options: MineSkinUploadOptions,
-  signal: AbortSignal,
-) => Promise<MineSkinCompletedResponse>;
+) => Effect.Effect<MineSkinCompletedResponse, UploadError, AppServices>;
 
 /** Build the command and links from a completed MineSkin response. */
 export function generationResult(
@@ -105,27 +109,35 @@ export class StudioGeneration {
     return sameGenerationInput(state.input, input) ? state : { status: "idle" };
   }
 
+  /**
+   * Start an upload in place of the running one. The effect ends when the
+   * upload ends or a newer request or `cancel` stops it.
+   */
   generate(input: GenerationInput, options: MineSkinUploadOptions) {
-    this.set({ status: "pending", input });
-    return this.task.run(
-      abortable((signal) => this.upload(options, signal)).pipe(
-        Effect.match({
-          onSuccess: (response) => {
-            this.set({
-              status: "done",
-              input,
-              result: generationResult(input, response),
-            });
-          },
-          onFailure: ({ cause }) => {
-            this.set({
-              status: "failed",
-              input,
-              message: errorMessage(cause),
-            });
-          },
-        }),
-      ),
+    return Effect.suspend(() => {
+      this.set({ status: "pending", input });
+      return this.task.run(this.publish(input, options));
+    });
+  }
+
+  private publish(input: GenerationInput, options: MineSkinUploadOptions) {
+    return this.upload(options).pipe(
+      Effect.match({
+        onSuccess: (response) => {
+          this.set({
+            status: "done",
+            input,
+            result: generationResult(input, response),
+          });
+        },
+        onFailure: (cause) => {
+          this.set({
+            status: "failed",
+            input,
+            message: errorMessage(cause),
+          });
+        },
+      }),
     );
   }
 

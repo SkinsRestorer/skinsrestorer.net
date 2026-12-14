@@ -12,6 +12,11 @@ export class PromiseRejection extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("PromiseRejection", { cause: Schema.Unknown }) {}
 
+/** The error of the Promise API underneath, or the Effect's own error. */
+export function rejectionCause(error: unknown) {
+  return Schema.is(PromiseRejection)(error) ? error.cause : error;
+}
+
 /**
  * A Promise read as an Effect. Interrupting the Effect aborts the signal, and
  * a rejection fails with `PromiseRejection`.
@@ -41,14 +46,22 @@ export class LatestEffect {
   private readonly registry = AtomRegistry.make();
   private readonly atom = Atom.keepAlive(appRuntime.fn((job: Job) => job));
 
-  /** Start `job`. The Promise settles when the job ends or is interrupted. */
-  run(job: Job): Promise<void> {
-    const done = Deferred.makeUnsafe<undefined>();
-    this.registry.set(
-      this.atom,
-      job.pipe(Effect.ensuring(Deferred.succeed(done, undefined))),
-    );
-    return done.pipe(Deferred.await, Effect.runPromise);
+  /** Start `job` now, in place of the running one. */
+  start(job: Job) {
+    this.registry.set(this.atom, job);
+  }
+
+  /**
+   * Start `job` in place of the running one. The effect ends when the job
+   * ends or another job or `cancel` interrupts it. Interrupting the effect
+   * stops only the wait; the job keeps running.
+   */
+  run(job: Job) {
+    return Effect.suspend(() => {
+      const done = Deferred.makeUnsafe<undefined>();
+      this.start(job.pipe(Effect.ensuring(Deferred.succeed(done, undefined))));
+      return Deferred.await(done);
+    });
   }
 
   cancel() {

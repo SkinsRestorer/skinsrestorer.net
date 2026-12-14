@@ -1,4 +1,4 @@
-import { Effect, type Layer, ManagedRuntime, Option } from "effect";
+import { Context, Deferred, Effect, Exit, Layer, Option, Scope } from "effect";
 import {
   DRAFT_KEY,
   discardDraft,
@@ -17,52 +17,67 @@ import {
 } from "./skin-library";
 
 /**
- * Run library effects at framework boundaries. One runtime owns the database
- * connection for the page. If the database cannot open, every call fails with
- * the same SkinLibraryError and the page keeps working without it.
+ * The page's library. The database opens on the first `run` and stays open
+ * until `dispose`. If it cannot open, every call fails with the same
+ * SkinLibraryError and the page keeps working without it.
  */
 export interface LibraryClient {
   run: <A, E>(
     effect: Effect.Effect<A, E, SkinLibrary>,
-    signal?: AbortSignal,
-  ) => Promise<A>;
+  ) => Effect.Effect<A, E | SkinLibraryError>;
+  /**
+   * Follow library events. Events arrive once a `run` has opened the
+   * database. The result stops following.
+   */
   subscribe: (listener: (event: LibraryEvent) => void) => () => void;
-  dispose: () => Promise<void>;
+  /** Close the database. */
+  dispose: Effect.Effect<void>;
 }
 
 export function createLibraryClient(
   layer: Layer.Layer<SkinLibrary, SkinLibraryError>,
 ): LibraryClient {
-  const runtime = ManagedRuntime.make(layer);
+  const scope = Scope.makeUnsafe();
+  const opened = Deferred.makeUnsafe<
+    Context.Context<SkinLibrary>,
+    SkinLibraryError
+  >();
+  const listeners = new Set<(event: LibraryEvent) => void>();
+  let opening = false;
+  // The open runs in the client's own fiber, so an interrupted first call
+  // cannot leave the database half open for the calls after it.
+  const open = Effect.gen(function* () {
+    const context = yield* Layer.buildWithScope(layer, scope);
+    const stop = Context.get(context, SkinLibrary).subscribe((event) => {
+      for (const listener of listeners) listener(event);
+    });
+    yield* Scope.addFinalizer(scope, Effect.sync(stop));
+    return context;
+  });
+  const library = Effect.suspend(() => {
+    if (opening) return Deferred.await(opened);
+    opening = true;
+    return Deferred.into(open, opened).pipe(
+      Effect.forkIn(scope),
+      Effect.andThen(Deferred.await(opened)),
+    );
+  });
   return {
-    run: (effect, signal) =>
-      runtime.runPromise(effect, { signal }).catch((cause: unknown) => {
-        signal?.throwIfAborted();
-        throw cause;
-      }),
+    run: (effect) =>
+      library.pipe(
+        Effect.flatMap((context) => Effect.provideContext(effect, context)),
+      ),
     subscribe: (listener) => {
-      let active = true;
-      let unsubscribe: (() => void) | undefined;
-      runtime
-        .runPromise(
-          Effect.gen(function* () {
-            const library = yield* SkinLibrary;
-            return library.subscribe(listener);
-          }),
-        )
-        .then(
-          (stop) => {
-            if (active) unsubscribe = stop;
-            else stop();
-          },
-          () => {},
-        );
+      // A wrapper keeps two subscriptions of one listener apart.
+      const entry = (event: LibraryEvent) => {
+        listener(event);
+      };
+      listeners.add(entry);
       return () => {
-        active = false;
-        unsubscribe?.();
+        listeners.delete(entry);
       };
     },
-    dispose: () => runtime.dispose(),
+    dispose: Effect.suspend(() => Scope.close(scope, Exit.void)),
   };
 }
 
@@ -151,26 +166,24 @@ export const migrateLegacyDraft = Effect.fn("SkinLibrary.migrateLegacyDraft")(
     if (draft.status !== "found") return result("none");
     const id = `draft-${yield* textHash(raw)}`;
     const name = options.name(draft.updatedAt);
-    const { created } = yield* abortable(() =>
-      client.run(
-        Effect.gen(function* () {
-          const library = yield* SkinLibrary;
-          const png = yield* exportSkinPng(draft.document.pixels);
-          const content = yield* prepareSkinContent(
-            new Blob([png], { type: "image/png" }),
-            draft.document.variant,
-          );
-          return yield* library.migrate({
-            id,
-            createdAt: draft.updatedAt,
-            skin: {
-              name,
-              content,
-              source: { kind: "migrated-draft" },
-            },
-          });
-        }),
-      ),
+    const { created } = yield* client.run(
+      Effect.gen(function* () {
+        const library = yield* SkinLibrary;
+        const png = yield* exportSkinPng(draft.document.pixels);
+        const content = yield* prepareSkinContent(
+          new Blob([png], { type: "image/png" }),
+          draft.document.variant,
+        );
+        return yield* library.migrate({
+          id,
+          createdAt: draft.updatedAt,
+          skin: {
+            name,
+            content,
+            source: { kind: "migrated-draft" },
+          },
+        });
+      }),
     );
     // The migrated snapshot is safe; leave the legacy draft if unreadable.
     const current = Option.liftThrowable(() => storage?.getItem(DRAFT_KEY))();

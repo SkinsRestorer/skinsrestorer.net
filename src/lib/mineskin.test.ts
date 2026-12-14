@@ -7,11 +7,13 @@ import {
   fetchCapeSupportEffect,
   fetchMineSkinSupportedCapesEffect,
   type MineSkinUploadOptions,
-  uploadMineSkinFile,
   uploadMineSkinFileEffect,
 } from "./mineskin";
 import { required } from "./utils";
 import { mockFetch, provideFetch } from "@/test/fakes";
+
+const uploadMineSkinFile = (options: MineSkinUploadOptions) =>
+  runHttpEffect(uploadMineSkinFileEffect(options));
 
 const skin = {
   uuid: "skin-id",

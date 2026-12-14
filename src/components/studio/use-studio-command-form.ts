@@ -1,13 +1,18 @@
 import type { MessageKey } from "@/lib/messages";
 
+import { useAtomSet } from "@effect/atom-react";
 import { useForm, useSelector } from "@tanstack/react-form";
+import { Clock, Effect } from "effect";
+import { Atom } from "effect/reactivity";
 import { analytics } from "@/lib/analytics";
+import { appRuntime } from "@/lib/atom-runtime";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { useIsomorphicLayoutEffect } from "@/hooks/use-isomorphic-layout-effect";
 import { useCapeAccess } from "@/lib/hooks/use-cape-access";
 import { useStudioGeneration } from "@/lib/hooks/use-studio-generation";
 import { useT } from "@/lib/i18n-react";
+import type { MineSkinUploadOptions } from "@/lib/mineskin";
 import type { SkinVariant } from "@/lib/skin";
 import type { GenerationInput, SelectedSkin } from "@/lib/skin-selection";
 import {
@@ -15,6 +20,7 @@ import {
   type StudioEntry,
   type StudioPurpose,
 } from "@/lib/studio";
+import type { StudioGeneration } from "@/lib/studio-generation";
 import {
   defaultStudioOptions,
   NO_CAPE_VALUE,
@@ -23,6 +29,44 @@ import {
   uploadRoute,
   type StudioOptions,
 } from "@/lib/studio-options";
+
+interface Submission {
+  readonly generation: StudioGeneration;
+  readonly input: GenerationInput;
+  readonly upload: MineSkinUploadOptions;
+  readonly method: ReturnType<typeof normalizeStudioOptions>["method"];
+  readonly entry: StudioEntry;
+  readonly fromEditor: boolean;
+}
+
+/**
+ * Upload one submission and measure the funnel. It stays alive, so leaving
+ * the page still reports the stopped upload.
+ */
+const submitAtom = Atom.keepAlive(
+  appRuntime.fn(
+    Effect.fn("StudioCommandForm.submit")(function* (submission: Submission) {
+      const { generation, input, upload } = submission;
+      const started = yield* Clock.currentTimeMillis;
+      yield* generation.generate(input, upload);
+      const outcome = generation.for(input).status;
+      const ended = yield* Clock.currentTimeMillis;
+      // Measures the upload funnel; "idle" means the visitor stopped waiting.
+      void analytics.capture("skin_command_generated", {
+        outcome: outcome === "idle" ? "stopped" : outcome,
+        command: input.purpose,
+        method: submission.method,
+        cape: upload.capeUuid !== undefined,
+        page: submission.entry,
+        duration_ms: Math.round(ended - started),
+      });
+      if (submission.fromEditor && outcome === "done")
+        void analytics.capture("editor_handoff_completed", {
+          target: input.purpose === "createcustom" ? "generator" : "upload",
+        });
+    }),
+  ),
+);
 
 /**
  * The options form of the selected skin's command and its generation.
@@ -44,8 +88,9 @@ export function useStudioCommandForm(props: {
   const generation = useStudioGeneration();
   const fixed = fixedPurpose(props.entry, props.intent);
   const purposeRef = useRef<StudioPurpose>("skin-url");
-  const submitRef = useRef<(options: StudioOptions) => Promise<void>>(
-    async () => {},
+  const runSubmit = useAtomSet(submitAtom, { mode: "promise" });
+  const submitRef = useRef<(options: StudioOptions) => Promise<void>>(() =>
+    Promise.resolve(),
   );
   const form = useForm({
     defaultValues: defaultStudioOptions,
@@ -148,33 +193,23 @@ export function useStudioCommandForm(props: {
 
   // The button submits the native form, so Enter in a field works too.
   // Nothing uploads before this, and a failure is never sent again on its own.
-  const submit = async (value: StudioOptions) => {
+  const submit = (value: StudioOptions) => {
     const chosen = normalizeStudioOptions(value, purpose);
-    if (!input || pendingGallery) return;
+    if (!input || pendingGallery) return Promise.resolve();
     const exact: GenerationInput = { ...input, ...chosen, purpose };
-    const fromEditor = current?.origin === "editor";
-    const route = uploadRoute(chosen);
-    const started = performance.now();
-    await generation.generate(exact, {
-      file: exact.file,
-      variant: exact.variant,
-      name: exact.name || undefined,
-      ...route,
-    });
-    const outcome = generation.for(exact).status;
-    // Measures the upload funnel; "idle" means the visitor stopped waiting.
-    void analytics.capture("skin_command_generated", {
-      outcome: outcome === "idle" ? "stopped" : outcome,
-      command: purpose,
+    return runSubmit({
+      generation,
+      input: exact,
+      upload: {
+        file: exact.file,
+        variant: exact.variant,
+        name: exact.name || undefined,
+        ...uploadRoute(chosen),
+      },
       method: chosen.method,
-      cape: route.capeUuid !== undefined,
-      page: props.entry,
-      duration_ms: Math.round(performance.now() - started),
+      entry: props.entry,
+      fromEditor: current?.origin === "editor",
     });
-    if (fromEditor && outcome === "done")
-      void analytics.capture("editor_handoff_completed", {
-        target: purpose === "createcustom" ? "generator" : "upload",
-      });
   };
 
   useIsomorphicLayoutEffect(() => {

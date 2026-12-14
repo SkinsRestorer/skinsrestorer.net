@@ -96,8 +96,18 @@ import { SKIN_SIZE, type SkinLayer } from "@/lib/skin-regions";
 import { useT } from "@/lib/i18n-react";
 import { appRuntime } from "@/lib/atom-runtime";
 import { downloadSkinEffect } from "@/lib/hooks/use-skin-library";
+import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
+import type { Job } from "@/lib/latest-effect";
 import { useRecentColors } from "@/lib/hooks/use-recent-colors";
 import { cn } from "@/lib/utils";
+
+/**
+ * Saves and draft writes. They run side by side and finish even when the
+ * editor closes, and each starts before the handler returns.
+ */
+const sessionJobAtom = Atom.keepAlive(
+  appRuntime.fn((job: Job) => job, { concurrent: true }),
+);
 
 /** An open menu, list, or dialog handles Escape before the editor does. */
 /**
@@ -258,19 +268,22 @@ export function StudioEditor(props: {
     [issues, highlight],
   );
 
-  const statusTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const showStatus = useCallback((message: Message) => {
-    setStatus(message);
-    clearTimeout(statusTimer.current);
-    statusTimer.current = setTimeout(() => {
-      setStatus("");
-    }, 6000);
-  }, []);
-  useEffect(
-    () => () => {
-      clearTimeout(statusTimer.current);
+  // The status clears after a while, or when the editor closes.
+  const statusTimer = useLatestEffect();
+  const showStatus = useCallback(
+    (message: Message) => {
+      setStatus(message);
+      statusTimer.run(
+        Effect.sleep("6 seconds").pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              setStatus("");
+            }),
+          ),
+        ),
+      );
     },
-    [],
+    [statusTimer],
   );
 
   const exit = useCallback(() => {
@@ -287,8 +300,11 @@ export function StudioEditor(props: {
 
   // Drafts survive a closed tab. The browser may stop the page right after
   // these events, so the draft write starts before the handler returns.
+  const runSession = useAtomSet(sessionJobAtom);
   useEffect(() => {
-    const flush = () => void session.flushNow();
+    const flush = () => {
+      runSession(session.flushNow());
+    };
     const hidden = () => {
       if (document.visibilityState === "hidden") flush();
     };
@@ -298,7 +314,7 @@ export function StudioEditor(props: {
       window.removeEventListener("pagehide", flush);
       document.removeEventListener("visibilitychange", hidden);
     };
-  }, [session]);
+  }, [session, runSession]);
 
   // Back, links, and URL changes ask first while there are unsaved changes.
   // The Studio's own navigations that keep the work skip this blocker.
@@ -402,7 +418,6 @@ export function StudioEditor(props: {
   };
   useHotkeys(
     [
-      // oxlint-disable-next-line react-hooks-js/refs -- Building the hotkey definitions only stores callbacks. The timer ref is accessed on keypress.
       ...toolCommands.flatMap((command) =>
         run(command, () => {
           // S on the active Shade tool switches between lighten and darken,
@@ -546,36 +561,75 @@ export function StudioEditor(props: {
         : { kind: result.kind },
     );
   };
-  const save = async (replace = false) => {
+  const save = (replace = false) => {
     // Nothing changed: keep the exact selected file.
     if (!props.isNew && !work.dirty) {
       exit();
       return;
     }
-    handle(await session.save({ replace }), "save");
+    runSession(
+      session.save({ replace }).pipe(
+        Effect.flatMap((result) =>
+          Effect.sync(() => {
+            handle(result, "save");
+          }),
+        ),
+      ),
+    );
   };
-  const saveCopy = async () => {
-    handle(await session.saveCopy(), "copy");
+  const saveCopy = () => {
+    runSession(
+      session.saveCopy().pipe(
+        Effect.flatMap((result) =>
+          Effect.sync(() => {
+            handle(result, "copy");
+          }),
+        ),
+      ),
+    );
   };
-  const saveUnkept = async () => {
-    handle(await session.save({ keep: false }), "save");
+  const saveUnkept = () => {
+    runSession(
+      session.save({ keep: false }).pipe(
+        Effect.flatMap((result) =>
+          Effect.sync(() => {
+            handle(result, "save");
+          }),
+        ),
+      ),
+    );
   };
-  const discardAndLeave = async () => {
-    await session.discard();
-    leave();
+  const discardAndLeave = () => {
+    runSession(
+      session.discard().pipe(
+        Effect.flatMap(() =>
+          Effect.sync(() => {
+            leave();
+          }),
+        ),
+      ),
+    );
   };
-  const keepDraftAndLeave = async () => {
-    if (await session.flush()) {
-      leave();
-      return;
-    }
-    // The draft was not written, for example because storage is full.
-    // Stay open so the work is not lost, and offer the PNG instead.
-    const { drafts } = session.getSnapshot();
-    setConfirm({
-      kind: "draftFailed",
-      message: drafts.kind === "off" ? drafts.message : "",
-    });
+  const keepDraftAndLeave = () => {
+    runSession(
+      session.flush().pipe(
+        Effect.flatMap((kept) =>
+          Effect.sync(() => {
+            if (kept) {
+              leave();
+              return;
+            }
+            // The draft was not written, for example because storage is full.
+            // Stay open so the work is not lost, and offer the PNG instead.
+            const { drafts } = session.getSnapshot();
+            setConfirm({
+              kind: "draftFailed",
+              message: drafts.kind === "off" ? drafts.message : "",
+            });
+          }),
+        ),
+      ),
+    );
   };
 
   const convertArms = () => {
@@ -836,7 +890,9 @@ export function StudioEditor(props: {
             ref={saveButton}
             className="max-sm:hidden"
             disabled={work.busy}
-            onClick={() => void save()}
+            onClick={() => {
+              save();
+            }}
           >
             {props.isNew ? t("common.saveLibrary") : t("studio.saveChanges")}
           </Button>
@@ -846,7 +902,9 @@ export function StudioEditor(props: {
                 variant="outline"
                 className="flex-1"
                 disabled={work.busy}
-                onClick={() => void saveCopy()}
+                onClick={() => {
+                  saveCopy();
+                }}
               >
                 {t("common.saveCopy")}
               </Button>
@@ -956,7 +1014,9 @@ export function StudioEditor(props: {
             size="lg"
             className="ml-auto"
             disabled={work.busy}
-            onClick={() => void save()}
+            onClick={() => {
+              save();
+            }}
           >
             {props.isNew ? t("common.saveLibrary") : t("studio.saveChanges")}
           </Button>
@@ -978,23 +1038,23 @@ export function StudioEditor(props: {
               draftsOff={draftsOff}
               onCopy={() => {
                 setConfirm(null);
-                void saveCopy();
+                saveCopy();
               }}
               onReplace={() => {
                 setConfirm(null);
-                void save(true);
+                save(true);
               }}
               onUnkept={() => {
                 setConfirm(null);
-                void saveUnkept();
+                saveUnkept();
               }}
               onDiscard={() => {
                 setConfirm(null);
-                void discardAndLeave();
+                discardAndLeave();
               }}
               onKeepDraft={() => {
                 setConfirm(null);
-                void keepDraftAndLeave();
+                keepDraftAndLeave();
               }}
               onDownload={() => {
                 setConfirm(null);
