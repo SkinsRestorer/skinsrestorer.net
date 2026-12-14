@@ -25,7 +25,7 @@ import {
 } from "./messages";
 import { getPageHead } from "./seo";
 import { StudioGeneration } from "./studio-generation";
-import { Effect, Record } from "effect";
+import { Array as Arr, Effect, Order, Record } from "effect";
 import { effectTest } from "@/tests/effect-test";
 
 const noop = () => {};
@@ -167,12 +167,15 @@ test("untranslated docs use the English canonical and never claim a missing tran
 });
 
 const placeholders = (text: string) =>
-  [...text.matchAll(/\{(\w+)\}/gu)].map(([, name = ""]) => name).toSorted();
+  Arr.sort(
+    [...text.matchAll(/\{(\w+)\}/gu)].map(([, name = ""]) => name),
+    Order.String,
+  );
 
 test("translation catalogs keep every message and interpolation parameter in each locale", () => {
-  const keys = Record.keys(catalogs.en).toSorted();
+  const keys = Arr.sort(Record.keys(catalogs.en), Order.String);
   for (const catalog of Record.values(catalogs)) {
-    assert.deepEqual(Record.keys(catalog).toSorted(), keys);
+    assert.deepEqual(Arr.sort(Record.keys(catalog), Order.String), keys);
     for (const [message, value] of Record.toEntries(catalog)) {
       assert.ok(value.trim(), message);
       assert.ok(isMessageKey(message), message);

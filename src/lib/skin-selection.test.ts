@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Array as Arr, Effect, Order } from "effect";
 import assert from "node:assert/strict";
 import { IDBFactory } from "fake-indexeddb";
 import type { SkinVariant } from "./skin";
@@ -358,10 +358,13 @@ effectTest(
       assert.deepEqual(imported, [[2, 1]]);
       assert.equal(store.getSnapshot().selection?.name, "a");
       const listing = yield* client.run(withLibrary((l) => l.list));
-      assert.deepEqual(listing.skins.map((skin) => skin.name).toSorted(), [
-        "a",
-        "b",
-      ]);
+      assert.deepEqual(
+        Arr.sort(
+          listing.skins.map((skin) => skin.name),
+          Order.String,
+        ),
+        ["a", "b"],
+      );
       store.dispose();
     }),
 );

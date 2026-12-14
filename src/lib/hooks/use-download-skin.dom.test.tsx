@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
+import { Array as Arr, Order } from "effect";
 import { act, useEffect } from "react";
 import { render, registerDom } from "@/test/dom";
 import { skinFileName } from "../skin-library";
@@ -94,5 +95,8 @@ test("downloads finish and release their URLs after the component unmounts", asy
   view.unmount();
   await settle();
   assert.equal(browser.clicks.length, 2);
-  assert.deepEqual(browser.revoked.toSorted(), ["blob:skin-1", "blob:skin-2"]);
+  assert.deepEqual(Arr.sort(browser.revoked, Order.String), [
+    "blob:skin-1",
+    "blob:skin-2",
+  ]);
 });

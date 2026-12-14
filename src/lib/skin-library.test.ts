@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Effect, Exit, Fiber, type Layer, Schema, type Scope } from "effect";
+import {
+  Array as Arr,
+  Effect,
+  Exit,
+  Fiber,
+  type Layer,
+  Order,
+  Schema,
+  type Scope,
+} from "effect";
 import { IDBFactory } from "fake-indexeddb";
 import { encodePngSync } from "./png";
 import { createTemplate, exportSkinPng, pixelOffset } from "./skin-document";
@@ -332,10 +341,13 @@ effectTest(
       yield* runIn(a, (library) => library.saveSession(draftA));
       yield* runIn(b, (library) => library.saveSession(draftB));
       const both = yield* runIn(b, (library) => library.list);
-      assert.deepEqual(both.sessions.map((session) => session.id).toSorted(), [
-        "a",
-        "b",
-      ]);
+      assert.deepEqual(
+        Arr.sort(
+          both.sessions.map((session) => session.id),
+          Order.String,
+        ),
+        ["a", "b"],
+      );
 
       // Tab B changes only the model. Tab A's save must not silently win.
       yield* runIn(b, (library) => library.setVariant(skin.id, "slim"));
@@ -684,7 +696,7 @@ effectTest("the old editor draft migrates once, even from two tabs", () =>
       ],
       { concurrency: "unbounded" },
     );
-    assert.deepEqual([first.status, other.status].toSorted(), [
+    assert.deepEqual(Arr.sort([first.status, other.status], Order.String), [
       "migrated",
       "none",
     ]);
@@ -731,7 +743,10 @@ effectTest(
       listing = yield* runIn(client, (library) => library.list);
       assert.equal(listing.skins.length, 2);
       assert.deepEqual(
-        listing.skins.map((skin) => skin.current.variant).toSorted(),
+        Arr.sort(
+          listing.skins.map((skin) => skin.current.variant),
+          Order.String,
+        ),
         ["classic", "slim"],
       );
     }),

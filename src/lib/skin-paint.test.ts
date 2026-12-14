@@ -24,7 +24,7 @@ import {
   skinRegions,
 } from "./skin-regions";
 import { required } from "./utils";
-import { Number as Num } from "effect";
+import { Array as Arr, Number as Num, Order } from "effect";
 
 function settings(overrides: Partial<PaintSettings> = {}): PaintSettings {
   return {
@@ -40,8 +40,7 @@ const xy = (index: number): [number, number] => [
   index % SKIN_SIZE,
   Math.floor(index / SKIN_SIZE),
 ];
-const byPoint = (a: readonly [number, number], b: readonly [number, number]) =>
-  a[0] - b[0] || a[1] - b[1];
+const byPoint = Order.Tuple([Num.Order, Num.Order]);
 
 for (const variant of ["classic", "slim"] as const) {
   test(`${variant} mirror maps every used pixel to its counterpart face and back`, () => {
@@ -132,15 +131,19 @@ test("a mirrored brush is the reflection of the clipped square, with each pixel 
     10,
   );
   assert.deepEqual(
-    overlap.map((index) => xy(index)).toSorted(byPoint),
-    (
+    Arr.sort(
+      overlap.map((index) => xy(index)),
+      byPoint,
+    ),
+    Arr.sort(
       [
         [11, 9],
         [11, 10],
         [12, 9],
         [12, 10],
-      ] satisfies [number, number][]
-    ).toSorted(byPoint),
+      ] satisfies [number, number][],
+      byPoint,
+    ),
   );
   // Size 3 at x 12 covers 11–13 and mirrors to 10–12: four columns, no repeats.
   const wide = brushPixels(
@@ -151,7 +154,7 @@ test("a mirrored brush is the reflection of the clipped square, with each pixel 
   );
   assert.equal(new Set(wide).size, wide.length);
   assert.deepEqual(
-    [...new Set(wide.map((i) => xy(i)[0]))].toSorted(Num.Order),
+    Arr.sort(new Set(wide.map((i) => xy(i)[0])), Num.Order),
     [10, 11, 12, 13],
   );
   // Right arm front (44..47, 20..31) mirrors to the left arm front (36..39, 52..63).

@@ -577,10 +577,10 @@
     },
     {
       // Tests run in Bun, and the server entry runs in Cloudflare Workers.
+      // Both have the static Response.json method.
       "files": ["src/**/*.test.{ts,tsx}", "src/server.ts"],
       "rules": {
-        "unicorn/prefer-response-static-json": "error",
-        "eslint/no-restricted-properties": "off"
+        "unicorn/prefer-response-static-json": "error"
       }
     },
     {

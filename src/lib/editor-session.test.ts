@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { Effect, Fiber } from "effect";
+import { Array as Arr, Effect, Fiber, Order } from "effect";
 import { IDBFactory } from "fake-indexeddb";
 import {
   EditorSession,
@@ -854,7 +854,10 @@ effectTest("continuing a draft that is gone drops it from the list", () =>
     const continueDraftB = yield* begin(b.session.continueDraft(recovered));
     const continueDraftB2 = yield* begin(b.session.continueDraft(recovered));
     const results = yield* Fiber.joinAll([continueDraftB, continueDraftB2]);
-    assert.deepEqual(results.toSorted(), ["continued", "superseded"]);
+    assert.deepEqual(Arr.sort(results, Order.String), [
+      "continued",
+      "superseded",
+    ]);
     const listing = yield* list(bLibrary);
     assert.deepEqual(
       listing.sessions.map((entry) => entry.id),
