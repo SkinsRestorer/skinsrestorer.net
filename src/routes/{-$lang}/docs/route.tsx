@@ -1,11 +1,13 @@
 import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { createIsomorphicFn } from "@tanstack/react-start";
+import { Effect } from "effect";
 import { deserializePageTree } from "fumadocs-core/source/client";
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
 import { useSidebar } from "fumadocs-ui/layouts/docs/slots/sidebar";
 import { useEffect, useMemo } from "react";
 import { LegalNav } from "@/components/site-footer";
 import type { SerializedDocsTree } from "@/lib/docs-tree";
+import { runHttpEffect } from "@/lib/effect-http";
 import { getBaseOptions } from "@/lib/layout-options";
 import { isLocale, type Locale } from "@/lib/i18n";
 import { useLocale } from "@/lib/i18n-react";
@@ -13,21 +15,22 @@ import { useLocale } from "@/lib/i18n-react";
 // The browser reads the prerendered tree file, so docs pages and their
 // metadata snapshots do not each carry a copy of the sidebar.
 const loadDocsTree = createIsomorphicFn()
-  .server(
-    async (
-      locale: Locale,
-      _signal: AbortSignal,
-    ): Promise<SerializedDocsTree> => {
-      const { serializeDocsTree } = await import("@/lib/source");
-      return serializeDocsTree(locale);
-    },
+  .server((locale: Locale, _signal: AbortSignal): Promise<SerializedDocsTree> =>
+    runHttpEffect(
+      Effect.promise(() => import("@/lib/source")).pipe(
+        Effect.flatMap(({ serializeDocsTree }) =>
+          Effect.promise(() => serializeDocsTree(locale)),
+        ),
+      ),
+    ),
   )
   // The build writes this file from serializeDocsTree. Effect loads with
   // the first client navigation, not with every docs page.
-  .client(async (locale: Locale, signal: AbortSignal) => {
-    const { readDocsTree } = await import("@/lib/docs-tree");
-    return readDocsTree(locale, signal);
-  });
+  .client((locale: Locale, signal: AbortSignal) =>
+    import("@/lib/docs-tree").then(({ readDocsTree }) =>
+      readDocsTree(locale, signal),
+    ),
+  );
 
 export const Route = createFileRoute("/{-$lang}/docs")({
   // The tree changes only with a deploy. Load it once per locale and keep the
