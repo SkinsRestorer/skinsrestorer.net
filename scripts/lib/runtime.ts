@@ -17,10 +17,11 @@ import {
   Deferred,
   Effect,
   Exit,
-  Fiber,
   Layer,
+  Runtime,
   Schema,
 } from "effect";
+import { Digest } from "effect/crypto";
 import type { HttpClient } from "effect/http";
 import { httpClientLayer } from "../../src/lib/effect-http";
 
@@ -57,11 +58,15 @@ export const nodeFiles = {
   readBytes: (file: string | URL) =>
     toolOperation("read file", () => readFile(file)),
   list: (directory: string) =>
-    toolOperation("list directory", async () =>
-      (await readdir(directory, { withFileTypes: true })).map((entry) => ({
-        name: entry.name,
-        directory: entry.isDirectory(),
-      })),
+    toolOperation("list directory", () =>
+      readdir(directory, { withFileTypes: true }),
+    ).pipe(
+      Effect.map((entries) =>
+        entries.map((entry) => ({
+          name: entry.name,
+          directory: entry.isDirectory(),
+        })),
+      ),
     ),
   exists: (file: string) =>
     Effect.tryPromise({
@@ -176,44 +181,69 @@ export const runChild = Effect.fn("Docs.runChild")(function* (
 const interruptSignals = ["SIGINT", "SIGTERM"] as const;
 const signalExitCodes = { SIGINT: 130, SIGTERM: 143 } as const;
 
+type InterruptSignal = (typeof interruptSignals)[number];
+
+/** Report a failed check through the exit code without failing the program. */
+export const failExitCode = Effect.sync(() => {
+  process.exitCode = 1;
+});
+
 /**
- * Run a script's main program. SIGINT and SIGTERM interrupt the program and
- * wait for its finalizers, so temporary directories and child processes are
- * cleaned up before the process exits. A second signal exits immediately.
+ * SIGINT and SIGTERM interrupt the main fiber, and a second signal exits
+ * immediately. The exit code reports the first signal once the program's
+ * finalizers have finished.
  */
-export async function runTool<A, E>(
-  program: Effect.Effect<A, E, ToolFiles | HttpClient.HttpClient>,
-  report: (value: A) => void,
-) {
-  const fiber = Effect.runFork(
-    program.pipe(Effect.provide([toolFilesLayer, httpClientLayer])),
-  );
-  let received: (typeof interruptSignals)[number] | undefined;
+const runToolMain = Runtime.makeRunMain(({ fiber }) => {
+  let received: InterruptSignal | undefined;
   const handlers = interruptSignals.map((signal) => {
     const handler = () => {
       if (received) {
         process.exit(signalExitCodes[signal]);
       }
       received = signal;
-      fiber.pipe(Fiber.interrupt, Effect.runFork);
+      fiber.interruptUnsafe();
     };
     process.on(signal, handler);
     return () => {
       process.off(signal, handler);
     };
   });
-  const exit = await fiber.pipe(Fiber.await, Effect.runPromise);
-  for (const remove of handlers) remove();
+  fiber.addObserver((exit) => {
+    for (const remove of handlers) remove();
+    if (Exit.isSuccess(exit)) return;
+    process.exitCode =
+      received && Cause.hasInterruptsOnly(exit.cause)
+        ? signalExitCodes[received]
+        : 1;
+  });
+});
 
-  if (Exit.isSuccess(exit)) {
-    report(exit.value);
-  } else if (received && Cause.hasInterruptsOnly(exit.cause)) {
-    process.exitCode = signalExitCodes[received];
-  } else {
-    const cause = Cause.squash(exit.cause);
-    await Effect.runPromise(
-      Console.error(cause instanceof Error ? cause.message : String(cause)),
-    );
-    process.exitCode = 1;
-  }
+const errorText = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
+
+/**
+ * Run a script's main program and report its value. Interruption waits for
+ * the program's finalizers, so temporary directories and child processes are
+ * cleaned up before the process exits.
+ */
+export function runTool<A, E>(
+  program: Effect.Effect<
+    A,
+    E,
+    ToolFiles | HttpClient.HttpClient | Digest.Digest
+  >,
+  report: (value: A) => Effect.Effect<void>,
+) {
+  runToolMain(
+    program.pipe(
+      Effect.flatMap(report),
+      Effect.tapCause((cause) =>
+        Cause.hasInterruptsOnly(cause)
+          ? Effect.void
+          : cause.pipe(Cause.squash, errorText, Console.error),
+      ),
+      Effect.provide([toolFilesLayer, httpClientLayer, Digest.layerWebCrypto]),
+    ),
+    { disableErrorReporting: true },
+  );
 }

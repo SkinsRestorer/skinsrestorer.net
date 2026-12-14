@@ -1,15 +1,16 @@
-import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { join, relative } from "node:path";
 import { blurhashToDataUri } from "@unpic/placeholder";
 import { encode } from "blurhash";
 import { Effect, Record, Schema } from "effect";
+import { Digest } from "effect/crypto";
 import sharp from "sharp";
 import type { StaticImageManifest } from "../../src/lib/static-images";
 import {
   nodeFiles,
   ToolFiles,
   toolOperation as operation,
+  toolTry,
   walkFiles,
 } from "./runtime";
 
@@ -54,6 +55,7 @@ export function generateStaticImages({
       })
       .toSorted();
     yield* makeDirectory(output);
+    const digest = yield* Digest.Digest;
     const generated = new Set<string>();
     const entries = yield* Effect.forEach(
       files,
@@ -85,37 +87,36 @@ export function generateStaticImages({
           )
             return [source, metadata] as const;
 
-          const opaque = yield* operation(
+          const stats = yield* operation(
             `inspect transparency: ${source}`,
-            async () => (await sharp(bytes).stats()).isOpaque,
+            () => sharp(bytes).stats(),
           );
-          if (opaque) {
-            metadata.background = yield* operation(
-              `generate placeholder: ${source}`,
-              async () => {
-                const { data, info: pixels } = await sharp(bytes)
-                  .rotate()
-                  .resize(32, 32, { fit: "inside", withoutEnlargement: true })
-                  .ensureAlpha()
-                  .raw()
-                  .toBuffer({ resolveWithObject: true });
-                return blurhashToDataUri(
-                  encode(
-                    new Uint8ClampedArray(data),
-                    pixels.width,
-                    pixels.height,
-                    4,
-                    3,
-                  ),
-                );
-              },
+          if (stats.isOpaque) {
+            const placeholder = `generate placeholder: ${source}`;
+            const { data, info: pixels } = yield* operation(placeholder, () =>
+              sharp(bytes)
+                .rotate()
+                .resize(32, 32, { fit: "inside", withoutEnlargement: true })
+                .ensureAlpha()
+                .raw()
+                .toBuffer({ resolveWithObject: true }),
+            );
+            metadata.background = yield* toolTry(placeholder, () =>
+              blurhashToDataUri(
+                encode(
+                  new Uint8ClampedArray(data),
+                  pixels.width,
+                  pixels.height,
+                  4,
+                  3,
+                ),
+              ),
             );
           }
-          const hash = createHash("sha256")
-            .update(bytes)
-            .update("static-webp-v1-quality85")
-            .digest("hex")
-            .slice(0, 20);
+          const hash = (yield* digest.digestHex(
+            Digest.sha256,
+            Buffer.concat([bytes, Buffer.from("static-webp-v1-quality85")]),
+          )).slice(0, 20);
           const sizes = [
             ...new Set([
               ...widths.filter((size) => size < width),

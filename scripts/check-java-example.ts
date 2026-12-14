@@ -59,10 +59,8 @@ export const checkJavaExample = Effect.fn("Docs.checkJavaExample")(
   },
 );
 if (import.meta.main)
-  await runTool(checkJavaExample(), () => {
-    Effect.runSync(
-      Console.log(
-        "Compiled and packaged the documentation's complete Java example.",
-      ),
-    );
-  });
+  runTool(checkJavaExample(), () =>
+    Console.log(
+      "Compiled and packaged the documentation's complete Java example.",
+    ),
+  );

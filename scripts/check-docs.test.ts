@@ -1,8 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { websiteSourceHash } from "./check-docs";
+import { Effect } from "effect";
+import { Digest } from "effect/crypto";
+import { websiteSourceHash as hashSource } from "./check-docs";
 
-test("website source hashes ignore formatting, comments, and types", () => {
+const websiteSourceHash = (source: string) =>
+  Effect.runPromise(
+    hashSource(source).pipe(Effect.provide(Digest.layerWebCrypto)),
+  );
+
+test("website source hashes ignore formatting, comments, and types", async () => {
   const original = `import { load } from "./load";
 // Load the skin.
 export function Skin({ id }: { id: string }) {
@@ -19,29 +26,36 @@ export function Skin({id}) {
   )
 }
 `;
-  assert.equal(websiteSourceHash(original), websiteSourceHash(formatted));
   assert.equal(
-    websiteSourceHash(original.replaceAll("\n", "\r\n")),
-    websiteSourceHash(original),
+    await websiteSourceHash(original),
+    await websiteSourceHash(formatted),
+  );
+  assert.equal(
+    await websiteSourceHash(original.replaceAll("\n", "\r\n")),
+    await websiteSourceHash(original),
   );
 });
 
-test("website source hashes change with runtime behavior", () => {
+test("website source hashes change with runtime behavior", async () => {
   assert.notEqual(
-    websiteSourceHash(`export const limit = 10;`),
-    websiteSourceHash(`export const limit = 20;`),
+    await websiteSourceHash(`export const limit = 10;`),
+    await websiteSourceHash(`export const limit = 20;`),
   );
   assert.notEqual(
-    websiteSourceHash(`export const label = "Upload";`),
-    websiteSourceHash(`export const label = "Upload skin";`),
+    await websiteSourceHash(`export const label = "Upload";`),
+    await websiteSourceHash(`export const label = "Upload skin";`),
   );
 });
 
-test("website source hashes keep both NODE_ENV branches", () => {
+test("website source hashes keep both NODE_ENV branches", async () => {
   for (const branch of ["production", "development"]) {
     assert.notEqual(
-      websiteSourceHash(`if (process.env.NODE_ENV === "${branch}") upload(1);`),
-      websiteSourceHash(`if (process.env.NODE_ENV === "${branch}") upload(2);`),
+      await websiteSourceHash(
+        `if (process.env.NODE_ENV === "${branch}") upload(1);`,
+      ),
+      await websiteSourceHash(
+        `if (process.env.NODE_ENV === "${branch}") upload(2);`,
+      ),
       branch,
     );
   }

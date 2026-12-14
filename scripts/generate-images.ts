@@ -1,7 +1,8 @@
-import { Console, Effect } from "effect";
+import { Console } from "effect";
+import { runTool } from "./lib/runtime";
 import { generateStaticImages } from "./lib/static-images";
 
-const result = await Effect.runPromise(
+runTool(
   generateStaticImages({
     publicDirectory: new URL("../public/", import.meta.url),
     metadataFile: new URL("../src/lib/image-metadata.json", import.meta.url),
@@ -10,9 +11,8 @@ const result = await Effect.runPromise(
       "/skinsrestorer-character.png",
     ],
   }),
-);
-Effect.runSync(
-  Console.log(
-    `Generated ${result.variants} static image variants for ${result.images} images.`,
-  ),
+  (result) =>
+    Console.log(
+      `Generated ${result.variants} static image variants for ${result.images} images.`,
+    ),
 );

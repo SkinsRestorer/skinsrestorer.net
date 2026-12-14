@@ -37,7 +37,4 @@ const check = Effect.gen(function* () {
     });
   return `Validated ${keys.length} translation keys in ${Record.keys(catalogs).length} locales.`;
 });
-if (import.meta.main)
-  await runTool(check, (summary) => {
-    Effect.runSync(Console.log(summary));
-  });
+if (import.meta.main) runTool(check, (summary) => Console.log(summary));

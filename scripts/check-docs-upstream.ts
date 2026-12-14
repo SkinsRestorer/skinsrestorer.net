@@ -1,16 +1,20 @@
-import { createHash } from "node:crypto";
 import { Console, Effect, Record, Schema } from "effect";
+import { Digest } from "effect/crypto";
 import { HttpClientRequest } from "effect/http";
 import release from "../documentation/verified-release.json";
 import { readHttpText } from "../src/lib/effect-http";
-import { runTool, toolTry } from "./lib/runtime";
+import { failExitCode, runTool, ToolError, toolTry } from "./lib/runtime";
 
-const treeSchema = Schema.Struct({
-  truncated: Schema.Boolean,
-  tree: Schema.Array(
-    Schema.Struct({ path: Schema.String, type: Schema.String }),
-  ),
-});
+const treeSchema = Schema.fromJsonString(
+  Schema.Struct({
+    truncated: Schema.Boolean,
+    tree: Schema.Array(
+      Schema.Struct({ path: Schema.String, type: Schema.String }),
+    ),
+  }),
+);
+const treeError = (cause: unknown) =>
+  ToolError.make({ operation: "read upstream source tree", cause });
 const headers = { "User-Agent": "SkinsRestorer-Documentation-Check" };
 
 /** Changed upstream declarations still require semantic review. */
@@ -28,16 +32,18 @@ export const checkDocsUpstream = Effect.fn("Docs.checkUpstream")(function* (
     ),
     { maxBytes: 8 * 1024 * 1024 },
   );
-  const tree = yield* toolTry("read upstream source tree", () => {
-    if (!treeResponse.ok)
-      throw new Error(`${treeResponse.status} while reading the source tree`);
-    const decoded = Schema.decodeSync(Schema.fromJsonString(treeSchema))(
-      treeResponse.text,
+  if (!treeResponse.ok)
+    return yield* treeError(
+      new Error(`${treeResponse.status} while reading the source tree`),
     );
-    if (decoded.truncated)
-      throw new Error("GitHub returned an incomplete source tree");
-    return decoded;
-  });
+  const tree = yield* Schema.decodeEffect(treeSchema)(treeResponse.text).pipe(
+    Effect.mapError(treeError),
+  );
+  if (tree.truncated)
+    return yield* treeError(
+      new Error("GitHub returned an incomplete source tree"),
+    );
+  const digest = yield* Digest.Digest;
   const known = new Set<string>(Record.keys(release.sources));
   const changed = tree.tree
     .filter(
@@ -64,8 +70,11 @@ export const checkDocsUpstream = Effect.fn("Docs.checkUpstream")(function* (
           if (!response.ok)
             throw new Error(`${response.status} while reading ${file}`);
         });
-        return createHash("sha256").update(response.text).digest("hex") ===
-          expected
+        const hash = yield* digest.digestHex(
+          Digest.sha256,
+          new TextEncoder().encode(response.text),
+        );
+        return hash === expected
           ? []
           : [`${file}: changed since ${release.version}`];
       }),
@@ -78,22 +87,17 @@ export const checkDocsUpstream = Effect.fn("Docs.checkUpstream")(function* (
   };
 });
 if (import.meta.main)
-  await runTool(
-    checkDocsUpstream(process.argv[2]),
-    ({ changed, count, version }) => {
-      if (changed.length > 0) {
-        Effect.runSync(Console.error(changed.join("\n")));
-        Effect.runSync(
-          Console.error(
-            "Review these declarations and update the inventory and affected pages together.",
+  runTool(checkDocsUpstream(process.argv[2]), ({ changed, count, version }) =>
+    changed.length > 0
+      ? Console.error(changed.join("\n")).pipe(
+          Effect.andThen(
+            Console.error(
+              "Review these declarations and update the inventory and affected pages together.",
+            ),
           ),
-        );
-        process.exitCode = 1;
-      } else
-        Effect.runSync(
-          Console.log(
-            `Verified ${count} source files against release ${version}.`,
-          ),
-        );
-    },
+          Effect.andThen(failExitCode),
+        )
+      : Console.log(
+          `Verified ${count} source files against release ${version}.`,
+        ),
   );

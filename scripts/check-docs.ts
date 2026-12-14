@@ -1,15 +1,16 @@
 import { docFileInfo, localizePath, splitLocalePath } from "../src/lib/i18n";
 import { localizedSitePages } from "../src/lib/site-pages";
 import { Console, Effect, Record as Rec, Result, Schema } from "effect";
+import { Digest } from "effect/crypto";
 import {
+  failExitCode,
   runTool,
+  ToolError,
   ToolFiles,
   toolTry,
   walkFiles,
-  type ToolError,
 } from "./lib/runtime";
 import path from "node:path";
-import { createHash } from "node:crypto";
 import { structure } from "fumadocs-core/mdx-plugins/remark-structure";
 import { metaSchema } from "fumadocs-core/source/schema";
 import { icons } from "lucide-react";
@@ -27,15 +28,40 @@ const root = path.resolve("content/docs");
 const inventoryFile = "documentation/verified-release.json";
 const documentFilePattern = /\.mdx?$/u;
 
-function parseDocument(
+const decodeDocsMetadata = Schema.decodeUnknownEffect(docsSchema);
+
+/** Reads a page, or fails with the reason it is invalid. */
+const parseDocument = Effect.fn("Docs.parseDocument")(function* (
   parsers: ReturnType<typeof createParsers>,
   file: string,
   raw: string,
 ) {
+  const { frontMatter, body } = yield* Effect.try({
+    try: () => splitDocument(raw),
+    catch: String,
+  });
+  const metadata = yield* decodeDocsMetadata(frontMatter).pipe(
+    Effect.mapError(String),
+  );
+  return yield* Effect.try({
+    try: () => readDocument(parsers, file, body, metadata),
+    catch: String,
+  });
+});
+
+function splitDocument(raw: string) {
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/u.exec(raw);
   if (!match) throw new Error("Missing front matter");
   const [, frontMatter = "", body = ""] = match;
-  const metadata = Schema.decodeUnknownSync(docsSchema)(parseYaml(frontMatter));
+  return { frontMatter: parseYaml(frontMatter), body };
+}
+
+function readDocument(
+  parsers: ReturnType<typeof createParsers>,
+  file: string,
+  body: string,
+  metadata: typeof docsSchema.Type,
+) {
   if (!(metadata.icon in icons)) {
     throw new Error(`Unknown sidebar icon ${metadata.icon}`);
   }
@@ -93,13 +119,19 @@ const sourceTranspiler = new Bun.Transpiler({
  * Hash the runtime code of a website source, not its text. Transpiling drops
  * comments, types, and formatting, so lint and format changes keep the hash.
  */
-export function websiteSourceHash(source: string) {
-  const code = sourceTranspiler
-    .transformSync(source.replaceAll("\r\n", "\n"))
-    // Bun suffixes its JSX runtime aliases with a build-specific tag.
-    .replaceAll(/\b(jsxs?|jsxDEV|Fragment)_[\da-z]+\b/gu, "$1");
-  return createHash("sha256").update(code).digest("hex");
-}
+export const websiteSourceHash = Effect.fn("Docs.websiteSourceHash")(function* (
+  source: string,
+  file = "website source",
+) {
+  const code = yield* toolTry(`normalize ${file}`, () =>
+    sourceTranspiler
+      .transformSync(source.replaceAll("\r\n", "\n"))
+      // Bun suffixes its JSX runtime aliases with a build-specific tag.
+      .replaceAll(/\b(jsxs?|jsxDEV|Fragment)_[\da-z]+\b/gu, "$1"),
+  );
+  const digest = yield* Digest.Digest;
+  return yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(code));
+});
 
 const websiteSourceHashes = Effect.fn("Docs.websiteSourceHashes")(function* () {
   const fs = yield* ToolFiles;
@@ -107,9 +139,9 @@ const websiteSourceHashes = Effect.fn("Docs.websiteSourceHashes")(function* () {
     Rec.keys(release.websiteSources),
     (file) =>
       Effect.flatMap(fs.readText(file), (source) =>
-        toolTry(
-          `normalize ${file}`,
-          () => [file, websiteSourceHash(source)] as const,
+        Effect.map(
+          websiteSourceHash(source, file),
+          (hash) => [file, hash] as const,
         ),
       ),
     { concurrency: 8 },
@@ -125,6 +157,15 @@ const changedWebsiteSources = (
     .map(([file]) => file);
 };
 
+const decodeJson = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(Schema.Unknown),
+);
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const inventoryError = (cause: unknown) =>
+  ToolError.make({ operation: "update website source inventory", cause });
+const encodeInventoryJson = (value: unknown) =>
+  encodeJson(value).pipe(Effect.mapError(inventoryError));
+
 /** List website sources that changed since the last guide review, or accept them. */
 export const reviewWebsiteSources = Effect.fn("Docs.reviewWebsiteSources")(
   function* (accept: boolean) {
@@ -135,31 +176,24 @@ export const reviewWebsiteSources = Effect.fn("Docs.reviewWebsiteSources")(
       const raw = yield* fs.readText(inventoryFile);
       const reviewed: Record<string, string> = release.websiteSources;
       // Replace only the changed hashes, so the formatted file keeps its layout.
-      const updated = yield* toolTry("update website source inventory", () => {
-        let text = raw;
-        for (const [file, hash] of hashes) {
-          const previous = reviewed[file];
-          if (previous === hash) continue;
-          const entry = `${encodeJson(file)}: ${encodeJson(previous)}`;
-          if (text.split(entry).length !== 2)
-            throw new Error(`Cannot find the inventory entry for ${file}`);
-          text = text.replace(
-            entry,
-            `${encodeJson(file)}: ${encodeJson(hash)}`,
+      let text = raw;
+      for (const [file, hash] of hashes) {
+        const previous = reviewed[file];
+        if (previous === hash) continue;
+        const key = yield* encodeInventoryJson(file);
+        const entry = `${key}: ${yield* encodeInventoryJson(previous)}`;
+        if (text.split(entry).length !== 2)
+          return yield* inventoryError(
+            new Error(`Cannot find the inventory entry for ${file}`),
           );
-        }
-        return text;
-      });
-      yield* fs.writeText(inventoryFile, updated);
+        const replacement = `${key}: ${yield* encodeInventoryJson(hash)}`;
+        text = text.replace(entry, replacement);
+      }
+      yield* fs.writeText(inventoryFile, text);
     }
     return changed;
   },
 );
-
-const decodeJson = Schema.decodeUnknownSync(
-  Schema.fromJsonString(Schema.Unknown),
-);
-const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
 
 export const checkDocs = Effect.fn("Docs.check")(function* () {
   const fs = yield* ToolFiles;
@@ -181,12 +215,7 @@ export const checkDocs = Effect.fn("Docs.check")(function* () {
     documentFilePattern.test(entry),
   )) {
     const raw = yield* fs.readText(file);
-    const parsed = yield* Effect.result(
-      Effect.try({
-        try: () => parseDocument(parsers, file, raw),
-        catch: String,
-      }),
-    );
+    const parsed = yield* Effect.result(parseDocument(parsers, file, raw));
     if (Result.isFailure(parsed)) {
       errors.push(`${path.relative(root, file)}: ${parsed.failure}`);
     } else {
@@ -304,7 +333,10 @@ export const checkDocs = Effect.fn("Docs.check")(function* () {
     if (!row) errors.push(`Missing reference row for ${property.key}`);
     else if (value === undefined)
       errors.push(`Missing reference default for ${property.key}`);
-    else if (encodeJson(decodeJson(value)) !== encodeJson(property.default)) {
+    else if (
+      (yield* decodeJson(value).pipe(Effect.flatMap(encodeJson))) !==
+      (yield* encodeJson(property.default))
+    ) {
       errors.push(
         `Reference default differs from the inventory: ${property.key}`,
       );
@@ -324,9 +356,12 @@ export const checkDocs = Effect.fn("Docs.check")(function* () {
     /meta(?:\.(ru|es|pt-BR))?\.json$/u.test(entry),
   )) {
     const raw = yield* fs.readText(file);
-    const metadata = yield* toolTry("parse navigation", () =>
-      metaSchema.parse(
-        Schema.decodeSync(Schema.fromJsonString(Schema.Unknown))(raw),
+    const metadata = yield* decodeJson(raw).pipe(
+      Effect.mapError((cause) =>
+        ToolError.make({ operation: "parse navigation", cause }),
+      ),
+      Effect.flatMap((value) =>
+        toolTry("parse navigation", () => metaSchema.parse(value)),
       ),
     );
     const directory = path.dirname(file);
@@ -393,31 +428,23 @@ export const checkDocs = Effect.fn("Docs.check")(function* () {
 });
 
 const reportSources = (accept: boolean) => (changed: readonly string[]) => {
-  if (changed.length === 0) {
-    Effect.runSync(
-      Console.log("Website sources match the reviewed inventory."),
+  if (changed.length === 0)
+    return Console.log("Website sources match the reviewed inventory.");
+  if (accept)
+    return Console.log(
+      `Accepted reviewed website sources:\n${changed.join("\n")}`,
     );
-  } else if (accept) {
-    Effect.runSync(
-      Console.log(`Accepted reviewed website sources:\n${changed.join("\n")}`),
-    );
-  } else {
-    Effect.runSync(
-      Console.error(
-        `Website sources changed since the last guide review:\n${changed.join("\n")}\nReview the affected guides, then run \`bun run docs:sources --accept\`.`,
-      ),
-    );
-    process.exitCode = 1;
-  }
+  return Console.error(
+    `Website sources changed since the last guide review:\n${changed.join("\n")}\nReview the affected guides, then run \`bun run docs:sources --accept\`.`,
+  ).pipe(Effect.andThen(failExitCode));
 };
 
 if (import.meta.main && process.argv.includes("--sources")) {
   const accept = process.argv.includes("--accept");
-  await runTool(reviewWebsiteSources(accept), reportSources(accept));
+  runTool(reviewWebsiteSources(accept), reportSources(accept));
 } else if (import.meta.main)
-  await runTool(checkDocs(), ({ errors, summary }) => {
-    if (errors.length > 0) {
-      Effect.runSync(Console.error(errors.join("\n")));
-      process.exitCode = 1;
-    } else Effect.runSync(Console.log(summary));
-  });
+  runTool(checkDocs(), ({ errors, summary }) =>
+    errors.length > 0
+      ? Console.error(errors.join("\n")).pipe(Effect.andThen(failExitCode))
+      : Console.log(summary),
+  );

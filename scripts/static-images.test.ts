@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { test } from "node:test";
 import { Effect, Record, Schema } from "effect";
+import { Digest } from "effect/crypto";
 import sharp from "sharp";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -95,7 +96,7 @@ void test("generate static variants, reserve oriented dimensions, and preserve s
           publicDirectory: pathToFileURL(`${publicDirectory}/`),
           metadataFile: pathToFileURL(metadataFile),
           preserveSources: ["/skin.png"],
-        }),
+        }).pipe(Effect.provide(Digest.layerWebCrypto)),
       );
     await run();
     const manifest = decodeManifest(await readFile(metadataFile, "utf8"));

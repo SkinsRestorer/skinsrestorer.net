@@ -1,6 +1,6 @@
 import { Generator, getConfig } from "@tanstack/router-generator";
 import { Effect } from "effect";
-import { toolOperation } from "./lib/runtime";
+import { runTool, toolOperation } from "./lib/runtime";
 
 // The TanStack Start Vite plugin appends these Register types when it
 // generates the route tree. Write the same footer here so install,
@@ -17,11 +17,12 @@ const startRouteTreeFooter = [
   "}",
 ].join("\n");
 
-await Effect.runPromise(
+runTool(
   toolOperation("generate TanStack routes", () =>
     new Generator({
       config: getConfig({ routeTreeFileFooter: [startRouteTreeFooter] }),
       root: process.cwd(),
     }).run(),
   ),
+  () => Effect.void,
 );
