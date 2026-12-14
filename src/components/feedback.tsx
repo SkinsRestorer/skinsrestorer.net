@@ -4,6 +4,7 @@ import {
   Collapsible,
   CollapsibleContent,
 } from "fumadocs-ui/components/ui/collapsible";
+import { Effect, Option, Schema } from "effect";
 import { ThumbsDown, ThumbsUp } from "lucide-react";
 import {
   type SubmitEvent,
@@ -20,6 +21,7 @@ import {
   openCookieSettings,
   useAnalyticsConsent,
 } from "@/lib/hooks/use-analytics-consent";
+import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n-react";
 
@@ -38,10 +40,15 @@ const rateButtonVariants = cva(
 const linkClassName =
   "font-medium text-fd-foreground underline underline-offset-4";
 
-interface FeedbackData {
-  opinion: "good" | "bad";
-  message: string;
-}
+const feedbackJson = Schema.fromJsonString(
+  Schema.Struct({
+    opinion: Schema.Literals(["good", "bad"]),
+    message: Schema.String,
+  }),
+);
+type FeedbackData = typeof feedbackJson.Type;
+const decodeFeedback = Schema.decodeOption(feedbackJson);
+const encodeFeedback = Schema.encodeOption(feedbackJson);
 
 const subscribeNever = () => () => {};
 
@@ -54,24 +61,10 @@ function readStoredFeedback(key: string) {
   }
 }
 
+/** Invalid stored feedback is ignored. */
 function parseFeedback(item: string | null): FeedbackData | null {
   if (!item) return null;
-  try {
-    const feedback: unknown = JSON.parse(item);
-    if (
-      typeof feedback === "object" &&
-      feedback !== null &&
-      "opinion" in feedback &&
-      (feedback.opinion === "good" || feedback.opinion === "bad") &&
-      "message" in feedback &&
-      typeof feedback.message === "string"
-    ) {
-      return { opinion: feedback.opinion, message: feedback.message };
-    }
-  } catch {
-    // Invalid stored feedback is ignored.
-  }
-  return null;
+  return Option.getOrNull(decodeFeedback(item));
 }
 
 export function Feedback({
@@ -119,33 +112,41 @@ export function Feedback({
     setChoice({ key: storageKey, feedback });
   };
 
-  async function submit(event: SubmitEvent<HTMLFormElement>) {
+  // Unmounting stops waiting for the send.
+  const sendTask = useLatestEffect();
+  function submit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
     if (opinion === null || sending) return;
 
     const feedback = { opinion, message: message.trim() };
     setSending(true);
     setFailed(false);
-    const sent = await analytics.capture("docs_page_rated", {
-      url,
-      version,
-      ...feedback,
-    });
-    setSending(false);
-    // Keep the form filled in so the visitor can try again.
-    if (!sent) {
-      setFailed(true);
-      return;
-    }
-    setPrevious(feedback);
-    setMessage("");
-    setOpinion(null);
-    setSubmitted(true);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(feedback));
-    } catch {
-      // Persistence is optional; the submitted feedback still stays visible.
-    }
+    sendTask.run(
+      Effect.promise(() =>
+        analytics.capture("docs_page_rated", { url, version, ...feedback }),
+      ).pipe(
+        Effect.flatMap((sent) =>
+          Effect.sync(() => {
+            setSending(false);
+            // Keep the form filled in so the visitor can try again.
+            if (!sent) {
+              setFailed(true);
+              return;
+            }
+            setPrevious(feedback);
+            setMessage("");
+            setOpinion(null);
+            setSubmitted(true);
+            try {
+              for (const text of Option.toArray(encodeFeedback(feedback)))
+                localStorage.setItem(storageKey, text);
+            } catch {
+              // Persistence is optional; the submitted feedback still stays visible.
+            }
+          }),
+        ),
+      ),
+    );
   }
 
   const activeOpinion = previous?.opinion ?? opinion;
@@ -224,12 +225,7 @@ export function Feedback({
             </div>
           </div>
         ) : consentAnswered ? (
-          <form
-            className="flex flex-col gap-3"
-            onSubmit={(event) => {
-              void submit(event);
-            }}
-          >
+          <form className="flex flex-col gap-3" onSubmit={submit}>
             <Field>
               <FieldLabel htmlFor={messageId}>
                 {t("feedback.whatWorkedWhichStepNeedsCorrection")}{" "}

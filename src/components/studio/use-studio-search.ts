@@ -2,6 +2,7 @@ import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 import { useAsRef } from "@/hooks/use-as-ref";
 import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
+import { jsonKey } from "@/lib/utils";
 import { LocationWrite } from "@/lib/location-write";
 import {
   MAX_GALLERY_QUERY,
@@ -56,7 +57,7 @@ export function useStudioSearch(search: StudioSearch) {
   const historyIndex = useRouterState({
     select: (routerState) => routerState.location.state.__TSR_index,
   });
-  const queryLocation = JSON.stringify([
+  const queryLocation = jsonKey([
     historyIndex,
     source,
     search.skin,

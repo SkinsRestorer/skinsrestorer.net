@@ -787,3 +787,22 @@ test("download names drop characters that file systems reject", () => {
   assert.equal(skinFileName("..."), "skin.png");
   assert.equal(skinFileName("  "), "skin.png");
 });
+
+test("an interrupted first call leaves the library open for later calls", async () => {
+  const { tab } = browser();
+  const client = tab();
+  const controller = new AbortController();
+  const first = Effect.runPromise(
+    client.run(
+      Effect.gen(function* () {
+        const library = yield* SkinLibrary;
+        return yield* library.list;
+      }),
+    ),
+    { signal: controller.signal },
+  );
+  controller.abort();
+  await failure(first);
+  const listing = await runIn(client, (library) => library.list);
+  assert.equal(listing.skins.length, 0);
+});

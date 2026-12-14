@@ -9,6 +9,7 @@ import {
 } from "./messages";
 import { messageKeySchema, messageValuesSchema } from "./messages/schema";
 import { Context, Effect, Layer, Schema } from "effect";
+import { SecureRandom } from "effect/crypto";
 import { PngError, readPngSize } from "./png";
 import { validateSkinDimensions, type SkinVariant } from "./skin";
 import { importSkinPng, MAX_SKIN_FILE_BYTES } from "./skin-document";
@@ -570,7 +571,7 @@ const makeSkinLibrary = Effect.fn("SkinLibrary.make")(function* (
   options: LibraryOptions,
 ) {
   const now = options.now ?? Date.now;
-  const newId = options.id ?? (() => crypto.randomUUID());
+  const newId = options.id ?? (() => SecureRandom.uuidV4Unsafe());
   const listeners = new Set<(event: LibraryEvent) => void>();
   const emit = (event: LibraryEvent) => {
     for (const listener of listeners) listener(event);

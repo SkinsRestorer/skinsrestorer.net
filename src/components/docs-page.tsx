@@ -5,6 +5,7 @@ import {
   DocsPage,
   DocsTitle,
 } from "fumadocs-ui/page";
+import { DateTime } from "effect";
 import { type KeyboardEvent, use } from "react";
 import { DocsLink, PageLinks } from "@/components/docs-link";
 import { EnderDashSponsor } from "@/components/enderdash-sponsor";
@@ -43,10 +44,10 @@ const mdxComponents = getMDXComponents({ a: DocsLink });
 
 // Format in UTC so the server and the browser render the same date.
 function formatReviewedDate(date: string, locale: Locale) {
-  return new Intl.DateTimeFormat(locale, {
+  return DateTime.formatUtc(DateTime.makeUnsafe(`${date}T00:00:00Z`), {
     dateStyle: "medium",
-    timeZone: "UTC",
-  }).format(new Date(`${date}T00:00:00Z`));
+    locale,
+  });
 }
 
 const repositoryUrl = "https://github.com/SkinsRestorer/skinsrestorer.net";

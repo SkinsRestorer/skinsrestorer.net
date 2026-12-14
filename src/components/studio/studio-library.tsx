@@ -48,7 +48,7 @@ import {
 } from "@/lib/hooks/use-skin-library";
 import { MAX_SKIN_NAME_LENGTH, type StoredSkin } from "@/lib/skin-library";
 import { useT } from "@/lib/i18n-react";
-import { cn } from "@/lib/utils";
+import { cn, jsonKey } from "@/lib/utils";
 import { moveGridFocus } from "./gallery-keys";
 import { SkinThumbnail } from "./skin-thumbnail";
 
@@ -297,7 +297,7 @@ export function StudioLibrary(props: {
         ))}
         {listing?.damaged.map((record) => (
           <li
-            key={`${record.store}:${typeof record.key === "object" ? JSON.stringify(record.key) : String(record.key)}`}
+            key={`${record.store}:${typeof record.key === "object" ? jsonKey(record.key) : String(record.key)}`}
             className="col-span-full flex flex-col gap-1.5 rounded-lg border border-dashed p-2 text-xs text-muted-foreground"
           >
             {record.store === "skins"

@@ -17,9 +17,9 @@ export function registerDom() {
     // Tell React that `act` wraps every update in these tests.
     Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
   });
-  after(async () => {
+  after(() => {
     Reflect.deleteProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT");
-    await GlobalRegistrator.unregister();
+    return GlobalRegistrator.unregister();
   });
 }
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { Effect } from "effect";
+
 import {
   Check,
   Download,
@@ -8,13 +10,15 @@ import {
   Pencil,
   TriangleAlert,
 } from "lucide-react";
-import { lazy, Suspense, useEffect, useId, useState } from "react";
+import { lazy, Suspense, useId, useState } from "react";
 import { toast } from "sonner";
 import { SaveStatus, type SaveState } from "@/components/save-status";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useDownloadSkin } from "@/lib/hooks/use-skin-library";
+import { flash, writeClipboardText } from "@/lib/clipboard";
+import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
 import { useT } from "@/lib/i18n-react";
 import { selectionEditable, type SelectedSkin } from "@/lib/skin-selection";
 import { loadSkinView } from "./load-skin-view";
@@ -58,15 +62,8 @@ export function SelectedSkinView(props: {
       selection.keep.kind === "off" ||
       selection.keep.kind === "removed");
   const [copied, setCopied] = useState(false);
-  useEffect((): (() => void) | undefined => {
-    if (!copied) return undefined;
-    const timer = setTimeout(() => {
-      setCopied(false);
-    }, 1400);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [copied]);
+  // A new copy or unmounting stops the confirmation timer.
+  const copyTask = useLatestEffect();
   return (
     <>
       <div className="flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 ph-no-capture">
@@ -156,20 +153,25 @@ export function SelectedSkinView(props: {
             variant="ghost"
             aria-label={t("common.copyGalleryLink")}
             title={t("common.copyGalleryLink")}
-            onClick={() =>
-              void navigator.clipboard
-                .writeText(
+            onClick={() => {
+              copyTask.run(
+                writeClipboardText(
                   new URL(galleryLink, globalThis.location.origin).href,
-                )
-                .then(
-                  () => {
-                    setCopied(true);
-                    // The icon change alone is easy to miss.
-                    toast.success(t("common.copiedClipboard"));
-                  },
-                  () => toast.error(t("common.failedCopy")),
-                )
-            }
+                ).pipe(
+                  Effect.matchEffect({
+                    onSuccess: () =>
+                      Effect.sync(() => {
+                        // The icon change alone is easy to miss.
+                        toast.success(t("common.copiedClipboard"));
+                      }).pipe(Effect.andThen(flash(setCopied, 1400))),
+                    onFailure: () =>
+                      Effect.sync(() => {
+                        toast.error(t("common.failedCopy"));
+                      }),
+                  }),
+                ),
+              );
+            }}
           >
             {copied ? <Check /> : <Link2 />}
           </Button>

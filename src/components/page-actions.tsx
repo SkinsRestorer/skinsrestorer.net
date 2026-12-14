@@ -7,20 +7,51 @@ import {
   PopoverTrigger,
 } from "fumadocs-ui/components/ui/popover";
 import { Check, ChevronDown, Copy, ExternalLinkIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Effect, Fiber, Schema } from "effect";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { ClipboardError, flash, writeClipboardText } from "@/lib/clipboard";
+import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n-react";
+import { loadMarkdown, MarkdownLoadError } from "@/lib/page-markdown";
 
-/** Effect loads with the copy action, not with every docs page. */
-const loadPageMarkdown = (url: string) =>
-  import("@/lib/page-markdown").then((module) => module.loadMarkdown(url));
-
-const isMarkdownLoadError = (error: unknown) =>
-  typeof error === "object" &&
-  error !== null &&
-  "_tag" in error &&
-  error._tag === "MarkdownLoadError";
+/**
+ * Copy the page's Markdown. The clipboard write starts at once, inside the
+ * click, so Safari keeps the user activation while the Markdown downloads.
+ */
+const copyMarkdown = Effect.fn("Docs.copyMarkdown")(function* (url: string) {
+  // ClipboardItem takes the pending text as a Promise.
+  const text = Promise.withResolvers<Blob>();
+  // The fallback below reports a failed download, so the Blob promise must
+  // not surface it again as an unhandled rejection.
+  text.promise.catch(() => {});
+  const markdown = yield* loadMarkdown(url).pipe(
+    Effect.tap((content) =>
+      Effect.sync(() => {
+        text.resolve(new Blob([content], { type: "text/plain" }));
+      }),
+    ),
+    Effect.tapError((cause) =>
+      Effect.sync(() => {
+        text.reject(cause);
+      }),
+    ),
+    Effect.forkChild,
+  );
+  // Chrome only accepts Blob values with a matching type here.
+  yield* Effect.tryPromise({
+    try: () =>
+      navigator.clipboard.write([
+        new ClipboardItem({ "text/plain": text.promise }),
+      ]),
+    catch: (cause) => ClipboardError.make({ cause }),
+  }).pipe(
+    Effect.catch(() =>
+      Fiber.join(markdown).pipe(Effect.flatMap(writeClipboardText)),
+    ),
+  );
+});
 
 export function LLMCopyButton({
   /**
@@ -33,50 +64,32 @@ export function LLMCopyButton({
   const t = useT();
   const [isLoading, setIsLoading] = useState(false);
   const [checked, setChecked] = useState(false);
-  const timeout = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // Unmounting stops the copy and its confirmation timer.
+  const task = useLatestEffect();
 
-  useEffect(
-    () => () => {
-      clearTimeout(timeout.current);
-    },
-    [],
-  );
-
-  async function copy() {
+  function copy() {
     if (isLoading) return;
     setIsLoading(true);
-    const markdown = loadPageMarkdown(markdownUrl);
-    const blob = markdown.then(
-      (text) => new Blob([text], { type: "text/plain" }),
+    task.run(
+      copyMarkdown(markdownUrl).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            setIsLoading(false);
+          }),
+        ),
+        Effect.matchEffect({
+          onSuccess: () => flash(setChecked, "1.5 seconds"),
+          onFailure: (error) =>
+            Effect.sync(() => {
+              toast.error(
+                Schema.is(MarkdownLoadError)(error)
+                  ? t("docs.failedLoadPageMarkdown")
+                  : t("common.failedCopy"),
+              );
+            }),
+        }),
+      ),
     );
-    // The fallback below reports a failed download, so the Blob promise
-    // must not surface it again as an unhandled rejection.
-    blob.catch(() => {});
-    try {
-      try {
-        // Start the clipboard write inside the click so Safari keeps the
-        // user activation while the Markdown downloads. Chrome only accepts
-        // Blob values with a matching type here.
-        await navigator.clipboard.write([
-          new ClipboardItem({ "text/plain": blob }),
-        ]);
-      } catch {
-        await navigator.clipboard.writeText(await markdown);
-      }
-      setChecked(true);
-      clearTimeout(timeout.current);
-      timeout.current = setTimeout(() => {
-        setChecked(false);
-      }, 1500);
-    } catch (error) {
-      toast.error(
-        isMarkdownLoadError(error)
-          ? t("docs.failedLoadPageMarkdown")
-          : t("common.failedCopy"),
-      );
-    } finally {
-      setIsLoading(false);
-    }
   }
 
   return (
@@ -93,7 +106,7 @@ export function LLMCopyButton({
               "gap-2 aria-disabled:opacity-50 [&_svg]:size-3.5 [&_svg]:text-fd-muted-foreground",
           }),
         )}
-        onClick={() => void copy()}
+        onClick={copy}
         type="button"
       >
         {checked ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}

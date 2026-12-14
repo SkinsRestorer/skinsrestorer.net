@@ -1,10 +1,10 @@
 import { Effect, Schema } from "effect";
-import { readHttpText, runHttpEffect } from "@/lib/effect-http";
+import { readHttpText } from "@/lib/effect-http";
 
 const cache = new Map<string, string>();
 
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
-class MarkdownLoadError extends Schema.TaggedError<
+export class MarkdownLoadError extends Schema.TaggedError<
   MarkdownLoadError,
   { readonly brand: unique symbol }
 >()("MarkdownLoadError", {
@@ -12,7 +12,8 @@ class MarkdownLoadError extends Schema.TaggedError<
   cause: Schema.Unknown,
 }) {}
 
-const loadMarkdownEffect = Effect.fn("Docs.loadMarkdown")(function* (
+/** The read has a deadline, so the copy button cannot stay busy. */
+export const loadMarkdown = Effect.fn("Docs.loadMarkdown")(function* (
   url: string,
 ) {
   const cached = cache.get(url);
@@ -32,7 +33,3 @@ const loadMarkdownEffect = Effect.fn("Docs.loadMarkdown")(function* (
   cache.set(url, content);
   return content;
 });
-
-/** The read has a deadline, so the copy button cannot stay busy. */
-export const loadMarkdown = (url: string) =>
-  runHttpEffect(loadMarkdownEffect(url));

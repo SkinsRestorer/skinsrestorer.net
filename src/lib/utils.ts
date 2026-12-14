@@ -1,4 +1,15 @@
+import { Option, Schema } from "effect";
+
 export { cn } from "cn";
+
+const encodeJson = Schema.encodeOption(Schema.fromJsonString(Schema.Unknown));
+
+/**
+ * The JSON text of a value, as a stable key for caches and React lists.
+ * A value that JSON cannot hold falls back to its string form.
+ */
+export const jsonKey = (value: unknown) =>
+  Option.getOrElse(encodeJson(value), () => String(value));
 
 /** Return the option equal to `value`, so a UI string narrows without a cast. */
 export function findOption<T extends string>(

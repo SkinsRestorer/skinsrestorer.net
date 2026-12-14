@@ -9,7 +9,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useAsRef } from "@/hooks/use-as-ref";
-import { cn, required } from "@/lib/utils";
+import { cn, required, jsonKey } from "@/lib/utils";
 import { describePixel, SKIN_SIZE, skinRegions } from "@/lib/skin-regions";
 import {
   GRID_MIN_SCALE,
@@ -376,7 +376,7 @@ export function TextureCanvas(props: TextureCanvasProps) {
 
       // Fade everything that the tool cannot change: unused pixels, the other
       // layer, and hidden parts. The active layer keeps full contrast.
-      const maskKey = JSON.stringify([
+      const maskKey = jsonKey([
         variant,
         settings.layer,
         settings.visibility,

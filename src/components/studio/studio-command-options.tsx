@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { isMessageKey } from "@/lib/messages";
 
 import { Check, Copy, LoaderCircle, TriangleAlert } from "lucide-react";
@@ -18,6 +19,8 @@ import {
 } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { flash, writeClipboardText } from "@/lib/clipboard";
+import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
 import { useT } from "@/lib/i18n-react";
 import type { SkinVariant } from "@/lib/skin";
 import type { SelectedSkin } from "@/lib/skin-selection";
@@ -467,29 +470,29 @@ function CopyField(props: { label: string; value: string; oneLine?: boolean }) {
   const t = useT();
   const id = useId();
   const [copied, setCopied] = useState(false);
-  useEffect((): (() => void) | undefined => {
-    if (!copied) return undefined;
-    const timer = setTimeout(() => {
-      setCopied(false);
-    }, 1400);
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [copied]);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(props.value);
-      setCopied(true);
-      // The icon change alone is easy to miss.
-      toast.success(t("common.copiedClipboard"), {
-        id: `copy-${id}`,
-      });
-    } catch {
-      // Clicking the text selects all of it for a manual copy.
-      toast.error(t("common.failedCopy"), {
-        description: t("studio.selectTextToCopy"),
-      });
-    }
+  // A new copy or unmounting stops the confirmation timer.
+  const task = useLatestEffect();
+  const copy = () => {
+    task.run(
+      writeClipboardText(props.value).pipe(
+        Effect.matchEffect({
+          onSuccess: () =>
+            Effect.sync(() => {
+              // The icon change alone is easy to miss.
+              toast.success(t("common.copiedClipboard"), {
+                id: `copy-${id}`,
+              });
+            }).pipe(Effect.andThen(flash(setCopied, 1400))),
+          onFailure: () =>
+            Effect.sync(() => {
+              // Clicking the text selects all of it for a manual copy.
+              toast.error(t("common.failedCopy"), {
+                description: t("studio.selectTextToCopy"),
+              });
+            }),
+        }),
+      ),
+    );
   };
   return (
     <div className="flex flex-col gap-1.5">
@@ -512,7 +515,7 @@ function CopyField(props: { label: string; value: string; oneLine?: boolean }) {
           size="icon-sm"
           className="absolute top-0.5 right-0.5"
           aria-label={t("studio.copyItem", { item: props.label })}
-          onClick={() => void copy()}
+          onClick={copy}
         >
           {copied ? <Check /> : <Copy />}
         </Button>

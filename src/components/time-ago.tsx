@@ -1,5 +1,6 @@
 "use client";
 
+import { DateTime } from "effect";
 import TimeAgo, { type Props } from "react-timeago";
 import buildFormatter from "react-timeago/lib/formatters/buildFormatter";
 import ru from "react-timeago/lib/language-strings/ru";
@@ -19,9 +20,10 @@ export function CustomTimeAgo(props: Props) {
     <TimeAgo
       formatter={locale === "en" ? undefined : formatters[locale]}
       // The default title is a UTC timestamp. Show the local date and time.
-      title={new Date(props.date).toLocaleString(locale, {
+      title={DateTime.formatLocal(DateTime.makeUnsafe(props.date), {
         dateStyle: "medium",
         timeStyle: "short",
+        locale,
       })}
       {...props}
     />

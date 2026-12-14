@@ -10,9 +10,11 @@ import {
   useInView,
   useReducedMotion,
 } from "motion/react";
+import { Effect } from "effect";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import styles from "./minecraft.module.css";
+import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
 import { useT } from "@/lib/i18n-react";
 import { required } from "@/lib/utils";
 
@@ -107,15 +109,22 @@ export function SkinStage() {
   });
 
   // Every new entry, typed or automatic, restarts the wait for the next one.
+  const autoplayTimer = useLatestEffect();
   useEffect((): (() => void) | undefined => {
     if (!autoplay || reduceMotion || !inView) return undefined;
-    const timer = setTimeout(() => {
-      advance(latest);
-    }, autoplayDelay);
+    autoplayTimer.run(
+      Effect.sleep(autoplayDelay).pipe(
+        Effect.andThen(
+          Effect.sync(() => {
+            advance(latest);
+          }),
+        ),
+      ),
+    );
     return () => {
-      clearTimeout(timer);
+      autoplayTimer.cancel();
     };
-  }, [autoplay, reduceMotion, inView, latest]);
+  }, [autoplay, reduceMotion, inView, latest, autoplayTimer]);
 
   return (
     <LazyMotion features={loadMotionFeatures} strict>

@@ -1,4 +1,6 @@
+import { Effect } from "effect";
 import { ImageResponse } from "takumi-js/response";
+import { jsonKey } from "./utils";
 import { workerCache } from "./worker-cache";
 import cyrillicFont from "@fontsource-variable/geist/files/geist-cyrillic-wght-normal.woff2?inline";
 
@@ -54,46 +56,56 @@ function renderDocsImage({ title, description }: DocsImageText) {
   );
 }
 
-async function textVersion({ title, description }: DocsImageText) {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(JSON.stringify([title, description ?? ""])),
+const textVersion = Effect.fn("DocsImage.textVersion")(function* ({
+  title,
+  description,
+}: DocsImageText) {
+  const digest = yield* Effect.promise(() =>
+    crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(jsonKey([title, description ?? ""])),
+    ),
   );
   return Array.from(new Uint8Array(digest).subarray(0, 8), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
-}
+});
 
 /**
  * Render a page image once per data center. Workers responses skip the edge
- * cache, so the shared Cache API holds the PNG under its canonical URL.
+ * cache, so the shared Cache API holds the PNG under its canonical URL. A
+ * cache failure renders the image instead.
  */
-export async function generateDocsImage(
+export const generateDocsImage = Effect.fn("DocsImage.generate")(function* (
   canonicalUrl: string,
   text: DocsImageText,
 ) {
   const cache = workerCache();
-  const key = `${canonicalUrl}?v=${await textVersion(text)}`;
-  const cached = await cache?.match(key).catch(() => undefined);
-  const body = cached
-    ? await cached.arrayBuffer()
-    : await renderDocsImage(text).arrayBuffer();
-  if (!cached)
-    await cache
-      ?.put(
-        key,
-        new Response(body, {
-          headers: {
-            "Content-Type": "image/png",
-            "Cache-Control": SHARED_CACHE_CONTROL,
-          },
-        }),
-      )
-      .catch(() => {});
+  const key = `${canonicalUrl}?v=${yield* textVersion(text)}`;
+  const cached = cache
+    ? yield* Effect.promise(() => cache.match(key).catch(() => undefined))
+    : undefined;
+  const body = yield* Effect.promise(() =>
+    (cached ?? renderDocsImage(text)).arrayBuffer(),
+  );
+  if (cache && !cached)
+    yield* Effect.promise(() =>
+      cache
+        .put(
+          key,
+          new Response(body, {
+            headers: {
+              "Content-Type": "image/png",
+              "Cache-Control": SHARED_CACHE_CONTROL,
+            },
+          }),
+        )
+        .catch(() => {}),
+    );
   return new Response(body, {
     headers: {
       "Content-Type": "image/png",
       "Cache-Control": BROWSER_CACHE_CONTROL,
     },
   });
-}
+});

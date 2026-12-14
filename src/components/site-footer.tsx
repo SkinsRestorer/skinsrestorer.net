@@ -1,3 +1,4 @@
+import { DateTime } from "effect";
 import { useState } from "react";
 import { Link } from "fumadocs-core/link";
 import { ArrowUpRight } from "lucide-react";
@@ -30,7 +31,12 @@ export function LegalNav({ className }: { className?: string }) {
 export function SiteFooter() {
   const t = useT();
   // oxlint-disable-next-line react/hook-use-state -- This value uses lazy initialization and has no setter.
-  const [year] = useState(() => new Date().getFullYear());
+  const [year] = useState(() =>
+    DateTime.formatLocal(DateTime.nowUnsafe(), {
+      year: "numeric",
+      locale: "en",
+    }),
+  );
 
   return (
     <footer className="mt-auto border-t py-6 text-sm text-fd-muted-foreground">

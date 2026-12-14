@@ -4,7 +4,7 @@ import type { MessageKey, Translator } from "@/lib/messages";
 
 import { Link } from "@tanstack/react-router";
 import { useAtomSet } from "@effect/atom-react";
-import { Cause, Effect } from "effect";
+import { Cause, DateTime, Effect } from "effect";
 import { Atom } from "effect/reactivity";
 import {
   FileArchive,
@@ -62,6 +62,8 @@ import {
 } from "@/lib/skin-draft";
 import { SkinEditorStore } from "@/lib/skin-editor-store";
 import { browserLibrary, withLibrary } from "@/lib/skin-library-client";
+import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
+import { abortable } from "@/lib/latest-effect";
 import { prepareSkinContent, type StoredSkin } from "@/lib/skin-library";
 import { galleryPermalink, type GallerySkin } from "@/lib/skin-gallery";
 import {
@@ -103,6 +105,7 @@ const StudioEditor = lazy(() =>
  * is retried when the view renders.
  */
 function usePrefetchSkinView() {
+  const fallback = useLatestEffect();
   useEffect(() => {
     const prefetch = () => {
       loadSkinView().catch(() => {});
@@ -113,11 +116,13 @@ function usePrefetchSkinView() {
         globalThis.cancelIdleCallback(id);
       };
     }
-    const timer = setTimeout(prefetch, 2000);
+    fallback.run(
+      Effect.sleep("2 seconds").pipe(Effect.andThen(Effect.sync(prefetch))),
+    );
     return () => {
-      clearTimeout(timer);
+      fallback.cancel();
     };
-  }, []);
+  }, [fallback]);
 }
 
 const intro: Record<
@@ -314,22 +319,32 @@ export function SkinStudio(props: {
 
   // ---- Choices in the page ----
 
-  const openSkinFile = async (file: File) => {
-    try {
-      const { url: texture, legacy } = readSkinFileTexture(await file.text());
-      dropSkinReference();
-      // Warn about the old format only once its skin actually opened.
-      importTexture(texture, false, () => {
-        if (legacy)
-          toast.warning(t("studio.fallingBackLegacySkinFormat"), {
-            description: t("studio.pleaseUpdateSkinsrestorerSoonPossible"),
-          });
-      });
-    } catch (cause) {
-      toast.error(t("studio.skinFileCouldNotOpen"), {
-        description: `${t.error(cause)} ${t("studio.skinFileHint")}`,
-      });
-    }
+  // A newer file replaces one that is still being read.
+  const skinFileRead = useLatestEffect();
+  const openSkinFile = (file: File) => {
+    skinFileRead.run(
+      abortable(() => file.text().then(readSkinFileTexture)).pipe(
+        Effect.match({
+          onSuccess: ({ url: texture, legacy }) => {
+            dropSkinReference();
+            // Warn about the old format only once its skin actually opened.
+            importTexture(texture, false, () => {
+              if (legacy)
+                toast.warning(t("studio.fallingBackLegacySkinFormat"), {
+                  description: t(
+                    "studio.pleaseUpdateSkinsrestorerSoonPossible",
+                  ),
+                });
+            });
+          },
+          onFailure: ({ cause }) => {
+            toast.error(t("studio.skinFileCouldNotOpen"), {
+              description: `${t.error(cause)} ${t("studio.skinFileHint")}`,
+            });
+          },
+        }),
+      ),
+    );
   };
 
   const commands: LibraryCommands = {
@@ -821,7 +836,7 @@ export function SkinStudio(props: {
         onChange={(event) => {
           const file = event.target.files?.[0];
           event.target.value = "";
-          if (file && file.size <= MAX_SKIN_FILE_BYTES) void openSkinFile(file);
+          if (file && file.size <= MAX_SKIN_FILE_BYTES) openSkinFile(file);
           else if (file) toast.error(t("studio.chooseFileUp5Mb"));
         }}
       />
@@ -888,8 +903,14 @@ const downloadLegacyDraftAtom = Atom.keepAlive(
                   downloadSkinEffect(
                     new Blob([png], { type: "image/png" }),
                     t("library.recoveredDraftName", {
-                      date: new Date(draft.updatedAt).toLocaleDateString(
-                        locale,
+                      date: DateTime.formatLocal(
+                        DateTime.makeUnsafe(draft.updatedAt),
+                        {
+                          year: "numeric",
+                          month: "numeric",
+                          day: "numeric",
+                          locale,
+                        },
                       ),
                     }),
                   ),
