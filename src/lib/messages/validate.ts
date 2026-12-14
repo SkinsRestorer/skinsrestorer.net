@@ -1,10 +1,11 @@
-import { Record as Rec } from "effect";
+import { Array as Arr, Order, Record as Rec } from "effect";
+
+const sorted = (values: Iterable<string>) => Arr.sort(values, Order.String);
 
 const parameters = (text: string) =>
-  [...text.matchAll(/\{(\w+)\}/gu)]
-    .map(([, name = ""]) => name)
-    .toSorted()
-    .join(",");
+  sorted([...text.matchAll(/\{(\w+)\}/gu)].map(([, name = ""]) => name)).join(
+    ",",
+  );
 
 /**
  * The tag tree of a rich message, such as `a(b,{n})`, or undefined when its
@@ -28,24 +29,24 @@ function richStructure(text: string): string | undefined {
       stack.pop();
       stack
         .at(-1)
-        ?.children.push(`${tag}(${current.children.toSorted().join(",")})`);
+        ?.children.push(`${tag}(${sorted(current.children).join(",")})`);
     }
   }
   const [root] = stack;
   return stack.length === 1 && root
-    ? root.children.toSorted().join(",")
+    ? sorted(root.children).join(",")
     : undefined;
 }
 
 /** Tag and placeholder names of a rich message, sorted. */
 function richNames(text: string): string[] {
-  return [
-    ...new Set(
+  return sorted(
+    new Set(
       [...text.matchAll(/<(\w+)>|\{(\w+)\}/gu)].map(
         ([, tag, placeholder]) => tag ?? placeholder ?? "",
       ),
     ),
-  ].toSorted();
+  );
 }
 
 /** Check catalog contracts without relying on English fallback text. */
@@ -95,7 +96,7 @@ export function validateRichNames(
     const source = english[key];
     if (source === undefined) return [`Unknown rich message key: ${key}`];
     const expected = richNames(source).join(",");
-    const actual = names.toSorted().join(",");
+    const actual = sorted(names).join(",");
     return expected === actual
       ? []
       : [`Rich message ${key} declares ${actual}, English has ${expected}`];

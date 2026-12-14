@@ -584,13 +584,6 @@
       }
     },
     {
-      // Only the translation check script runs these checks, in Bun.
-      "files": ["src/lib/messages/validate.ts"],
-      "rules": {
-        "eslint/no-restricted-properties": "off"
-      }
-    },
-    {
       // Takumi renders this JSX to a PNG on the server. It has no stylesheet,
       // so inline styles are its only styling input.
       "files": ["src/lib/docs-og.tsx"],
