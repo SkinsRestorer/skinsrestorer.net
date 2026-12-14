@@ -41,7 +41,7 @@ export function toolOperation<A>(
   work: () => PromiseLike<A>,
 ) {
   return Effect.tryPromise({
-    try: async () => work(),
+    try: () => work(),
     catch: (cause) => ToolError.make({ operation, cause }),
   }).pipe(Effect.uninterruptible);
 }

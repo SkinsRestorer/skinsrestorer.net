@@ -235,10 +235,10 @@ export const prepareSkinContent = Effect.fn("SkinLibrary.prepare")(function* (
       message("common.fileLargerThan5Mb"),
     );
   const bytes = yield* Effect.tryPromise({
-    try: async () => new Uint8Array(await source.arrayBuffer()),
+    try: () => source.arrayBuffer(),
     catch: (cause) =>
       libraryError("invalid", cause, message("library.fileCouldNotRead")),
-  });
+  }).pipe(Effect.map((buffer) => new Uint8Array(buffer)));
   const size = yield* Effect.try({
     try: () => {
       const dimensions = readPngSize(bytes);
