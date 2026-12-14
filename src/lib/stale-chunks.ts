@@ -1,4 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
+import { DateTime } from "effect";
 
 /**
  * Each deploy replaces the hashed JavaScript files, so a tab opened before a
@@ -83,7 +84,7 @@ const handler = createStaleChunkHandler({
     globalThis.location.reload();
   },
   storage: () => sessionStorage,
-  now: () => Date.now(),
+  now: () => DateTime.nowUnsafe().epochMilliseconds,
 });
 
 if (typeof window !== "undefined") {

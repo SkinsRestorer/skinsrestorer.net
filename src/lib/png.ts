@@ -1,3 +1,4 @@
+import { Effect, Exit } from "effect";
 import { MessageError } from "./messages";
 /**
  * A small PNG codec for skin-sized images.
@@ -38,34 +39,44 @@ function crc32(bytes: Uint8Array, start = 0, end = bytes.length) {
   return (crc ^ 0xff_ff_ff_ff) >>> 0;
 }
 
-async function transform(
+const transform = Effect.fn("Png.transform")(function* (
   bytes: Uint8Array<ArrayBuffer>,
   stream: CompressionStream | DecompressionStream,
   maxBytes = Number.POSITIVE_INFINITY,
-): Promise<Uint8Array<ArrayBuffer>> {
+) {
   const writer = stream.writable.getWriter();
   const reader = stream.readable.getReader();
   const written = writer
     .write(bytes)
     .then(() => writer.close())
     .catch(() => {});
-  const parts: Uint8Array[] = [];
   let size = 0;
-  try {
+  const parts = yield* Effect.gen(function* () {
+    const read: Uint8Array[] = [];
     while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
+      const { done, value } = yield* Effect.tryPromise({
+        try: () => reader.read(),
+        catch: () => new PngError("png.dataDamaged"),
+      });
+      if (done) return read;
       size += value.byteLength;
-      if (size > maxBytes) throw new PngError("png.dataTooLarge");
-      parts.push(value);
+      if (size > maxBytes)
+        return yield* Effect.fail(new PngError("png.dataTooLarge"));
+      read.push(value);
     }
-  } catch (cause) {
-    await reader.cancel().catch(() => {});
-    if (cause instanceof PngError) throw cause;
-    throw new PngError("png.dataDamaged");
-  } finally {
-    await written;
-  }
+  }).pipe(
+    // Cancelling the readable side also ends a write that waits for a reader.
+    Effect.onExit((exit) =>
+      Exit.isSuccess(exit)
+        ? Effect.promise(() => written)
+        : Effect.promise(() =>
+            reader
+              .cancel()
+              .catch(() => {})
+              .then(() => written),
+          ),
+    ),
+  );
   const out = new Uint8Array(size);
   let offset = 0;
   for (const part of parts) {
@@ -73,7 +84,7 @@ async function transform(
     offset += part.byteLength;
   }
   return out;
-}
+});
 
 function chunk(type: string, data: Uint8Array) {
   const out = new Uint8Array(12 + data.length);
@@ -127,18 +138,18 @@ function assemble(width: number, height: number, data: Uint8Array) {
 }
 
 /** Encode straight (not premultiplied) 8-bit RGBA pixels as a PNG file. */
-export async function encodePng(
+export const encodePng = Effect.fn("Png.encode")(function* (
   pixels: Uint8ClampedArray | Uint8Array,
   width: number,
   height: number,
-): Promise<Uint8Array<ArrayBuffer>> {
-  const raw = scanlines(pixels, width, height);
-  return assemble(
-    width,
-    height,
-    await transform(raw, new CompressionStream("deflate")),
-  );
-}
+) {
+  const raw = yield* Effect.try({
+    try: () => scanlines(pixels, width, height),
+    catch: pngError,
+  });
+  const data = yield* transform(raw, new CompressionStream("deflate"));
+  return assemble(width, height, data);
+});
 
 /**
  * Encode without compression. The result is larger but needs no stream, so a
@@ -277,14 +288,8 @@ export function readPngSize(bytes: Uint8Array) {
   return { width: view.getUint32(16), height: view.getUint32(20) };
 }
 
-/**
- * Decode a PNG file. The caller sets the allowed image sizes, so a large or
- * hostile file is rejected before its image data is inflated.
- */
-export async function decodePng(
-  bytes: Uint8Array,
-  accept: (width: number, height: number) => void,
-): Promise<DecodedPng> {
+/** Check every chunk and join the image data, without inflating it. */
+function readChunks(bytes: Uint8Array) {
   if (
     bytes.length < signature.length ||
     signature.some((value, i) => bytes[i] !== value)
@@ -326,7 +331,6 @@ export async function decodePng(
         interlace > 1
       )
         throw new PngError("png.headerInvalid");
-      accept(width, height);
     } else if (type === "PLTE") palette = body;
     else if (type === "tRNS") transparency = body;
     else if (type === "IDAT") data.push(body);
@@ -366,12 +370,36 @@ export async function decodePng(
     joined.set(part, at);
     at += part.length;
   }
-  const raw = await transform(
+  return {
+    width,
+    height,
+    depth,
+    colorType,
+    palette,
+    transparency,
+    channels: c,
+    bitsPerPixel,
+    passes,
     joined,
-    new DecompressionStream("deflate"),
     expected,
-  );
+  };
+}
 
+/** Read straight RGBA pixels from the inflated, filtered image data. */
+function readPixels(
+  {
+    width,
+    height,
+    depth,
+    colorType,
+    palette,
+    transparency,
+    channels: c,
+    bitsPerPixel,
+    passes,
+  }: ReturnType<typeof readChunks>,
+  raw: Uint8Array,
+): DecodedPng {
   const pixels = new Uint8ClampedArray(width * height * 4);
   const max = (1 << depth) - 1;
   const sample = (row: number, index: number) => {
@@ -467,3 +495,32 @@ export async function decodePng(
   }
   return { width, height, pixels };
 }
+
+/** Keep a PngError. Any other exception means the data cannot be read. */
+const pngError = (cause: unknown) =>
+  cause instanceof PngError ? cause : new PngError("png.dataDamaged");
+
+/**
+ * Decode a PNG file. The caller sets the allowed image sizes, so a large or
+ * hostile file is rejected before its image data is inflated. It fails with a
+ * PngError, or with the error of `accept`.
+ */
+export const decodePng = Effect.fn("Png.decode")(function* <E>(
+  bytes: Uint8Array,
+  accept: (width: number, height: number) => Effect.Effect<void, E>,
+) {
+  const chunks = yield* Effect.try({
+    try: () => readChunks(bytes),
+    catch: pngError,
+  });
+  yield* accept(chunks.width, chunks.height);
+  const raw = yield* transform(
+    chunks.joined,
+    new DecompressionStream("deflate"),
+    chunks.expected,
+  );
+  return yield* Effect.try({
+    try: () => readPixels(chunks, raw),
+    catch: pngError,
+  });
+});

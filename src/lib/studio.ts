@@ -1,3 +1,4 @@
+import { Option, Schema } from "effect";
 import { MessageError } from "./messages";
 import type { SkinVariant } from "./skin";
 import { ensureHttpsTextureUrl } from "./textures";
@@ -60,26 +61,29 @@ export function generatedCommand(
     : `/skin url "${result.url}" ${variant}`;
 }
 
+const decodeJson = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown));
+const decodeTextureValue = Schema.decodeOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      textures: Schema.Struct({ SKIN: Schema.Struct({ url: Schema.String }) }),
+    }),
+  ),
+);
+
 /** The textures.minecraft.net URL inside a signed texture property value. */
 export function textureUrlFromValue(value: string): string | null {
+  let text: string;
   try {
-    const decoded: unknown = JSON.parse(atob(value));
-    const textures =
-      decoded && typeof decoded === "object" && "textures" in decoded
-        ? decoded.textures
-        : undefined;
-    const skin =
-      textures && typeof textures === "object" && "SKIN" in textures
-        ? textures.SKIN
-        : undefined;
-    const url =
-      skin && typeof skin === "object" && "url" in skin ? skin.url : undefined;
-    return typeof url === "string"
-      ? (ensureHttpsTextureUrl(url) ?? null)
-      : null;
+    text = atob(value);
   } catch {
     return null;
   }
+  return decodeTextureValue(text).pipe(
+    Option.flatMap(({ textures }) =>
+      Option.fromNullishOr(ensureHttpsTextureUrl(textures.SKIN.url)),
+    ),
+    Option.getOrNull,
+  );
 }
 
 /**
@@ -90,18 +94,15 @@ export function readSkinFileTexture(text: string): {
   readonly url: string;
   readonly legacy: boolean;
 } {
-  let value: unknown;
-  let legacy = false;
-  try {
-    const parsed: unknown = JSON.parse(text);
-    value =
-      parsed && typeof parsed === "object" && "value" in parsed
-        ? parsed.value
-        : undefined;
-  } catch {
-    legacy = true;
-    value = text.split("\n")[0]?.trim();
-  }
+  const parsed = decodeJson(text);
+  const legacy = Option.isNone(parsed);
+  const value = Option.match(parsed, {
+    onNone: () => text.split("\n")[0]?.trim(),
+    onSome: (json) =>
+      json && typeof json === "object" && "value" in json
+        ? json.value
+        : undefined,
+  });
   const url = typeof value === "string" ? textureUrlFromValue(value) : null;
   if (!url) throw new MessageError("studio.noSkinUrlFoundFile");
   return { url, legacy };

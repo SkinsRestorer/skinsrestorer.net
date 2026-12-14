@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { IDBFactory } from "fake-indexeddb";
@@ -42,7 +43,7 @@ const failing: LibraryClient = {
 async function skinFile(seed: number, name = `skin-${seed}.png`) {
   const document = createTemplate("classic");
   document.pixels.set([seed, 2, 3, 255], pixelOffset(8, 8));
-  const png = await exportSkinPng(document.pixels);
+  const png = await Effect.runPromise(exportSkinPng(document.pixels));
   return new File([png], name, {
     type: "image/png",
   });

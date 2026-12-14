@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createTemplate, pixelOffset } from "./skin-document";
@@ -29,19 +30,19 @@ test("an earlier editor draft restores the same pixels and the chosen model", as
   // The model is explicit, even if the pixels look like another model.
   const chosen = { pixels: document.pixels, variant: "slim" as const };
   storeDraft(storage, chosen, 1234);
-  const draft = await readDraft(storage);
+  const draft = await Effect.runPromise(readDraft(storage));
   assert.equal(draft.status, "found");
   assert.deepEqual(draft.document.pixels, document.pixels);
   assert.equal(draft.document.variant, "slim");
   assert.equal(draft.updatedAt, 1234);
   assert.equal(discardDraft(storage), true);
-  assert.equal((await readDraft(storage)).status, "none");
+  assert.equal((await Effect.runPromise(readDraft(storage))).status, "none");
 });
 
 test("damaged, newer, and blocked storage are reported without throwing", async () => {
   const storage = memoryStorage();
   storage.data.set(DRAFT_KEY, "{not json");
-  assert.equal((await readDraft(storage)).status, "corrupt");
+  assert.equal((await Effect.runPromise(readDraft(storage))).status, "corrupt");
   storage.data.set(
     DRAFT_KEY,
     JSON.stringify({
@@ -51,11 +52,17 @@ test("damaged, newer, and blocked storage are reported without throwing", async 
       updatedAt: 1,
     }),
   );
-  assert.equal((await readDraft(storage)).status, "corrupt");
+  assert.equal((await Effect.runPromise(readDraft(storage))).status, "corrupt");
   storage.data.set(DRAFT_KEY, JSON.stringify({ version: 2 }));
-  assert.equal((await readDraft(storage)).status, "newer");
-  assert.equal((await readDraft(blockedStorage)).status, "unavailable");
-  assert.equal((await readDraft(undefined)).status, "unavailable");
+  assert.equal((await Effect.runPromise(readDraft(storage))).status, "newer");
+  assert.equal(
+    (await Effect.runPromise(readDraft(blockedStorage))).status,
+    "unavailable",
+  );
+  assert.equal(
+    (await Effect.runPromise(readDraft(undefined))).status,
+    "unavailable",
+  );
   assert.equal(discardDraft(blockedStorage), false);
 });
 
@@ -73,7 +80,7 @@ test("full storage stays readable, and blocked storage is reported", async () =>
   try {
     scope.localStorage = full;
     const storage = required(browserStorage(), "storage");
-    assert.equal((await readDraft(storage)).status, "found");
+    assert.equal((await Effect.runPromise(readDraft(storage))).status, "found");
     scope.localStorage = blockedStorage;
     assert.equal(browserStorage(), undefined);
   } finally {

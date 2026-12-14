@@ -7,7 +7,6 @@ import { readPngSize } from "./png";
 import {
   importSkinPng,
   MAX_SKIN_FILE_BYTES,
-  SkinFileError,
   validateEditorSkinSize,
 } from "./skin-document";
 
@@ -121,16 +120,14 @@ export const loadTextureEffect = Effect.fn("Skin.loadTexture")(function* (
   reference: string,
 ) {
   const { hash, bytes } = yield* downloadTextureEffect(reference);
-  const imported = yield* Effect.tryPromise({
-    try: () => importSkinPng(bytes),
-    catch: (cause) =>
+  const imported = yield* importSkinPng(bytes).pipe(
+    Effect.mapError((cause) =>
       TextureImportError.make({
-        ...(cause instanceof SkinFileError
-          ? errorFields(cause, "texture.textureNotValidSkinPng")
-          : messageFields("texture.textureNotValidSkinPng")),
+        ...errorFields(cause, "texture.textureNotValidSkinPng"),
         cause,
       }),
-  });
+    ),
+  );
   return { ...imported, hash, bytes };
 });
 

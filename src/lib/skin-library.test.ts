@@ -85,7 +85,7 @@ const runIn = <A, E>(
 async function skinPng(seed: number, variant: SkinVariant = "classic") {
   const document = createTemplate(variant);
   document.pixels.set([seed, 2, 3, 255], pixelOffset(8, 8));
-  return new Blob([await exportSkinPng(document.pixels)], {
+  return new Blob([await Effect.runPromise(exportSkinPng(document.pixels))], {
     type: "image/png",
   });
 }
@@ -587,8 +587,8 @@ test("the old editor draft migrates once, even from two tabs", async () => {
     required(storage.data.get(DRAFT_KEY), "get result"),
   );
   const [first, other] = await Promise.all([
-    migrateLegacyDraft(tab(), storage, recovered),
-    migrateLegacyDraft(tab(), second, recovered),
+    Effect.runPromise(migrateLegacyDraft(tab(), storage, recovered)),
+    Effect.runPromise(migrateLegacyDraft(tab(), second, recovered)),
   ]);
   assert.deepEqual([first.status, other.status].toSorted(), [
     "migrated",
@@ -621,7 +621,8 @@ test("migration preserves a newer legacy draft written while the old one decodes
     return value;
   };
   assert.equal(
-    (await migrateLegacyDraft(client, storage, recovered)).status,
+    (await Effect.runPromise(migrateLegacyDraft(client, storage, recovered)))
+      .status,
     "migrated",
   );
   assert.equal(storage.getItem(DRAFT_KEY), after);
@@ -629,7 +630,8 @@ test("migration preserves a newer legacy draft written while the old one decodes
   assert.equal(listing.skins.length, 1);
   assert.equal(listing.skins[0]?.current.variant, "classic");
   assert.equal(
-    (await migrateLegacyDraft(client, storage, recovered)).status,
+    (await Effect.runPromise(migrateLegacyDraft(client, storage, recovered)))
+      .status,
     "migrated",
   );
   assert.equal(storage.getItem(DRAFT_KEY), null);
@@ -650,7 +652,7 @@ test("a failed migration keeps the old draft, and damaged drafts stay", async ()
       full.tab(quotaFactory(full.factory)),
       storage,
       recovered,
-    ),
+    ).pipe(Effect.runPromise),
   );
   assert.equal(storage.data.has(DRAFT_KEY), true);
 
@@ -658,14 +660,16 @@ test("a failed migration keeps the old draft, and damaged drafts stay", async ()
   const damaged = memoryStorage();
   damaged.data.set(DRAFT_KEY, "{not json");
   assert.equal(
-    (await migrateLegacyDraft(tab(), damaged, recovered)).status,
+    (await Effect.runPromise(migrateLegacyDraft(tab(), damaged, recovered)))
+      .status,
     "corrupt",
   );
   assert.equal(damaged.data.get(DRAFT_KEY), "{not json");
   const newer = memoryStorage();
   newer.data.set(DRAFT_KEY, JSON.stringify({ version: 9 }));
   assert.equal(
-    (await migrateLegacyDraft(tab(), newer, recovered)).status,
+    (await Effect.runPromise(migrateLegacyDraft(tab(), newer, recovered)))
+      .status,
     "newer",
   );
   assert.equal(newer.data.has(DRAFT_KEY), true);

@@ -1,7 +1,9 @@
 "use client";
 
 import type { Message, MessageKey } from "@/lib/messages";
+import { useAtomSet } from "@effect/atom-react";
 import { Number } from "effect";
+import { Atom } from "effect/reactivity";
 
 import { useHotkeys, type UseHotkeyDefinition } from "@tanstack/react-hotkeys";
 import { useBlocker } from "@tanstack/react-router";
@@ -97,6 +99,11 @@ import { useRecentColors } from "@/lib/hooks/use-recent-colors";
 import { cn } from "@/lib/utils";
 
 /** An open menu, list, or dialog handles Escape before the editor does. */
+/** Encode the editor pixels as the PNG file that Download saves. */
+const exportPngAtom = Atom.fn((pixels: Uint8ClampedArray) =>
+  exportSkinPng(pixels),
+);
+
 function popupOpen() {
   return !!document.querySelector(
     "[role=menu],[role=listbox],[role=dialog],[role=alertdialog]",
@@ -488,9 +495,10 @@ export function StudioEditor(props: {
     };
   }, []);
 
+  const exportPng = useAtomSet(exportPngAtom, { mode: "promise" });
   const download = async () => {
     try {
-      const bytes = await exportSkinPng(store.pixels);
+      const bytes = await exportPng(store.pixels);
       downloadSkin(new Blob([bytes], { type: "image/png" }), work.target.name);
       void analytics.capture("editor_exported_png");
     } catch (cause) {

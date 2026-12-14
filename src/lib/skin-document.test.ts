@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { encodePng } from "./png";
@@ -75,14 +76,14 @@ test("a legacy hat with one see-through pixel keeps every hat pixel", () => {
 });
 
 test("a 64×32 PNG opens as a converted 64×64 skin and exports as 64×64", async () => {
-  const imported = await importSkinPng(
-    await encodePng(legacyFixture(), 64, 32),
+  const imported = await Effect.runPromise(
+    encodePng(legacyFixture(), 64, 32).pipe(Effect.flatMap(importSkinPng)),
   );
   assert.equal(imported.legacy, true);
   assert.equal(imported.document.pixels.length, 64 * 64 * 4);
   assert.equal(imported.document.variant, "classic");
-  const reopened = await importSkinPng(
-    await exportSkinPng(imported.document.pixels),
+  const reopened = await Effect.runPromise(
+    exportSkinPng(imported.document.pixels).pipe(Effect.flatMap(importSkinPng)),
   );
   assert.equal(reopened.legacy, false);
   assert.deepEqual(reopened.document.pixels, imported.document.pixels);
@@ -92,18 +93,25 @@ test("imports keep every pixel, also see-through base pixels", async () => {
   const pixels = createTemplate("classic").pixels;
   pixels.set([1, 2, 3, 0], pixelOffset(10, 10));
   pixels.set([9, 8, 7, 128], pixelOffset(40, 10));
-  const imported = await importSkinPng(await encodePng(pixels, 64, 64));
+  const imported = await Effect.runPromise(
+    encodePng(pixels, 64, 64).pipe(Effect.flatMap(importSkinPng)),
+  );
   assert.deepEqual(imported.document.pixels, pixels);
 });
 
 test("other image sizes are rejected with a reason", async () => {
   await assert.rejects(
-    importSkinPng(
-      await encodePng(new Uint8ClampedArray(128 * 128 * 4), 128, 128),
+    Effect.runPromise(
+      encodePng(new Uint8ClampedArray(128 * 128 * 4), 128, 128).pipe(
+        Effect.flatMap(importSkinPng),
+      ),
     ),
     /128×128.*Resize HD skins/u,
   );
-  await assert.rejects(importSkinPng(new Uint8Array(6 * 1024 * 1024)), /5 MB/u);
+  await assert.rejects(
+    Effect.runPromise(importSkinPng(new Uint8Array(6 * 1024 * 1024))),
+    /5 MB/u,
+  );
 });
 
 test("import detection and the skin check agree on the model", async () => {
@@ -116,7 +124,9 @@ test("import detection and the skin check agree on the model", async () => {
   );
   assert.ok(outer !== undefined);
   pixels[outer * 4 + 3] = 1;
-  const imported = await importSkinPng(await exportSkinPng(pixels));
+  const imported = await Effect.runPromise(
+    exportSkinPng(pixels).pipe(Effect.flatMap(importSkinPng)),
+  );
   assert.equal(imported.document.variant, "classic");
   const ids = new Set(
     checkSkin(pixels, imported.document.variant).map((i) => i.id),

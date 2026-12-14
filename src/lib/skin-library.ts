@@ -203,12 +203,14 @@ export function cleanSkinName(name: string, fallback = "Skin") {
   return clean || fallback;
 }
 
-async function sha256(bytes: Uint8Array<ArrayBuffer>) {
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return Array.from(new Uint8Array(digest), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}
+const sha256 = (bytes: Uint8Array<ArrayBuffer>) =>
+  Effect.promise(() => crypto.subtle.digest("SHA-256", bytes)).pipe(
+    Effect.map((digest) =>
+      Array.from(new Uint8Array(digest), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join(""),
+    ),
+  );
 
 export function isEditableContent(
   content: Pick<SkinContent, "width" | "height">,
@@ -254,24 +256,19 @@ export const prepareSkinContent = Effect.fn("SkinLibrary.prepare")(function* (
           : message(failureMessages.invalid),
       ),
   });
-  const hash = yield* Effect.promise(() => sha256(bytes));
+  const hash = yield* sha256(bytes);
   let pixelKey = `file:${hash}`;
   let detected: SkinVariant = "classic";
   if (isEditableContent(size)) {
-    const imported = yield* Effect.tryPromise({
-      try: () => importSkinPng(bytes),
-      catch: (cause) =>
-        libraryError(
-          "invalid",
-          cause,
-          cause instanceof Error
-            ? errorMessage(cause)
-            : message(failureMessages.invalid),
-        ),
-    });
+    const imported = yield* importSkinPng(bytes).pipe(
+      Effect.mapError((cause) =>
+        libraryError("invalid", cause, errorMessage(cause)),
+      ),
+    );
     // A copy in an ArrayBuffer, which the digest needs. The bytes are equal.
     const pixels = new Uint8Array(imported.document.pixels);
-    pixelKey = `pixels:${yield* Effect.promise(() => sha256(pixels))}`;
+    const pixelHash = yield* sha256(pixels);
+    pixelKey = `pixels:${pixelHash}`;
     detected = imported.document.variant;
   }
   const model = variant ?? detected;

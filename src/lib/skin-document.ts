@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import { MessageError } from "./messages";
 import type { SkinVariant } from "./skin";
 import { decodePng, encodePng, PngError } from "./png";
@@ -130,26 +131,35 @@ export function validateEditorSkinSize(width: number, height: number) {
   throw new SkinFileError("errors.editorDimensions", { width, height });
 }
 
+function skinFileError(cause: unknown) {
+  if (cause instanceof SkinFileError) return cause;
+  if (cause instanceof PngError)
+    return new SkinFileError(cause.messageKey, cause.messageValues);
+  return new SkinFileError("errors.pngCouldNotRead");
+}
+
 /** Decode a PNG file into an editor document without changing any pixel. */
-export async function importSkinPng(bytes: Uint8Array): Promise<ImportedSkin> {
+export const importSkinPng = Effect.fn("Skin.importPng")(function* (
+  bytes: Uint8Array,
+) {
   if (bytes.byteLength > MAX_SKIN_FILE_BYTES)
-    throw new SkinFileError("common.fileLargerThan5Mb");
-  let decoded;
-  try {
-    decoded = await decodePng(bytes, validateEditorSkinSize);
-  } catch (cause) {
-    if (cause instanceof SkinFileError) throw cause;
-    if (cause instanceof PngError)
-      throw new SkinFileError(cause.messageKey, cause.messageValues);
-    throw new SkinFileError("errors.pngCouldNotRead");
-  }
+    return yield* Effect.fail(new SkinFileError("common.fileLargerThan5Mb"));
+  const decoded = yield* decodePng(bytes, (width, height) =>
+    Effect.try({
+      try: () => {
+        validateEditorSkinSize(width, height);
+      },
+      catch: skinFileError,
+    }),
+  ).pipe(Effect.mapError(skinFileError));
   const legacy = decoded.height === 32;
   const pixels = legacy ? convertLegacySkin(decoded.pixels) : decoded.pixels;
-  return {
+  const imported: ImportedSkin = {
     document: { pixels, variant: detectVariantFromPixels(pixels) },
     legacy,
   };
-}
+  return imported;
+});
 
 export function exportSkinPng(pixels: Uint8ClampedArray) {
   return encodePng(pixels, SKIN_SIZE, SKIN_SIZE);

@@ -99,7 +99,7 @@ const paint = (store: SkinEditorStore, value: number) =>
 async function keptSkin(library: LibraryClient, seed = 1) {
   const document = createTemplate("classic");
   document.pixels.set([seed, 0, 0, 255], pixelOffset(8, 8));
-  const png = await exportSkinPng(document.pixels);
+  const png = await Effect.runPromise(exportSkinPng(document.pixels));
   const content = await Effect.runPromise(prepareSkinContent(new Blob([png])));
   const { skin } = await library.run(
     withLibrary((l) =>

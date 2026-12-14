@@ -237,43 +237,44 @@ export class SkinSelectionStore {
       this.takeFirstKept(token)?.(false);
     };
     void this.detection.run(
-      abortable(async (signal) => {
+      Effect.gen({ self: this }, function* () {
         // An in-memory copy: a later change to the file on disk cannot change
         // what the form shows or sends.
-        const bytes = await file.arrayBuffer();
-        signal.throwIfAborted();
+        const bytes = yield* abortable(() => file.arrayBuffer());
         const snapshot = new File([bytes], file.name, {
           type: "image/png",
           lastModified: file.lastModified,
         });
         const size = pngSize(new Uint8Array(bytes));
-        await this.deps.preview(
-          snapshot,
-          {
-            preview: (url) => {
-              if (this.state.selection?.token === token)
-                this.set({ previewUrl: url });
+        yield* abortable((signal) =>
+          this.deps.preview(
+            snapshot,
+            {
+              preview: (url) => {
+                if (this.state.selection?.token === token)
+                  this.set({ previewUrl: url });
+              },
+              detected: (detected) => {
+                const variant = this.variantChosen
+                  ? this.state.variant
+                  : (options.variant ?? detected);
+                if (
+                  !this.update(token, {
+                    file: snapshot,
+                    status: "ready",
+                    ...size,
+                  })
+                )
+                  return;
+                this.set({ variant });
+                if (options.link) this.touch(options.link.skinId);
+                else if (options.origin !== "gallery")
+                  void this.keepSelection(token, snapshot, variant);
+              },
+              failed: fail,
             },
-            detected: (detected) => {
-              const variant = this.variantChosen
-                ? this.state.variant
-                : (options.variant ?? detected);
-              if (
-                !this.update(token, {
-                  file: snapshot,
-                  status: "ready",
-                  ...size,
-                })
-              )
-                return;
-              this.set({ variant });
-              if (options.link) this.touch(options.link.skinId);
-              else if (options.origin !== "gallery")
-                void this.keepSelection(token, snapshot, variant);
-            },
-            failed: fail,
-          },
-          signal,
+            signal,
+          ),
         );
       }).pipe(
         Effect.catch((error) =>

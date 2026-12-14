@@ -3,7 +3,9 @@
 import type { MessageKey } from "@/lib/messages";
 
 import { Link } from "@tanstack/react-router";
+import { useAtomSet } from "@effect/atom-react";
 import { Effect } from "effect";
+import { Atom } from "effect/reactivity";
 import {
   FileArchive,
   Images,
@@ -49,7 +51,12 @@ import {
   exportSkinPng,
   MAX_SKIN_FILE_BYTES,
 } from "@/lib/skin-document";
-import { browserStorage, discardDraft, readDraft } from "@/lib/skin-draft";
+import {
+  browserStorage,
+  discardDraft,
+  readDraft,
+  type KeyValueStorage,
+} from "@/lib/skin-draft";
 import { SkinEditorStore } from "@/lib/skin-editor-store";
 import { browserLibrary, withLibrary } from "@/lib/skin-library-client";
 import { prepareSkinContent, type StoredSkin } from "@/lib/skin-library";
@@ -839,20 +846,38 @@ export function SkinStudio(props: {
   );
 }
 
+/**
+ * The old editor draft as a PNG file, or undefined when the draft cannot be
+ * read.
+ */
+const legacyDraftPngAtom = Atom.fn((storage: KeyValueStorage | undefined) =>
+  readDraft(storage).pipe(
+    Effect.flatMap((draft) =>
+      draft.status === "found"
+        ? exportSkinPng(draft.document.pixels).pipe(
+            Effect.map((png) => ({ png, updatedAt: draft.updatedAt })),
+          )
+        : Effect.undefined,
+    ),
+  ),
+);
+
 function LegacyDraftAlerts(props: { migrated?: string | undefined }) {
   const t = useT();
   const locale = useLocale();
   const [hidden, setHidden] = useState(false);
+  const readLegacyDraftPng = useAtomSet(legacyDraftPngAtom, {
+    mode: "promise",
+  });
   const downloadLegacyDraft = async () => {
     try {
-      const draft = await readDraft(browserStorage());
-      if (draft.status !== "found") {
+      const draft = await readLegacyDraftPng(browserStorage());
+      if (!draft) {
         toast.error(t("studio.oldDraftCouldNotRead"));
         return;
       }
-      const png = await exportSkinPng(draft.document.pixels);
       downloadSkin(
-        new Blob([png], { type: "image/png" }),
+        new Blob([draft.png], { type: "image/png" }),
         t("library.recoveredDraftName", {
           date: new Date(draft.updatedAt).toLocaleDateString(locale),
         }),

@@ -50,7 +50,9 @@ const run = <A, E>(
 ) => Effect.runPromiseExit(program.pipe(provideFetch({ fetch })), { signal });
 
 test("a texture downloads without credentials or redirects and opens locally", async () => {
-  const png = await exportSkinPng(createTemplate("slim").pixels);
+  const png = await Effect.runPromise(
+    exportSkinPng(createTemplate("slim").pixels),
+  );
   let request: { url: string; init?: RequestInit | undefined } | undefined;
   const exit = await run(loadTextureEffect(hash), (url, init) => {
     request = { url: url instanceof Request ? url.url : url.toString(), init };
@@ -110,7 +112,9 @@ test("cancelling a texture read aborts the request", async () => {
 });
 
 test("previews return the downloaded PNG after a header check", async () => {
-  const png = await exportSkinPng(createTemplate("classic").pixels);
+  const png = await Effect.runPromise(
+    exportSkinPng(createTemplate("classic").pixels),
+  );
   const exit = await run(loadTexturePreviewEffect(hash), () =>
     Promise.resolve(new Response(png)),
   );
@@ -119,7 +123,9 @@ test("previews return the downloaded PNG after a header check", async () => {
   assert.deepEqual(new Uint8Array(await exit.value.arrayBuffer()), png);
   for (const body of [
     new TextEncoder().encode("<html>not a png</html>"),
-    await encodePng(new Uint8ClampedArray(16 * 16 * 4), 16, 16),
+    await Effect.runPromise(
+      encodePng(new Uint8ClampedArray(16 * 16 * 4), 16, 16),
+    ),
   ]) {
     const rejected = await run(loadTexturePreviewEffect(hash), () =>
       Promise.resolve(new Response(body)),
@@ -129,7 +135,9 @@ test("previews return the downloaded PNG after a header check", async () => {
 });
 
 test("preview downloads run at most six at a time", async () => {
-  const png = await exportSkinPng(createTemplate("classic").pixels);
+  const png = await Effect.runPromise(
+    exportSkinPng(createTemplate("classic").pixels),
+  );
   let active = 0;
   let peak = 0;
   const release: (() => void)[] = [];

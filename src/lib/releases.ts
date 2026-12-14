@@ -54,9 +54,17 @@ export const sharedLatestReleaseEffect = (cache: SharedCache | undefined) =>
   Effect.gen(function* () {
     if (!cache) return { release: yield* latestReleaseEffect, ageMs: 0 };
     const cached = yield* Effect.tryPromise({
-      try: async () => (await cache.match(SHARED_RELEASE_CACHE_KEY))?.text(),
+      try: () => cache.match(SHARED_RELEASE_CACHE_KEY),
       catch: (cause) => ReleaseCacheError.make({ cause }),
     }).pipe(
+      Effect.flatMap((response) =>
+        response === undefined
+          ? Effect.undefined
+          : Effect.tryPromise({
+              try: () => response.text(),
+              catch: (cause) => ReleaseCacheError.make({ cause }),
+            }),
+      ),
       Effect.flatMap((text) =>
         text === undefined
           ? Effect.undefined

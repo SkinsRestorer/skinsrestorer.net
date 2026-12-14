@@ -1,4 +1,4 @@
-import { Effect, type Layer, ManagedRuntime } from "effect";
+import { Effect, type Layer, ManagedRuntime, Option } from "effect";
 import {
   DRAFT_KEY,
   discardDraft,
@@ -6,6 +6,7 @@ import {
   type KeyValueStorage,
 } from "./skin-draft";
 import { exportSkinPng } from "./skin-document";
+import { abortable } from "./latest-effect";
 import {
   LIBRARY_CHANNEL,
   prepareSkinContent,
@@ -34,14 +35,11 @@ export function createLibraryClient(
 ): LibraryClient {
   const runtime = ManagedRuntime.make(layer);
   return {
-    run: async (effect, signal) => {
-      try {
-        return await runtime.runPromise(effect, { signal });
-      } catch (cause) {
+    run: (effect, signal) =>
+      runtime.runPromise(effect, { signal }).catch((cause: unknown) => {
         signal?.throwIfAborted();
         throw cause;
-      }
-    },
+      }),
     subscribe: (listener) => {
       let active = true;
       let unsubscribe: (() => void) | undefined;
@@ -116,6 +114,10 @@ export type MigrationResult =
   /** The old draft is readable, but the library could not keep it. */
   | { readonly status: "unmoved" };
 
+const result = (status: MigrationResult["status"]): MigrationResult => ({
+  status,
+});
+
 /**
  * Move the old single editor draft into the library. The skin id comes from
  * the draft text, so two tabs that migrate at once add one skin. The old key
@@ -126,65 +128,65 @@ export type MigrationResult =
  * `skin-draft.ts`, and the "unmoved" Studio notice once visitors from before
  * then are unlikely to return.
  */
-export async function migrateLegacyDraft(
-  client: LibraryClient,
-  storage: KeyValueStorage | undefined,
-  options: {
-    /** The localized skin name, from the draft's last change time. */
-    readonly name: (updatedAt: number) => string;
-  },
-): Promise<MigrationResult> {
-  // Decode and identify the same snapshot, even if an older tab still writes
-  // legacy drafts while the PNG is being decoded or the database opens.
-  let raw: string | null;
-  try {
-    raw = storage?.getItem(DRAFT_KEY) ?? null;
-  } catch {
-    return { status: "unavailable" };
-  }
-  if (raw === null) return { status: "none" };
-  const draft = await readDraft({ getItem: () => raw });
-  if (draft.status === "corrupt" || draft.status === "newer")
-    return { status: draft.status };
-  if (draft.status !== "found") return { status: "none" };
-  const id = `draft-${await textHash(raw)}`;
-  const name = options.name(draft.updatedAt);
-  const { created } = await client.run(
-    Effect.gen(function* () {
-      const library = yield* SkinLibrary;
-      const png = yield* Effect.promise(() =>
-        exportSkinPng(draft.document.pixels),
-      );
-      const content = yield* prepareSkinContent(
-        new Blob([png], { type: "image/png" }),
-        draft.document.variant,
-      );
-      return yield* library.migrate({
-        id,
-        createdAt: draft.updatedAt,
-        skin: {
-          name,
-          content,
-          source: { kind: "migrated-draft" },
-        },
-      });
-    }),
-  );
-  try {
-    if (storage?.getItem(DRAFT_KEY) === raw) discardDraft(storage);
-  } catch {
+export const migrateLegacyDraft = Effect.fn("SkinLibrary.migrateLegacyDraft")(
+  function* (
+    client: LibraryClient,
+    storage: KeyValueStorage | undefined,
+    options: {
+      /** The localized skin name, from the draft's last change time. */
+      readonly name: (updatedAt: number) => string;
+    },
+  ) {
+    // Decode and identify the same snapshot, even if an older tab still writes
+    // legacy drafts while the PNG is being decoded or the database opens.
+    const read = Option.liftThrowable(
+      () => storage?.getItem(DRAFT_KEY) ?? null,
+    )();
+    if (Option.isNone(read)) return result("unavailable");
+    const raw = read.value;
+    if (raw === null) return result("none");
+    const draft = yield* readDraft({ getItem: () => raw });
+    if (draft.status === "corrupt" || draft.status === "newer")
+      return result(draft.status);
+    if (draft.status !== "found") return result("none");
+    const id = `draft-${yield* textHash(raw)}`;
+    const name = options.name(draft.updatedAt);
+    const { created } = yield* abortable(() =>
+      client.run(
+        Effect.gen(function* () {
+          const library = yield* SkinLibrary;
+          const png = yield* exportSkinPng(draft.document.pixels);
+          const content = yield* prepareSkinContent(
+            new Blob([png], { type: "image/png" }),
+            draft.document.variant,
+          );
+          return yield* library.migrate({
+            id,
+            createdAt: draft.updatedAt,
+            skin: {
+              name,
+              content,
+              source: { kind: "migrated-draft" },
+            },
+          });
+        }),
+      ),
+    );
     // The migrated snapshot is safe; leave the legacy draft if unreadable.
-  }
-  // Another tab may have moved the same draft first.
-  return { status: created ? "migrated" : "none" };
-}
+    const current = Option.liftThrowable(() => storage?.getItem(DRAFT_KEY))();
+    if (Option.contains(current, raw)) discardDraft(storage);
+    // Another tab may have moved the same draft first.
+    return result(created ? "migrated" : "none");
+  },
+);
 
-async function textHash(text: string) {
-  const digest = await crypto.subtle.digest(
-    "SHA-256",
-    new TextEncoder().encode(text),
+const textHash = (text: string) =>
+  abortable(() =>
+    crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)),
+  ).pipe(
+    Effect.map((digest) =>
+      Array.from(new Uint8Array(digest).subarray(0, 16), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join(""),
+    ),
   );
-  return Array.from(new Uint8Array(digest).subarray(0, 16), (byte) =>
-    byte.toString(16).padStart(2, "0"),
-  ).join("");
-}

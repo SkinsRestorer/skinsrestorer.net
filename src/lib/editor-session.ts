@@ -782,9 +782,10 @@ export class EditorSession {
           // An earlier queued save may already have committed this work.
           if (this.state.sessionId === sessionId && !this.state.dirty)
             return true;
-          const png = yield* abortable(() =>
-            exportSkinPng(document.pixels),
-          ).pipe(Effect.result);
+          const png = yield* exportSkinPng(document.pixels).pipe(
+            Effect.mapError((cause) => PromiseRejection.make({ cause })),
+            Effect.result,
+          );
           if (Result.isFailure(png)) {
             if (this.state.sessionId === sessionId)
               this.set({
@@ -923,7 +924,9 @@ export class EditorSession {
     return this.run(
       this.enqueue(
         Effect.gen({ self: this }, function* () {
-          const png = yield* abortable(() => exportSkinPng(document.pixels));
+          const png = yield* exportSkinPng(document.pixels).pipe(
+            Effect.mapError((cause) => PromiseRejection.make({ cause })),
+          );
           const content = yield* prepareSkinContent(
             pngBlob(png),
             document.variant,
@@ -996,7 +999,9 @@ export const documentOf = Effect.fn("EditorSession.documentOf")(function* (
   variant: SkinVariant,
 ) {
   const bytes = yield* abortable(() => png.arrayBuffer());
-  const imported = yield* abortable(() => importSkinPng(new Uint8Array(bytes)));
+  const imported = yield* importSkinPng(new Uint8Array(bytes)).pipe(
+    Effect.mapError((cause) => PromiseRejection.make({ cause })),
+  );
   const document: SkinDocument = { pixels: imported.document.pixels, variant };
   return document;
 });

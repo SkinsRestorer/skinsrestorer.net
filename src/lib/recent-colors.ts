@@ -1,3 +1,4 @@
+import { Option, Schema } from "effect";
 import type { KeyValueStorage } from "./skin-draft";
 import type { Rgba } from "./skin-paint";
 
@@ -5,6 +6,8 @@ import type { Rgba } from "./skin-paint";
 const RECENT_COLOR_LIMIT = 8;
 export const RECENT_COLORS_KEY = "skinsrestorer:editor-recent-colors";
 const VERSION = 1;
+
+const json = Schema.fromJsonString(Schema.Unknown);
 
 type RecentColorsRead =
   | { readonly status: "found"; readonly colors: Rgba[] }
@@ -47,12 +50,9 @@ export function readRecentColors(
     return { status: "unavailable" };
   }
   if (text === null) return { status: "none" };
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return { status: "corrupt" };
-  }
+  const parsed = Schema.decodeOption(json)(text);
+  if (Option.isNone(parsed)) return { status: "corrupt" };
+  const value = parsed.value;
   if (!value || typeof value !== "object") return { status: "corrupt" };
   const { version, colors } = value as { version?: unknown; colors?: unknown };
   if (typeof version === "number" && version > VERSION)
@@ -93,14 +93,13 @@ export function writeRecentColors(
   colors: readonly Rgba[],
 ) {
   if (!storage) return false;
+  const text = Schema.encodeOption(json)({
+    version: VERSION,
+    colors: colors.slice(0, RECENT_COLOR_LIMIT),
+  });
+  if (Option.isNone(text)) return false;
   try {
-    storage.setItem(
-      RECENT_COLORS_KEY,
-      JSON.stringify({
-        version: VERSION,
-        colors: colors.slice(0, RECENT_COLOR_LIMIT),
-      }),
-    );
+    storage.setItem(RECENT_COLORS_KEY, text.value);
     return true;
   } catch {
     return false;

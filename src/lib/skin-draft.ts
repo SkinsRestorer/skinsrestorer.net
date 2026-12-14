@@ -1,6 +1,10 @@
-import { Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
 import type { SkinVariant } from "./skin";
-import { importSkinPng, type SkinDocument } from "./skin-document";
+import {
+  importSkinPng,
+  SkinFileError,
+  type SkinDocument,
+} from "./skin-document";
 
 export const DRAFT_KEY = "skinsrestorer:editor:draft";
 const DRAFT_VERSION = 1;
@@ -19,6 +23,7 @@ const draftSchema = Schema.Struct({
   updatedAt: Schema.Finite,
 });
 const versionSchema = Schema.Struct({ version: Schema.Finite });
+const decodeJson = Schema.decodeOption(Schema.fromJsonString(Schema.Unknown));
 
 export function bytesToBase64(bytes: Uint8Array) {
   let binary = "";
@@ -56,46 +61,55 @@ export type DraftReadResult =
       readonly updatedAt: number;
     };
 
-async function decodeStoredSkin(png: string, variant: SkinVariant) {
-  const imported = await importSkinPng(base64ToBytes(png));
-  if (imported.legacy) throw new Error("Stored skins are always 64×64.");
-  // Keep the model the user chose, not the detected one.
-  return { pixels: imported.document.pixels, variant };
-}
+const draftStatus = (
+  status: "none" | "unavailable" | "corrupt" | "newer",
+): DraftReadResult => ({ status });
+
+/** The stored PNG, or None when it is damaged or not 64×64. */
+const decodeStoredSkin = (png: string, variant: SkinVariant) =>
+  Effect.try({
+    try: () => base64ToBytes(png),
+    catch: () => new SkinFileError("errors.pngCouldNotRead"),
+  }).pipe(
+    Effect.flatMap(importSkinPng),
+    Effect.map((imported) =>
+      imported.legacy
+        ? Option.none<SkinDocument>()
+        : // Keep the model the user chose, not the detected one.
+          Option.some({ pixels: imported.document.pixels, variant }),
+    ),
+    Effect.orElseSucceed(() => Option.none<SkinDocument>()),
+  );
 
 /** Read the saved draft. A damaged draft is reported and left for the user to discard. */
-export async function readDraft(
+export const readDraft = Effect.fn("SkinDraft.read")(function* (
   storage: Pick<KeyValueStorage, "getItem"> | undefined,
-): Promise<DraftReadResult> {
-  if (!storage) return { status: "unavailable" };
-  let raw: string | null;
-  try {
-    raw = storage.getItem(DRAFT_KEY);
-  } catch {
-    return { status: "unavailable" };
-  }
-  if (raw === null) return { status: "none" };
-  let value: unknown;
-  try {
-    value = JSON.parse(raw);
-  } catch {
-    return { status: "corrupt" };
-  }
+) {
+  if (!storage) return draftStatus("unavailable");
+  const read = Option.liftThrowable(() => storage.getItem(DRAFT_KEY))();
+  if (Option.isNone(read)) return draftStatus("unavailable");
+  const raw = read.value;
+  if (raw === null) return draftStatus("none");
+  const parsed = decodeJson(raw);
+  if (Option.isNone(parsed)) return draftStatus("corrupt");
+  const value = parsed.value;
   const version = Schema.decodeUnknownOption(versionSchema)(value);
   if (version._tag === "Some" && version.value.version > DRAFT_VERSION)
-    return { status: "newer" };
+    return draftStatus("newer");
   const draft = Schema.decodeUnknownOption(draftSchema)(value);
-  if (draft._tag === "None") return { status: "corrupt" };
-  try {
-    return {
-      status: "found",
-      document: await decodeStoredSkin(draft.value.png, draft.value.variant),
-      updatedAt: draft.value.updatedAt,
-    };
-  } catch {
-    return { status: "corrupt" };
-  }
-}
+  if (draft._tag === "None") return draftStatus("corrupt");
+  const document = yield* decodeStoredSkin(
+    draft.value.png,
+    draft.value.variant,
+  );
+  if (Option.isNone(document)) return draftStatus("corrupt");
+  const found: DraftReadResult = {
+    status: "found",
+    document: document.value,
+    updatedAt: draft.value.updatedAt,
+  };
+  return found;
+});
 
 export function discardDraft(storage: KeyValueStorage | undefined) {
   try {

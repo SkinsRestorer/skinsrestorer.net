@@ -1,8 +1,15 @@
+import { Effect, Schema } from "effect";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decodePng, encodePng, encodePngSync } from "./png";
 
-const any = () => {};
+const any = () => Effect.void;
+
+// oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
+class SizeRejected extends Schema.TaggedError<
+  SizeRejected,
+  { readonly brand: unique symbol }
+>()("SizeRejected", { width: Schema.Finite, height: Schema.Finite }) {}
 
 test("encoded PNGs decode to the same straight RGBA bytes", async () => {
   const pixels = new Uint8ClampedArray(64 * 64 * 4);
@@ -10,8 +17,8 @@ test("encoded PNGs decode to the same straight RGBA bytes", async () => {
   // Color under zero alpha and partial alpha are both kept.
   pixels.set([200, 100, 50, 0], 0);
   pixels.set([13, 77, 201, 1], 4);
-  const png = await encodePng(pixels, 64, 64);
-  const decoded = await decodePng(png, any);
+  const png = await Effect.runPromise(encodePng(pixels, 64, 64));
+  const decoded = await Effect.runPromise(decodePng(png, any));
   assert.equal(decoded.width, 64);
   assert.equal(decoded.height, 64);
   assert.deepEqual(decoded.pixels, pixels);
@@ -24,28 +31,42 @@ test("uncompressed PNGs, including multi-block data, decode to the same bytes", 
   ] as const) {
     const pixels = new Uint8ClampedArray(width * height * 4);
     for (let i = 0; i < pixels.length; i++) pixels[i] = (i * 13) % 251;
-    const decoded = await decodePng(encodePngSync(pixels, width, height), any);
+    const decoded = await Effect.runPromise(
+      decodePng(encodePngSync(pixels, width, height), any),
+    );
     assert.deepEqual(decoded.pixels, pixels);
   }
 });
 
 test("the size check runs before image data is inflated", async () => {
-  const png = await encodePng(new Uint8ClampedArray(128 * 128 * 4), 128, 128);
+  const png = await Effect.runPromise(
+    encodePng(new Uint8ClampedArray(128 * 128 * 4), 128, 128),
+  );
   await assert.rejects(
-    decodePng(png, (w, h) => {
-      throw new Error(`rejected ${w}x${h}`);
-    }),
-    /rejected 128x128/u,
+    Effect.runPromise(
+      decodePng(png, (width, height) =>
+        Effect.fail(SizeRejected.make({ width, height })),
+      ),
+    ),
+    { _tag: "SizeRejected", width: 128, height: 128 },
   );
 });
 
 test("damaged and non-PNG input is rejected", async () => {
-  const png = await encodePng(new Uint8ClampedArray(4 * 4 * 4), 4, 4);
+  const png = await Effect.runPromise(
+    encodePng(new Uint8ClampedArray(4 * 4 * 4), 4, 4),
+  );
   const broken = png.slice();
   broken[40] = (broken[40] ?? 0) ^ 0xff;
-  await assert.rejects(decodePng(broken, any), /damaged/u);
-  await assert.rejects(decodePng(new Uint8Array([1, 2, 3]), any), /not a PNG/u);
-  await assert.rejects(decodePng(png.slice(0, 30), any), /incomplete/u);
+  await assert.rejects(Effect.runPromise(decodePng(broken, any)), /damaged/u);
+  await assert.rejects(
+    Effect.runPromise(decodePng(new Uint8Array([1, 2, 3]), any)),
+    /not a PNG/u,
+  );
+  await assert.rejects(
+    Effect.runPromise(decodePng(png.slice(0, 30), any)),
+    /incomplete/u,
+  );
 });
 
 // Build other PNG color types to check the decoder against known pixels.
@@ -112,7 +133,7 @@ test("palette images with transparency decode to RGBA", async () => {
     [0, 0b0100_0000, 0, 0b0001_0000],
     [palette, alpha],
   );
-  const { pixels } = await decodePng(png, any);
+  const { pixels } = await Effect.runPromise(decodePng(png, any));
   assert.deepEqual(
     [...pixels],
     [0, 255, 0, 255, 255, 0, 0, 0, 255, 0, 0, 0, 0, 255, 0, 255],
@@ -139,7 +160,7 @@ test("RGB rows with Sub, Up, Average and Paeth filters decode exactly", async ()
     [4, 0, 0, 0, 0, 0, 0], // Paeth: predicts the pixel above here
   ].flat();
   const png = await build(2, 4, 8, 2, raw);
-  const { pixels } = await decodePng(png, any);
+  const { pixels } = await Effect.runPromise(decodePng(png, any));
   for (let y = 0; y < 4; y++)
     assert.deepEqual(
       [...pixels.subarray(y * 8, y * 8 + 8)],
@@ -149,7 +170,7 @@ test("RGB rows with Sub, Up, Average and Paeth filters decode exactly", async ()
 });
 
 const rgba = async (png: Promise<Uint8Array>) => [
-  ...(await decodePng(await png, any)).pixels,
+  ...(await Effect.runPromise(decodePng(await png, any))).pixels,
 ];
 
 test("1-bit grayscale scales each sample to the full byte range", async () => {
@@ -227,14 +248,20 @@ test("Adam7 interlaced images place every pass at its pixels", async () => {
 });
 
 test("short image data and unknown row filters are rejected", async () => {
-  await assert.rejects(decodePng(await build(2, 2, 8, 0, [0, 1, 2]), any), {
-    name: "PngError",
-  });
-  await assert.rejects(decodePng(await build(1, 1, 8, 0, [5, 1]), any), {
-    name: "PngError",
-  });
   await assert.rejects(
-    decodePng(await build(1, 1, 8, 3, [0, 0]), any),
+    Effect.runPromise(decodePng(await build(2, 2, 8, 0, [0, 1, 2]), any)),
+    {
+      name: "PngError",
+    },
+  );
+  await assert.rejects(
+    Effect.runPromise(decodePng(await build(1, 1, 8, 0, [5, 1]), any)),
+    {
+      name: "PngError",
+    },
+  );
+  await assert.rejects(
+    Effect.runPromise(decodePng(await build(1, 1, 8, 3, [0, 0]), any)),
     /palette/iu,
   );
 });
