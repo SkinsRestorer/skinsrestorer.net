@@ -688,17 +688,6 @@
       }
     },
     {
-      // Browser UI code and DOM helpers use DOM timers outside any Effect program.
-      "files": [
-        "src/components/**/*.tsx",
-        "src/lib/hooks/use-skin-library.ts",
-        "src/lib/location-write.ts"
-      ],
-      "rules": {
-        "effecttsgo/global-timers": "off"
-      }
-    },
-    {
       // Bun tests wait on real timers and set process.env for the code under test.
       "files": ["src/**/*.test.ts", "src/**/*.test.tsx"],
       "rules": {
