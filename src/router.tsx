@@ -1,5 +1,6 @@
 import { createRouter } from "@tanstack/react-router";
 import { Effect } from "effect";
+import { analytics } from "./lib/analytics";
 import { runHttpEffect } from "./lib/effect-http";
 import { splitLocalePath } from "./lib/i18n";
 import { loadMessages } from "./lib/messages";
@@ -11,6 +12,10 @@ export function getRouter() {
     routeTree,
     defaultPreload: "intent",
     scrollRestoration: true,
+    // The error page catches render errors, so PostHog would not see them.
+    defaultOnCatch: (error) => {
+      void analytics.captureException(error);
+    },
     // Hydration skips route beforeLoad, so load the page's catalog here.
     // If it cannot load, the page still hydrates, with English text.
     hydrate: () =>

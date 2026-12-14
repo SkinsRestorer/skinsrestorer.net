@@ -23,6 +23,10 @@ function setup(stored?: string) {
       calls.push(`capture ${event}`);
       return { uuid: "1", event, properties: {} };
     },
+    captureException: (error: unknown) => {
+      calls.push(`exception ${String(error)}`);
+      return { uuid: "1", event: "$exception", properties: {} };
+    },
     opt_in_capturing: () => {
       calls.push("opt_in");
     },
@@ -153,4 +157,15 @@ test("an allow in another tab starts PostHog without a second $opt_in", async ()
   await settle();
   assert.equal(analytics.getConsent(), "granted");
   assert.deepEqual(calls, ["init phc_test"]);
+});
+
+test("caught errors reach PostHog only after the visitor answers", async () => {
+  const pending = setup();
+  const error = new Error("render failed");
+  assert.equal(await pending.analytics.captureException(error), false);
+  assert.equal(pending.loads(), 0);
+
+  const { analytics, calls } = setup("0");
+  assert.equal(await analytics.captureException(error), true);
+  assert.deepEqual(calls, ["init phc_test", "exception Error: render failed"]);
 });

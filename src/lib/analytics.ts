@@ -21,7 +21,7 @@ class PostHogLoadError extends Schema.TaggedError<
 
 interface PostHogClient extends Pick<
   PostHog,
-  "capture" | "opt_in_capturing" | "opt_out_capturing"
+  "capture" | "captureException" | "opt_in_capturing" | "opt_out_capturing"
 > {
   init: (token: string, config: Partial<PostHogConfig>) => unknown;
 }
@@ -249,6 +249,17 @@ export function createAnalytics(options: AnalyticsOptions) {
         ? Promise.resolve(false)
         : startPostHog().then(
             (posthog) => posthog?.capture(event, properties) !== undefined,
+          ),
+    /**
+     * Report an error that the page caught and showed as an error page.
+     * PostHog records only uncaught errors on its own. Like `capture`, it
+     * sends nothing before the visitor answers the banner.
+     */
+    captureException: (caught: unknown): Promise<boolean> =>
+      getConsent() === "pending"
+        ? Promise.resolve(false)
+        : startPostHog().then(
+            (posthog) => posthog?.captureException(caught) !== undefined,
           ),
   };
 }
