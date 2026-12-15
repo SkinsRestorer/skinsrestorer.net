@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { setImmediate as yieldToEventLoop } from "node:timers/promises";
 import { Deferred, Effect, Exit, Fiber, Latch, Result, Schema } from "effect";
 import { effectTest, toPromise } from "@/tests/effect-test";
 import { TestClock } from "effect/testing";
@@ -240,11 +239,18 @@ effectTest(
         transportSignal = init?.signal;
         const body = new ReadableStream<Uint8Array>(
           {
-            async pull(controller) {
+            pull(controller) {
               started.openUnsafe();
-              await toPromise(gate.await);
-              controller.enqueue(new TextEncoder().encode("skin"));
-              controller.close();
+              return toPromise(
+                gate.await.pipe(
+                  Effect.andThen(
+                    Effect.sync(() => {
+                      controller.enqueue(new TextEncoder().encode("skin"));
+                      controller.close();
+                    }),
+                  ),
+                ),
+              );
             },
           },
           { highWaterMark: 0 },
@@ -259,7 +265,8 @@ effectTest(
       );
       yield* started.await;
       const stopping = yield* pending.pipe(Fiber.interrupt, Effect.forkChild);
-      yield* Effect.promise(() => yieldToEventLoop());
+      // Let the event loop run the interruption before the body continues.
+      yield* Effect.sleep(1);
       yield* gate.open;
       yield* Fiber.join(stopping);
       const wrapperText = yield* Effect.promise(
@@ -320,9 +327,11 @@ effectTest(
         assert.equal(transportSignal?.aborted, true);
       }).pipe(
         Effect.ensuring(
-          Effect.promise(async () => {
-            await wrapperBody?.cancel().catch(() => {});
-          }),
+          // Release the unread clone. The test ignores a failed cancel.
+          Effect.tryPromise({
+            try: () => wrapperBody?.cancel() ?? Promise.resolve(),
+            catch: () => "cancel failed",
+          }).pipe(Effect.ignore),
         ),
       );
     }),

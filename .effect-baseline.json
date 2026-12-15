@@ -10,14 +10,10 @@
   "src/lib/docs-schema.test.ts#async-function": 1,
   "src/lib/docs-search-client.test.ts#async-function": 5,
   "src/lib/docs-tree.test.ts#async-function": 4,
-  "src/lib/effect-http.test.ts#async-function": 2,
-  "src/lib/effect-http.test.ts#node-builtin-import": 1,
   "src/lib/hooks/use-download-skin.dom.test.tsx#async-function": 2,
   "src/lib/hooks/use-latest-effect.dom.test.tsx#async-function": 2,
   "src/lib/hooks/use-skin-library.dom.test.tsx#async-function": 2,
   "src/lib/i18n.test.tsx#async-function": 2,
   "src/lib/mineskin.test.ts#async-function": 8,
-  "src/lib/security-headers.test.ts#node-builtin-import": 1,
-  "src/lib/seo.test.ts#node-builtin-import": 1,
   "src/lib/skin-texture.test.ts#async-function": 1
 }

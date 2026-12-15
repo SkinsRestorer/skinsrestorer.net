@@ -1,26 +1,29 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { localizedSitePages } from "./site-pages";
 import { splitLocalePath } from "./i18n";
 import { GALLERY_URL } from "./skin-gallery";
 import { TEXTURE_HOST } from "./skin-texture";
 import { cspReportPath, securityHeaders } from "./security-headers";
-import { Record } from "effect";
+import { NodeServices } from "@effect/platform-node";
+import { Effect, FileSystem, Path, Record } from "effect";
+import { effectTest } from "@/tests/effect-test";
 
 interface Rule {
   pattern: string;
   headers: [string, string][];
 }
 
-const headersFile = readFileSync(
-  new URL("../../public/_headers", import.meta.url),
-  "utf8",
-);
-const privacyPolicy = readFileSync(
-  new URL("../routes/privacy-policy.tsx", import.meta.url),
-  "utf8",
-);
+const readText = Effect.fn("readText")(function* (relative: string) {
+  const path = yield* Path.Path;
+  const fs = yield* FileSystem.FileSystem;
+  const file = yield* path.fromFileUrl(new URL(relative, import.meta.url));
+  return yield* fs.readFileString(file);
+});
+const headersFile = readText("../../public/_headers");
+const privacyPolicy = readText("../routes/privacy-policy.tsx");
+/** The tests read the repository files through the Node file system. */
+const files = { layer: NodeServices.layer };
 
 function parseHeadersFile(source: string): Rule[] {
   const rules: Rule[] = [];
@@ -66,53 +69,99 @@ function directives() {
   );
 }
 
-const rules = parseHeadersFile(headersFile);
+const headerRules = Effect.map(headersFile, parseHeadersFile);
 
-test("prerendered assets receive the same security headers as the worker", () => {
-  for (const [name, value] of Record.toEntries(securityHeaders)) {
-    assert.equal(headerFor(rules, "/docs/installation", name), value, name);
-    assert.equal(headerFor(rules, "/assets/index.js", name), value, name);
-  }
-});
+effectTest(
+  "prerendered assets receive the same security headers as the worker",
+  () =>
+    Effect.gen(function* () {
+      const rules = yield* headerRules;
+      for (const [name, value] of Record.toEntries(securityHeaders)) {
+        assert.equal(headerFor(rules, "/docs/installation", name), value, name);
+        assert.equal(headerFor(rules, "/assets/index.js", name), value, name);
+      }
+    }),
+  files,
+);
 
-test("each prerendered page declares exactly its own language", () => {
-  const paths = [...localizedSitePages, "/docs", "/docs/installation/velocity"];
-  for (const path of paths) {
-    assert.equal(
-      headerFor(rules, path, "Content-Language"),
-      splitLocalePath(path).locale,
-      path,
-    );
-  }
-  assert.equal(headerFor(rules, "/api/search", "Content-Language"), undefined);
-});
+effectTest(
+  "each prerendered page declares exactly its own language",
+  () =>
+    Effect.gen(function* () {
+      const rules = yield* headerRules;
+      const paths = [
+        ...localizedSitePages,
+        "/docs",
+        "/docs/installation/velocity",
+      ];
+      for (const path of paths) {
+        assert.equal(
+          headerFor(rules, path, "Content-Language"),
+          splitLocalePath(path).locale,
+          path,
+        );
+      }
+      assert.equal(
+        headerFor(rules, "/api/search", "Content-Language"),
+        undefined,
+      );
+    }),
+  files,
+);
 
-test("localized docs that may fall back to English declare no language header", () => {
-  for (const path of ["/ru/docs", "/es/docs/development", "/pt-BR/docs/x"]) {
-    assert.equal(headerFor(rules, path, "Content-Language"), undefined, path);
-  }
-});
+effectTest(
+  "localized docs that may fall back to English declare no language header",
+  () =>
+    Effect.gen(function* () {
+      const rules = yield* headerRules;
+      for (const path of [
+        "/ru/docs",
+        "/es/docs/development",
+        "/pt-BR/docs/x",
+      ]) {
+        assert.equal(
+          headerFor(rules, path, "Content-Language"),
+          undefined,
+          path,
+        );
+      }
+    }),
+  files,
+);
 
-test("only hashed build output is cached as immutable", () => {
-  const immutable = "public, max-age=31536000, immutable";
-  assert.equal(
-    headerFor(rules, "/_build/index-abc123.js", "Cache-Control"),
-    immutable,
-  );
-  assert.equal(
-    headerFor(rules, "/_images/logo-96.webp", "Cache-Control"),
-    immutable,
-  );
-  assert.equal(
-    headerFor(rules, "/assets/banner.png", "Cache-Control"),
-    undefined,
-  );
-});
+effectTest(
+  "only hashed build output is cached as immutable",
+  () =>
+    Effect.gen(function* () {
+      const rules = yield* headerRules;
+      const immutable = "public, max-age=31536000, immutable";
+      assert.equal(
+        headerFor(rules, "/_build/index-abc123.js", "Cache-Control"),
+        immutable,
+      );
+      assert.equal(
+        headerFor(rules, "/_images/logo-96.webp", "Cache-Control"),
+        immutable,
+      );
+      assert.equal(
+        headerFor(rules, "/assets/banner.png", "Cache-Control"),
+        undefined,
+      );
+    }),
+  files,
+);
 
-test("_headers stays within Cloudflare limits", () => {
-  assert.ok(rules.length <= 100);
-  for (const line of headersFile.split("\n")) assert.ok(line.length <= 2000);
-});
+effectTest(
+  "_headers stays within Cloudflare limits",
+  () =>
+    Effect.gen(function* () {
+      const rules = yield* headerRules;
+      const text = yield* headersFile;
+      assert.ok(rules.length <= 100);
+      for (const line of text.split("\n")) assert.ok(line.length <= 2000);
+    }),
+  files,
+);
 
 test("the policy allows the origins the site loads from", () => {
   const csp = directives();
@@ -127,16 +176,22 @@ test("the policy allows the origins the site loads from", () => {
   assert.ok(csp.get("frame-src")?.includes("https://ko-fi.com"));
 });
 
-test("the privacy policy names every external origin the policy allows", () => {
-  const csp = directives();
-  const hosts = ["script-src", "img-src", "connect-src", "frame-src"]
-    .flatMap((name) => csp.get(name) ?? [])
-    .filter((source) => source.startsWith("https://"))
-    .map((source) => new URL(source).host);
-  assert.ok(hosts.length > 0);
-  for (const host of new Set(hosts))
-    assert.ok(privacyPolicy.includes(`<code>${host}</code>`), host);
-});
+effectTest(
+  "the privacy policy names every external origin the policy allows",
+  () =>
+    Effect.gen(function* () {
+      const policy = yield* privacyPolicy;
+      const csp = directives();
+      const hosts = ["script-src", "img-src", "connect-src", "frame-src"]
+        .flatMap((name) => csp.get(name) ?? [])
+        .filter((source) => source.startsWith("https://"))
+        .map((source) => new URL(source).host);
+      assert.ok(hosts.length > 0);
+      for (const host of new Set(hosts))
+        assert.ok(policy.includes(`<code>${host}</code>`), host);
+    }),
+  files,
+);
 
 test("the policy blocks plugins, base rewrites, and foreign framing", () => {
   const csp = directives();

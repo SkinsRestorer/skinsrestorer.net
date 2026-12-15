@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Route as studio } from "../routes/{-$lang}/studio";
 import { Route as upload } from "../routes/{-$lang}/upload";
@@ -8,6 +7,9 @@ import { Route as pricing } from "../routes/{-$lang}/pricing";
 import { locales, type Locale } from "./i18n";
 import { defaultShareImage, getPageHead, siteUrl } from "./seo";
 import { translate } from "./messages";
+import { NodeServices } from "@effect/platform-node";
+import { Effect, FileSystem, Path } from "effect";
+import { effectTest } from "@/tests/effect-test";
 
 const pages = [
   [studio, "studio.title", "seo.studioDescription"],
@@ -82,19 +84,28 @@ test("page titles end with the full site name once", () => {
   );
 });
 
-test("pages without their own image share a large 1200x630 image", () => {
-  const head = getPageHead("/studio");
-  const image = new URL(defaultShareImage, siteUrl).href;
-  assert.equal(meta(head, "og:image"), image);
-  assert.equal(meta(head, "twitter:image"), image);
-  assert.equal(meta(head, "twitter:card"), "summary_large_image");
-  // A PNG stores its width and height as big-endian integers in the IHDR chunk.
-  const png = readFileSync(
-    new URL(`../../public${defaultShareImage}`, import.meta.url),
-  );
-  assert.equal(png.readUInt32BE(16), 1200);
-  assert.equal(png.readUInt32BE(20), 630);
-});
+effectTest(
+  "pages without their own image share a large 1200x630 image",
+  () =>
+    Effect.gen(function* () {
+      const head = getPageHead("/studio");
+      const image = new URL(defaultShareImage, siteUrl).href;
+      assert.equal(meta(head, "og:image"), image);
+      assert.equal(meta(head, "twitter:image"), image);
+      assert.equal(meta(head, "twitter:card"), "summary_large_image");
+      // A PNG stores its width and height as big-endian integers in the IHDR chunk.
+      const path = yield* Path.Path;
+      const fs = yield* FileSystem.FileSystem;
+      const file = yield* path.fromFileUrl(
+        new URL(`../../public${defaultShareImage}`, import.meta.url),
+      );
+      const png = yield* fs.readFile(file);
+      const header = new DataView(png.buffer, png.byteOffset, png.byteLength);
+      assert.equal(header.getUint32(16), 1200);
+      assert.equal(header.getUint32(20), 630);
+    }),
+  { layer: NodeServices.layer },
+);
 
 test("the home page describes one multilingual website at the root URL", () => {
   for (const locale of locales) {
