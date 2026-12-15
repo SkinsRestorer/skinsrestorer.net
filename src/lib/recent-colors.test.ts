@@ -9,6 +9,7 @@ import {
 } from "./recent-colors";
 import type { Rgba } from "./skin-paint";
 import { blockedStorage, memoryStorage } from "@/test/fakes";
+import { toJson } from "@/test/json";
 
 const memory = (initial?: string) =>
   memoryStorage(initial === undefined ? {} : { [RECENT_COLORS_KEY]: initial });
@@ -45,19 +46,19 @@ test("stored colors survive a reload and are validated", () => {
     "{",
     "null",
     "[]",
-    JSON.stringify({ version: 1, colors: [[1, 2, 3]] }),
-    JSON.stringify({ version: 1, colors: [[1, 2, 3, 256]] }),
-    JSON.stringify({ version: 1, colors: [[1, 2, 3, 1.5]] }),
-    JSON.stringify({ colors: [[1, 2, 3, 4]] }),
+    toJson({ version: 1, colors: [[1, 2, 3]] }),
+    toJson({ version: 1, colors: [[1, 2, 3, 256]] }),
+    toJson({ version: 1, colors: [[1, 2, 3, 1.5]] }),
+    toJson({ colors: [[1, 2, 3, 4]] }),
   ])
     assert.deepEqual(readRecentColors(memory(bad)), { status: "corrupt" }, bad);
   assert.deepEqual(
-    readRecentColors(memory(JSON.stringify({ version: 2, colors: "new" }))),
+    readRecentColors(memory(toJson({ version: 2, colors: "new" }))),
     { status: "newer" },
   );
   // Too many entries or duplicates from an edited value are trimmed.
   const edited = memory(
-    JSON.stringify({
+    toJson({
       version: 1,
       colors: [...colors(10), [0, 0, 0, 255]],
     }),

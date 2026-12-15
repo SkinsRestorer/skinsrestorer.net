@@ -29,11 +29,12 @@ import {
   type Upload,
 } from "./studio-generation";
 import { required } from "./utils";
+import { toJson } from "@/test/json";
 
 const texture =
   "https://textures.minecraft.net/texture/26c156a5a28ba3647b3de3b5bfec4d399670b1f063d6526ba201c2be01b60df5";
 const value = btoa(
-  JSON.stringify({
+  toJson({
     textures: { SKIN: { url: texture.replace("https", "http") } },
   }),
 );
@@ -213,7 +214,7 @@ test("commands keep the URL quoted and the model last", () => {
 test("skin files reveal their HTTPS texture, in current and legacy formats", () => {
   assert.equal(textureUrlFromValue(value), texture);
   assert.equal(textureUrlFromValue("not base64!"), null);
-  assert.deepEqual(readSkinFileTexture(JSON.stringify({ value })), {
+  assert.deepEqual(readSkinFileTexture(toJson({ value })), {
     url: texture,
     legacy: false,
   });

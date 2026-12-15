@@ -10,11 +10,12 @@ import {
   sanitizeCspReport,
 } from "./csp-report";
 import { provideFetch } from "@/test/fakes";
+import { fromJson, toJson } from "@/test/json";
 
 const hash = "a3f6c2b1d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d";
 
 test("report-uri reports lose queries, fragments, and script samples", () => {
-  const body = JSON.stringify({
+  const body = toJson({
     "csp-report": {
       "document-uri": `https://skinsrestorer.net/studio?texture=${hash}#top`,
       referrer: "https://skinsrestorer.net/upload?skin=red-hat",
@@ -26,7 +27,7 @@ test("report-uri reports lose queries, fragments, and script samples", () => {
       "blocked-uri-keyword": "inline",
     },
   });
-  assert.deepEqual(JSON.parse(sanitizeCspReport(body) ?? ""), {
+  assert.deepEqual(fromJson(sanitizeCspReport(body) ?? ""), {
     "csp-report": {
       "document-uri": "https://skinsrestorer.net/studio",
       referrer: "https://skinsrestorer.net/upload",
@@ -40,7 +41,7 @@ test("report-uri reports lose queries, fragments, and script samples", () => {
 });
 
 test("Reporting API batches are sanitized per report", () => {
-  const body = JSON.stringify([
+  const body = toJson([
     {
       type: "csp-violation",
       url: `https://skinsrestorer.net/generator?texture=${hash}`,
@@ -52,7 +53,7 @@ test("Reporting API batches are sanitized per report", () => {
       },
     },
   ]);
-  assert.deepEqual(JSON.parse(sanitizeCspReport(body) ?? ""), [
+  assert.deepEqual(fromJson(sanitizeCspReport(body) ?? ""), [
     {
       type: "csp-violation",
       url: "https://skinsrestorer.net/generator",
@@ -88,17 +89,17 @@ test("JSON that is not a CSP violation report is not forwarded", () => {
   );
   // Other top-level fields and other report types are dropped.
   assert.deepEqual(
-    JSON.parse(
+    fromJson(
       sanitizeCspReport(
-        JSON.stringify({ "csp-report": { "line-number": 1 }, extra: "x" }),
+        toJson({ "csp-report": { "line-number": 1 }, extra: "x" }),
       ) ?? "",
     ),
     { "csp-report": { "line-number": 1 } },
   );
   assert.deepEqual(
-    JSON.parse(
+    fromJson(
       sanitizeCspReport(
-        JSON.stringify([
+        toJson([
           { type: "csp-violation", body: { blockedURL: "eval" } },
           { type: "intervention", body: {} },
         ]),

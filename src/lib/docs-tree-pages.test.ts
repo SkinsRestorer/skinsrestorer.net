@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { findTreePages, type SerializedDocsTree } from "./docs-tree";
+import { toJson } from "@/test/json";
 
 // Serialized trees hold names as HTML, as `serializePageTree` renders them.
 const tree: SerializedDocsTree = {
   $fumadocs_loader: "page-tree",
-  data: JSON.stringify({
+  data: toJson({
     name: "Documentación",
     children: [
       {

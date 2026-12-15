@@ -7,6 +7,7 @@ import { remark } from "remark";
 import remarkMdx from "remark-mdx";
 import { VFile } from "vfile";
 import { docsStringify, remarkDocsStringify } from "./docs-stringify";
+import { toJson } from "@/test/json";
 
 function extract(markdown: string) {
   const file = new VFile(markdown);
@@ -40,10 +41,7 @@ test("related guide links retain their title, URL, and content in Markdown", () 
   assert.deepEqual(result.structuredData.headings, [
     { id: "skin-guides", content: "Skin guides" },
   ]);
-  assert.match(
-    JSON.stringify(result.structuredData.contents),
-    /Upload a skin/u,
-  );
+  assert.match(toJson(result.structuredData.contents), /Upload a skin/u);
 });
 
 test("related guides without titles preserve the fallback label", () => {

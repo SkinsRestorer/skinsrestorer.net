@@ -6,6 +6,7 @@ import { message } from "@/lib/messages";
 import { render, registerDom, waitUntil } from "@/test/dom";
 import { LIBRARY_CHANNEL, LIBRARY_DB } from "../skin-library";
 import { useSkinLibrary, type LibraryState } from "./use-skin-library";
+import { toJson } from "@/test/json";
 
 registerDom();
 
@@ -30,7 +31,7 @@ const show = (state: LibraryState) => {
 };
 
 const until = (done: () => boolean) =>
-  waitUntil(done, () => `library state stayed ${JSON.stringify(shown)}`);
+  waitUntil(done, () => `library state stayed ${toJson(shown)}`);
 
 test("a change in another tab reads the listing again", async () => {
   const view = render(<Probe onState={show} />);

@@ -11,6 +11,7 @@ import {
 } from "./skin-gallery";
 import { required } from "./utils";
 import { effectTest } from "@/tests/effect-test";
+import { toJson } from "@/test/json";
 
 const hash = "a".repeat(64);
 const texture = `http://textures.minecraft.net/texture/${hash}`;
@@ -19,7 +20,7 @@ const entry = (id = "forest-ranger", model?: string, url = texture) => ({
   skinName: "Forest ranger",
   signature: "signed",
   value: btoa(
-    JSON.stringify({
+    toJson({
       textures: { SKIN: { url, ...(model ? { metadata: { model } } : {}) } },
     }),
   ),

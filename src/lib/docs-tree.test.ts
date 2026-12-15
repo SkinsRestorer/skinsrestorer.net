@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { readDocsTree } from "./docs-tree";
 import { untilAborted } from "@/test/fakes";
+import { toJson } from "@/test/json";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
@@ -36,7 +37,7 @@ function serve(
 
 const tree = {
   $fumadocs_loader: "page-tree",
-  data: JSON.stringify({ name: "Docs", children: [] }),
+  data: toJson({ name: "Docs", children: [] }),
 };
 
 test("reads the tree file of the requested locale", async () => {

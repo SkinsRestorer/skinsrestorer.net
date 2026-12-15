@@ -38,6 +38,7 @@ import { required } from "./utils";
 import { memoryStorage, mockFetch } from "@/test/fakes";
 import { legacyDraftJson } from "@/test/skins";
 import { effectTest } from "@/tests/effect-test";
+import { toJson } from "@/test/json";
 
 /** Open a library client that closes when the test ends. */
 const openClient = (
@@ -665,7 +666,7 @@ const recovered = {
 };
 
 /** A draft from a later editor version. */
-const newerDraft = JSON.stringify({ version: 9 });
+const newerDraft = toJson({ version: 9 });
 
 const legacyDraft = (variant: SkinVariant = "slim") =>
   legacyDraftJson({ pixels: createTemplate("classic").pixels, variant }, 1000);

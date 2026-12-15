@@ -5,6 +5,7 @@ import { analytics } from "@/lib/analytics";
 import type { ConsentChoice } from "@/lib/analytics-consent";
 import { click, render, registerDom } from "@/test/dom";
 import { Feedback } from "./feedback";
+import { fromJson, toJson } from "@/test/json";
 
 registerDom();
 
@@ -133,7 +134,7 @@ test("a rating with a message is sent, remembered, and thanked", async () => {
       "Thanks for your feedback.Submit again",
     );
     assert.equal(button(view.container, "Yes").disabled, true);
-    assert.deepEqual(JSON.parse(localStorage.getItem(storageKey) ?? "null"), {
+    assert.deepEqual(fromJson(localStorage.getItem(storageKey) ?? "null"), {
       opinion: "good",
       message: "The Paper steps worked.",
     });
@@ -219,10 +220,7 @@ test("after a decline, a rating still offers the message form", () => {
 });
 
 test("stored feedback shows the thanks, and submitting again reopens the form", () => {
-  localStorage.setItem(
-    storageKey,
-    JSON.stringify({ opinion: "bad", message: "" }),
-  );
+  localStorage.setItem(storageKey, toJson({ opinion: "bad", message: "" }));
   const view = renderFeedback();
   try {
     assert.equal(button(view.container, "No").disabled, true);

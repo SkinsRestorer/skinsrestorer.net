@@ -13,12 +13,13 @@ import {
 import { required } from "./utils";
 import { blockedStorage, memoryStorage } from "@/test/fakes";
 import { legacyDraftJson } from "@/test/skins";
+import { toJson } from "@/test/json";
 
 /** Write a draft as the earlier editor version did. */
 function storeDraft(
   storage: KeyValueStorage,
   document: SkinDocument,
-  updatedAt = Date.now(),
+  updatedAt: number,
 ) {
   storage.setItem(DRAFT_KEY, legacyDraftJson(document, updatedAt));
 }
@@ -44,14 +45,14 @@ effectTest(
 );
 
 /** A draft whose PNG data is not an image. */
-const draftWithBrokenPng = JSON.stringify({
+const draftWithBrokenPng = toJson({
   version: 1,
   variant: "classic",
   png: "AAAA",
   updatedAt: 1,
 });
 /** A draft from a later editor version. */
-const newerDraft = JSON.stringify({ version: 2 });
+const newerDraft = toJson({ version: 2 });
 
 effectTest(
   "damaged, newer, and blocked storage are reported without throwing",
