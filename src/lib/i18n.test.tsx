@@ -20,12 +20,13 @@ import {
   createTranslator,
   MessageError,
   isMessageKey,
+  parseMessageKey,
   messageFields,
   type Message,
 } from "./messages";
 import { getPageHead } from "./seo";
 import { StudioGeneration } from "./studio-generation";
-import { Array as Arr, Effect, Order, Record } from "effect";
+import { Array as Arr, Effect, Order, Record, Result } from "effect";
 import { effectTest } from "@/tests/effect-test";
 
 const noop = () => {};
@@ -235,10 +236,23 @@ test("the translator uses stable keys and never interprets external text as keys
   assert.equal(t.error(new Error("common.cancel")), "common.cancel");
   assert.equal(isMessageKey("Cancel"), false);
   assert.equal(isMessageKey("common.cancel"), true);
-  assert.throws(() => {
-    // @ts-expect-error English text is not a translation key.
-    t("Cancel");
-  }, /Unknown translation key/u);
+  const valid = parseMessageKey("common.cancel");
+  assert.ok(Result.isSuccess(valid));
+  assert.equal(t(valid.success), "Cancelar");
+  for (const key of ["Cancel", "__proto__", null, 42]) {
+    const invalid = parseMessageKey(key);
+    assert.ok(Result.isFailure(invalid));
+    assert.deepEqual(invalid.failure, {
+      _tag: "UnknownMessageKey",
+      value: key,
+    });
+    assert.equal(
+      t.error({ messageKey: key, message: "private details" }),
+      "Se produjo un error.",
+    );
+  }
+  // @ts-expect-error Simulate an untyped caller at the render boundary.
+  assert.equal(t("Cancel"), "Se produjo un error.");
   const cause = new MessageError("errors.imageDimensions", {
     width: 20,
     height: 10,

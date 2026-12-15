@@ -1,6 +1,6 @@
 import en from "./en.json";
 import type { Locale } from "../i18n";
-import { Data, Deferred, Effect, Record as Rec, Schema } from "effect";
+import { Data, Deferred, Effect, Record as Rec, Result, Schema } from "effect";
 
 export type MessageKey = keyof typeof en;
 export type MessageValues = Readonly<Record<string, string | number>>;
@@ -114,11 +114,9 @@ export function translate(
   key: MessageKey,
   values: MessageValues = {},
 ): string {
-  if (!isMessageKey(key))
-    // oxlint-disable-next-line effect-native/no-throw -- An invalid key violates the synchronous translator contract during render.
-    throw new Error(`Unknown translation key: ${String(key)}`);
-  // A catalog that has not loaded yet falls back to English, never a key.
-  const text = (loaded[locale] ?? en)[key];
+  // Keep the page usable if an untyped caller passes an invalid key.
+  const catalog = loaded[locale] ?? en;
+  const text = isMessageKey(key) ? catalog[key] : catalog["errors.unexpected"];
   return text.replaceAll(/\{(\w+)\}/gu, (match, name: string) =>
     Rec.has(values, name) ? String(values[name]) : match,
   );
@@ -176,9 +174,11 @@ export function errorMessage(
   fallback: MessageKey = "errors.unexpected",
 ): Message {
   if (cause && typeof cause === "object") {
-    if ("messageKey" in cause && isMessageKey(cause.messageKey)) {
+    if ("messageKey" in cause) {
+      const key = parseMessageKey(cause.messageKey);
+      if (Result.isFailure(key)) return message(fallback);
       return message(
-        cause.messageKey,
+        key.success,
         "messageValues" in cause && isMessageValues(cause.messageValues)
           ? cause.messageValues
           : undefined,
@@ -198,6 +198,13 @@ export function errorFields(cause: unknown, fallback: MessageKey) {
 
 export function isMessageKey(value: unknown): value is MessageKey {
   return typeof value === "string" && Rec.has<string, string>(en, value);
+}
+
+/** Validate keys supplied by plugins and serialized errors before rendering. */
+export function parseMessageKey(value: unknown) {
+  return isMessageKey(value)
+    ? Result.succeed(value)
+    : Result.fail({ _tag: "UnknownMessageKey" as const, value });
 }
 
 export function createTranslator(locale: Locale) {
