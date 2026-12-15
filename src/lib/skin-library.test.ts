@@ -115,14 +115,11 @@ function addSkin(client: LibraryClient, content: SkinContent, name = "Harbor") {
   );
 }
 
-/** Wait until queued microtasks, such as broadcasts to other tabs, have run. */
-const nextTask = () =>
-  Effect.promise(
-    () =>
-      new Promise<void>((resolve) => {
-        setTimeout(resolve, 0);
-      }),
-  );
+/**
+ * Wait until queued tasks, such as broadcasts to other tabs, have run. Bun runs
+ * a 0 ms timer after 1 ms.
+ */
+const nextTask = () => Effect.sleep(1);
 
 /** The error of an effect that must fail. */
 const failure = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
@@ -556,25 +553,24 @@ effectTest(
       const png = yield* skinPng(1);
       const content = yield* prepare(png);
       yield* addSkin(client, content);
-      yield* Effect.promise(
-        () =>
-          new Promise<void>((resolve, reject) => {
-            const open = factory.open(LIBRARY_DB);
-            open.onsuccess = () => {
-              const tx = open.result.transaction("skins", "readwrite");
-              tx.objectStore("skins").put({ id: "broken", name: 5 });
-              tx.oncomplete = () => {
-                open.result.close();
-                resolve();
-              };
-              tx.addEventListener("error", () => {
-                reject(
-                  tx.error ?? new Error("The IndexedDB transaction failed."),
-                );
-              });
-            };
-          }),
-      );
+      yield* Effect.callback<undefined>((resume) => {
+        const open = factory.open(LIBRARY_DB);
+        open.onsuccess = () => {
+          const tx = open.result.transaction("skins", "readwrite");
+          tx.objectStore("skins").put({ id: "broken", name: 5 });
+          tx.oncomplete = () => {
+            open.result.close();
+            resume(Effect.undefined);
+          };
+          tx.addEventListener("error", () => {
+            resume(
+              Effect.die(
+                tx.error ?? new Error("The IndexedDB transaction failed."),
+              ),
+            );
+          });
+        };
+      });
       const listing = yield* runIn(client, (library) => library.list);
       assert.equal(listing.skins.length, 1);
       assert.deepEqual(listing.damaged, [{ store: "skins", key: "broken" }]);
@@ -609,16 +605,13 @@ effectTest("unavailable, newer, and full storage fail with typed errors", () =>
     assert.equal(unavailable.reason, "unavailable");
 
     const { factory, tab } = browser();
-    yield* Effect.promise(
-      () =>
-        new Promise<void>((resolve) => {
-          const open = factory.open(LIBRARY_DB, 1000);
-          open.onsuccess = () => {
-            open.result.close();
-            resolve();
-          };
-        }),
-    );
+    yield* Effect.callback<undefined>((resume) => {
+      const open = factory.open(LIBRARY_DB, 1000);
+      open.onsuccess = () => {
+        open.result.close();
+        resume(Effect.undefined);
+      };
+    });
     const newerLibrary = yield* tab();
     const newer = yield* failure(
       runIn(newerLibrary, (library) => library.list),

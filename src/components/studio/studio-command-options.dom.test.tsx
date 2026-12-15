@@ -3,7 +3,7 @@ import { afterEach, beforeEach, test } from "node:test";
 import { act } from "react";
 import type { SelectedSkin } from "@/lib/skin-selection";
 import type { StudioPurpose } from "@/lib/studio";
-import { click, render, registerDom } from "@/test/dom";
+import { click, render, registerDom, waitUntil } from "@/test/dom";
 import { mockFetch } from "@/test/fakes";
 import { StudioCommandOptions } from "./studio-command-options";
 import { useStudioCommandForm } from "./use-studio-command-form";
@@ -79,17 +79,6 @@ function type(input: HTMLInputElement, value: string) {
   });
 }
 
-/** Let pending requests settle and apply their React updates. */
-async function waitFor(check: () => boolean) {
-  for (let attempt = 0; attempt < 100 && !check(); attempt++)
-    await act(async () => {
-      await new Promise<void>((resolve) => {
-        setTimeout(resolve, 10);
-      });
-    });
-  assert.ok(check(), "The condition never held");
-}
-
 test("an invalid skin name offers a one-click fix that returns focus to the name", () => {
   const view = render(<Harness file={skinFile()} intent="createcustom" />);
   const input = view.container.querySelector("input");
@@ -125,7 +114,7 @@ test("a failed upload returns focus to Generate without sending it again", async
   generate.blur();
 
   // The button comes back once the submit ends, after the failure shows.
-  await waitFor(() => !generate.disabled);
+  await waitUntil(() => !generate.disabled);
   assert.ok(view.container.textContent.includes("The skin was not uploaded"));
   assert.equal(document.activeElement, generate);
   const uploads = fetchMock.calls.filter(

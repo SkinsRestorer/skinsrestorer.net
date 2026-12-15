@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { Array as Arr, Effect, Fiber, Order } from "effect";
+import { Array as Arr, Effect, Fiber, Latch, Order } from "effect";
 import { IDBFactory } from "fake-indexeddb";
 import {
   EditorSession,
@@ -145,13 +145,7 @@ const open = Effect.fn("open")(function* (
 });
 
 /** Let settled promise callbacks, such as a lock release, run. */
-const settle = () =>
-  Effect.promise(
-    () =>
-      new Promise((resolve) => {
-        setImmediate(resolve);
-      }),
-  );
+const settle = () => Effect.sleep(1);
 
 const pencil: PaintSettings = {
   ...defaultBrush,
@@ -907,25 +901,18 @@ effectTest(
 
 /** A client whose calls wait while the gate is closed. */
 function gated(real: LibraryClient) {
-  let wait: Promise<void> | undefined;
-  let release: (() => void) | undefined;
+  const gate = Latch.makeUnsafe(true);
   const client: LibraryClient = {
     ...real,
-    run: (effect) =>
-      Effect.promise(() => wait ?? Promise.resolve()).pipe(
-        Effect.andThen(real.run(effect)),
-      ),
+    run: (effect) => gate.await.pipe(Effect.andThen(real.run(effect))),
   };
   return {
     client,
     close: () => {
-      wait = new Promise((resolve) => {
-        release = resolve;
-      });
+      gate.closeUnsafe();
     },
     open: () => {
-      wait = undefined;
-      release?.();
+      gate.openUnsafe();
     },
   };
 }
@@ -1121,16 +1108,14 @@ effectTest("a draft kept on close is offered once its lock is free", () =>
     // Closing the editor starts a new session; the old draft stays.
     session.start(createTemplate("classic"), { name: "New skin" });
     // No one asks again: the session reads the list once the lock is free.
-    yield* Effect.promise(
-      () =>
-        new Promise<void>((resolve) => {
-          const stop = session.subscribe(() => {
-            if (session.getSnapshot().recovery.length === 0) return;
-            stop();
-            resolve();
-          });
-        }),
-    );
+    yield* Effect.callback<undefined>((resume) => {
+      const stop = session.subscribe(() => {
+        if (session.getSnapshot().recovery.length === 0) return;
+        stop();
+        resume(Effect.undefined);
+      });
+      return Effect.sync(stop);
+    });
     assert.deepEqual(ids(session.getSnapshot().recovery), [kept]);
   }),
 );

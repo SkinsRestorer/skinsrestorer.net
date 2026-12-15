@@ -93,6 +93,15 @@ export function runEffectTest<
   return run(noServices, self, options);
 }
 
+/**
+ * Runs `effect` as a promise. Fakes of Web APIs, such as fetch, streams and
+ * event callbacks, must return promises, and plain async tests await them. A
+ * failure rejects with the original error.
+ */
+export function toPromise<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
+  return Effect.runPromise(effect);
+}
+
 function register<RS, ES, Args extends readonly unknown[]>(
   services: Services<RS, ES>,
   define: (

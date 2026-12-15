@@ -7,9 +7,13 @@
  * files keep the plain Bun runtime with its own `fetch`, `Request`, and `URL`.
  */
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import assert from "node:assert/strict";
 import { after, before } from "node:test";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { Effect } from "effect";
+import { toPromise } from "@/tests/effect-test";
+import { sleep } from "./fakes";
 
 export function registerDom() {
   before(() => {
@@ -55,4 +59,20 @@ export function click(element: HTMLElement) {
   act(() => {
     element.click();
   });
+}
+
+/** Wait `millis` of real time and apply the React updates that came in. */
+export function settle(millis = 1) {
+  return act(() => sleep(millis));
+}
+
+/** Settle in 10 ms steps until `check` holds, for at most one second. */
+export function waitUntil(check: () => boolean, message?: () => string) {
+  return toPromise(
+    Effect.gen(function* () {
+      for (let attempt = 0; attempt < 100 && !check(); attempt++)
+        yield* Effect.promise(() => settle(10));
+      assert.ok(check(), message?.() ?? "The condition never held");
+    }),
+  );
 }

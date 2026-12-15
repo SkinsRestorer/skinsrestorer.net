@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Effect, Exit, Fiber } from "effect";
-import { type HttpFetch, provideFetch } from "@/test/fakes";
+import { Effect, Exit, Fiber, Latch } from "effect";
+import { type HttpFetch, provideFetch, untilAborted } from "@/test/fakes";
 import {
   GALLERY_URL,
   galleryPermalink,
@@ -177,27 +177,22 @@ effectTest(
 
 effectTest("cancelling catalog loading aborts the request", () =>
   Effect.gen(function* () {
-    let ready!: () => void;
-    const started = new Promise<void>((resolve) => {
-      ready = resolve;
-    });
+    const started = yield* Latch.make();
     let aborted = false;
     const pending = yield* Effect.forkChild(
-      load(
-        async (_url, init) =>
-          new Promise<Response>((_resolve, reject) => {
-            const signal = required(init?.signal, "request signal");
-            signal.addEventListener("abort", () => {
-              aborted = true;
-              // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- an abort reason is typed any; the signal rejects with its DOMException
-              reject(signal.reason);
-            });
-            ready();
-          }),
-      ),
+      load((_url, init) => {
+        const request = untilAborted(
+          required(init?.signal, "request signal"),
+          () => {
+            aborted = true;
+          },
+        );
+        started.openUnsafe();
+        return request;
+      }),
       { startImmediately: true },
     );
-    yield* Effect.promise(() => started);
+    yield* started.await;
     yield* Fiber.interrupt(pending);
     const exit = yield* Fiber.await(pending);
     assert.ok(Exit.isFailure(exit));

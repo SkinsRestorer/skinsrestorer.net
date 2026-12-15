@@ -1,4 +1,4 @@
-import { Array as Arr, Effect, Order } from "effect";
+import { Array as Arr, Effect, Latch, Order } from "effect";
 import assert from "node:assert/strict";
 import { IDBFactory } from "fake-indexeddb";
 import type { SkinVariant } from "./skin";
@@ -57,23 +57,21 @@ function manualPreview() {
     events: PreviewEvents;
     signal: AbortSignal;
   }[] = [];
-  const waiting: (() => void)[] = [];
+  const waiting: Latch.Latch[] = [];
   return {
     pending,
     preview: (file: File, events: PreviewEvents) =>
       Effect.callback<never>((_resume, signal) => {
         pending.push({ file, events, signal });
-        for (const wake of waiting.splice(0)) wake();
+        for (const wake of waiting.splice(0)) wake.openUnsafe();
       }),
     next: (count = 1) =>
       Effect.gen(function* () {
-        while (pending.length < count)
-          yield* Effect.promise(
-            () =>
-              new Promise<void>((resolve) => {
-                waiting.push(resolve);
-              }),
-          );
+        while (pending.length < count) {
+          const wake = yield* Latch.make();
+          waiting.push(wake);
+          yield* wake.await;
+        }
       }),
   };
 }
@@ -268,14 +266,10 @@ effectTest(
   () =>
     Effect.gen(function* () {
       const client = yield* library();
-      let release!: () => void;
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const gate = yield* Latch.make();
       const slow: LibraryClient = {
         ...client,
-        run: (effect) =>
-          Effect.promise(() => gate).pipe(Effect.andThen(client.run(effect))),
+        run: (effect) => gate.await.pipe(Effect.andThen(client.run(effect))),
       };
       const store = new SkinSelectionStore({
         preview: autoPreview(),
@@ -287,7 +281,7 @@ effectTest(
       const file2 = yield* skinFile(2, "second.png");
       store.selectFiles([file2]);
       yield* until(() => store.getSnapshot().selection?.status === "ready");
-      release();
+      yield* gate.open;
       yield* until(() => store.getSnapshot().selection?.keep.kind === "kept");
       // The first write can still be running once the second selection is kept.
       let listing = yield* client.run(withLibrary((l) => l.list));
@@ -415,12 +409,8 @@ effectTest(
       const file2 = yield* skinFile(2, "b.png");
       store.selectFiles([file, file2]);
       yield* until(() => store.getSnapshot().selection?.status === "ready");
-      yield* Effect.promise(
-        () =>
-          new Promise((resolve) => {
-            setImmediate(resolve);
-          }),
-      );
+      // Give a late import report time to arrive.
+      yield* Effect.sleep(1);
       // The selection says the browser keeps nothing; the other files are not
       // counted as broken.
       assert.equal(store.getSnapshot().selection?.keep.kind, "off");

@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { Record } from "effect";
 
 // Pin the configured links so the tests do not depend on the checked-in .env.
-// The module reads them once, when it loads.
+// The module reads them from import.meta.env once, when it loads. Bun backs
+// import.meta.env with the process environment.
 const pinned = {
   VITE_GITHUB_LINK: "https://github.com/example/fork",
   VITE_DISCORD_LINK: "https://discord.example/invite",
@@ -11,13 +12,13 @@ const pinned = {
 };
 const saved = Record.keys(pinned).map((key) => ({
   key,
-  value: process.env[key],
+  value: import.meta.env[key],
 }));
-Object.assign(process.env, pinned);
+Object.assign(import.meta.env, pinned);
 const { getSiteRedirect, redirectLocation } = await import("./site-redirects");
 for (const { key, value } of saved) {
-  if (value === undefined) Reflect.deleteProperty(process.env, key);
-  else process.env[key] = value;
+  if (value === undefined) Reflect.deleteProperty(import.meta.env, key);
+  else import.meta.env[key] = value;
 }
 
 test("retired documentation and Markdown URLs move permanently to the replacement", () => {

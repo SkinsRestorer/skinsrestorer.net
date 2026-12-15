@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CONSENT_STORAGE_KEY } from "./analytics-consent";
 import { createAnalytics } from "./analytics";
+import { sleep } from "@/test/fakes";
 
 function setup(stored?: string) {
   const items = new Map<string, string>();
@@ -50,10 +51,7 @@ function setup(stored?: string) {
   };
 }
 
-const settle = () =>
-  new Promise<void>((resolve) => {
-    setTimeout(resolve, 0);
-  });
+const settle = () => sleep(1);
 
 test("without a choice, PostHog is not loaded and events are not sent", async () => {
   const { analytics, loads, calls } = setup();

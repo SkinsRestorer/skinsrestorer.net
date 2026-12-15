@@ -80,9 +80,9 @@ effectTest(
               }),
             ),
         }),
-        Effect.provide(TestClock.layer()),
       );
     }),
+  { testServices: true },
 );
 
 effectTest("release reads share GitHub results through the Workers cache", () =>
@@ -203,7 +203,7 @@ effectTest(
             );
           },
         }),
-        Effect.provide(TestClock.layer()),
       );
     }),
+  { testServices: true },
 );

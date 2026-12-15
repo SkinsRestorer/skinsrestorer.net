@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Effect, Fiber } from "effect";
-import { effectTest } from "@/tests/effect-test";
+import { Deferred, Effect, Exit, Fiber } from "effect";
+import { effectTest, toPromise } from "@/tests/effect-test";
 import { mockFetch } from "@/test/fakes";
 import {
   uploadMineSkinFileEffect,
@@ -73,12 +73,20 @@ function manualUpload() {
     reject: (cause: unknown) => void;
   }[] = [];
   const upload: Upload = (options) =>
-    abortable(
-      (signal) =>
-        new Promise<MineSkinCompletedResponse>((resolve, reject) => {
-          calls.push({ file: options.file, signal, resolve, reject });
-        }),
-    ).pipe(
+    abortable((signal) => {
+      const result = Deferred.makeUnsafe<MineSkinCompletedResponse, unknown>();
+      calls.push({
+        file: options.file,
+        signal,
+        resolve: (completed) => {
+          Deferred.doneUnsafe(result, Exit.succeed(completed));
+        },
+        reject: (cause) => {
+          Deferred.doneUnsafe(result, Exit.fail(cause));
+        },
+      });
+      return result.pipe(Deferred.await, toPromise);
+    }).pipe(
       Effect.mapError(({ cause }) =>
         HttpError.make({
           reason: "response",

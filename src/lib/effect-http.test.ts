@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { setImmediate as yieldToEventLoop } from "node:timers/promises";
-import { Effect, Fiber, Result, Schema } from "effect";
-import { effectTest } from "@/tests/effect-test";
+import { Deferred, Effect, Exit, Fiber, Latch, Result, Schema } from "effect";
+import { effectTest, toPromise } from "@/tests/effect-test";
 import { TestClock } from "effect/testing";
 import type { HttpClient } from "effect/http";
-import { type HttpFetch, provideFetch } from "@/test/fakes";
+import { type HttpFetch, never, provideFetch } from "@/test/fakes";
 import { readHttpJson, readHttpText } from "./effect-http";
 
 const url = "https://service.example/result";
@@ -20,7 +20,7 @@ effectTest(
       let signal: AbortSignal | null | undefined;
       const transport: HttpFetch = (_url, init) => {
         signal = init?.signal;
-        return new Promise(() => {});
+        return never();
       };
       const outcome = yield* provide(
         Effect.gen(function* () {
@@ -32,75 +32,77 @@ effectTest(
           return yield* Fiber.join(pending);
         }),
         transport,
-      ).pipe(Effect.provide(TestClock.layer()));
+      );
       assert.equal(
         Result.isFailure(outcome) && outcome.failure.reason,
         "timeout",
       );
       assert.equal(signal?.aborted, true);
     }),
+  { testServices: true },
 );
 
-effectTest("body deadlines cancel and unlock a stalled response", () =>
-  Effect.gen(function* () {
-    let cancelled = 0;
-    const body = new ReadableStream<Uint8Array>({
-      start(c) {
-        c.enqueue(new TextEncoder().encode('{"id":'));
-      },
-      cancel() {
-        cancelled++;
-      },
-    });
-    const result = yield* provide(
-      Effect.gen(function* () {
-        const pending = yield* readHttpText(url).pipe(
-          Effect.result,
-          Effect.forkChild,
-        );
-        yield* TestClock.adjust(10_000);
-        return yield* Fiber.join(pending);
-      }),
-      () => Promise.resolve(new Response(body)),
-    ).pipe(Effect.provide(TestClock.layer()));
-    assert.equal(Result.isFailure(result) && result.failure.reason, "timeout");
-    assert.equal(cancelled, 1);
-    assert.equal(body.locked, false);
-  }),
+effectTest(
+  "body deadlines cancel and unlock a stalled response",
+  () =>
+    Effect.gen(function* () {
+      let cancelled = 0;
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new TextEncoder().encode('{"id":'));
+        },
+        cancel() {
+          cancelled++;
+        },
+      });
+      const result = yield* provide(
+        Effect.gen(function* () {
+          const pending = yield* readHttpText(url).pipe(
+            Effect.result,
+            Effect.forkChild,
+          );
+          yield* TestClock.adjust(10_000);
+          return yield* Fiber.join(pending);
+        }),
+        () => Promise.resolve(new Response(body)),
+      );
+      assert.equal(
+        Result.isFailure(result) && result.failure.reason,
+        "timeout",
+      );
+      assert.equal(cancelled, 1);
+      assert.equal(body.locked, false);
+    }),
+  { testServices: true },
 );
 
 effectTest("late responses from a cancelled transport are discarded", () =>
   Effect.gen(function* () {
-    let finish!: (response: Response) => void;
-    let started!: () => void;
-    let closed!: () => void;
-    const ready = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    const cancelled = new Promise<void>((resolve) => {
-      closed = resolve;
-    });
+    const response = yield* Deferred.make<Response>();
+    const ready = yield* Latch.make();
+    const cancelled = yield* Latch.make();
     const transport: HttpFetch = () => {
-      started();
-      return new Promise((resolve) => {
-        finish = resolve;
-      });
+      ready.openUnsafe();
+      return response.pipe(Deferred.await, toPromise);
     };
     const pending = yield* Effect.forkChild(
       provide(readHttpText(url), transport),
     );
-    yield* Effect.promise(() => ready);
+    yield* ready.await;
     yield* Fiber.interrupt(pending);
-    finish(
-      new Response(
-        new ReadableStream({
-          cancel() {
-            closed();
-          },
-        }),
+    Deferred.doneUnsafe(
+      response,
+      Exit.succeed(
+        new Response(
+          new ReadableStream({
+            cancel() {
+              cancelled.openUnsafe();
+            },
+          }),
+        ),
       ),
     );
-    yield* Effect.promise(() => cancelled);
+    yield* cancelled.await;
   }),
 );
 
@@ -165,26 +167,17 @@ effectTest("malformed JSON keeps its distinct localized HTTP error", () =>
 
 effectTest("HTTP cancellation waits for response reader cleanup", () =>
   Effect.gen(function* () {
-    let start!: () => void;
-    let cancelling!: () => void;
-    let close!: () => void;
-    const started = new Promise<void>((resolve) => {
-      start = resolve;
-    });
-    const closing = new Promise<void>((resolve) => {
-      cancelling = resolve;
-    });
-    const closed = new Promise<void>((resolve) => {
-      close = resolve;
-    });
+    const started = yield* Latch.make();
+    const closing = yield* Latch.make();
+    const closed = yield* Latch.make();
     const body = new ReadableStream<Uint8Array>(
       {
         pull() {
-          start();
+          started.openUnsafe();
         },
         cancel() {
-          cancelling();
-          return closed;
+          closing.openUnsafe();
+          return toPromise(closed.await);
         },
       },
       { highWaterMark: 0 },
@@ -193,11 +186,11 @@ effectTest("HTTP cancellation waits for response reader cleanup", () =>
     const pending = yield* Effect.forkChild(
       provide(readHttpText(url), respond),
     );
-    yield* Effect.promise(() => started);
+    yield* started.await;
     const stopping = yield* pending.pipe(Fiber.interrupt, Effect.forkChild);
-    yield* Effect.promise(() => closing);
+    yield* closing.await;
     assert.equal(pending.pollUnsafe(), undefined);
-    close();
+    yield* closed.open;
     yield* Fiber.join(stopping);
     assert.equal(body.locked, false);
   }),
@@ -209,16 +202,13 @@ effectTest(
     Effect.gen(function* () {
       const events: string[] = [];
       let transportSignal: AbortSignal | null | undefined;
-      let reading!: () => void;
-      const started = new Promise<void>((resolve) => {
-        reading = resolve;
-      });
+      const started = yield* Latch.make();
       const transport: HttpFetch = (_url, init) => {
         transportSignal = init?.signal;
         const body = new ReadableStream<Uint8Array>(
           {
             pull() {
-              reading();
+              started.openUnsafe();
             },
             cancel() {
               events.push("cancel");
@@ -231,7 +221,7 @@ effectTest(
       const pending = yield* Effect.forkChild(
         provide(readHttpText(url), transport),
       );
-      yield* Effect.promise(() => started);
+      yield* started.await;
       yield* Fiber.interrupt(pending);
       assert.deepEqual(events, ["cancel"]);
       assert.equal(transportSignal?.aborted, false);
@@ -244,21 +234,15 @@ effectTest(
     Effect.gen(function* () {
       let transportSignal: AbortSignal | null | undefined;
       let wrapperRead: Promise<string> | undefined;
-      let reading!: () => void;
-      let release!: () => void;
-      const started = new Promise<void>((resolve) => {
-        reading = resolve;
-      });
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
+      const started = yield* Latch.make();
+      const gate = yield* Latch.make();
       const transport: HttpFetch = (_url, init) => {
         transportSignal = init?.signal;
         const body = new ReadableStream<Uint8Array>(
           {
             async pull(controller) {
-              reading();
-              await gate;
+              started.openUnsafe();
+              await toPromise(gate.await);
               controller.enqueue(new TextEncoder().encode("skin"));
               controller.close();
             },
@@ -273,10 +257,10 @@ effectTest(
       const pending = yield* Effect.forkChild(
         provide(readHttpText(url), transport),
       );
-      yield* Effect.promise(() => started);
+      yield* started.await;
       const stopping = yield* pending.pipe(Fiber.interrupt, Effect.forkChild);
       yield* Effect.promise(() => yieldToEventLoop());
-      release();
+      yield* gate.open;
       yield* Fiber.join(stopping);
       const wrapperText = yield* Effect.promise(
         () => wrapperRead ?? Promise.resolve(undefined),
@@ -286,60 +270,63 @@ effectTest(
     }),
 );
 
-effectTest("an unread cloned body is aborted only after the deadline", () =>
-  Effect.gen(function* () {
-    let transportSignal: AbortSignal | null | undefined;
-    let wrapperBody: ReadableStream<Uint8Array> | undefined;
-    let reading!: () => void;
-    const started = new Promise<void>((resolve) => {
-      reading = resolve;
-    });
-    const transport: HttpFetch = (_url, init) => {
-      transportSignal = init?.signal;
-      const body = new ReadableStream<Uint8Array>(
-        {
-          start(controller) {
-            init?.signal?.addEventListener(
-              "abort",
-              () => {
-                controller.error(init.signal?.reason);
-              },
-              { once: true },
+effectTest(
+  "an unread cloned body is aborted only after the deadline",
+  () =>
+    Effect.gen(function* () {
+      let transportSignal: AbortSignal | null | undefined;
+      let wrapperBody: ReadableStream<Uint8Array> | undefined;
+      const started = yield* Latch.make();
+      const transport: HttpFetch = (_url, init) => {
+        transportSignal = init?.signal;
+        const body = new ReadableStream<Uint8Array>(
+          {
+            start(controller) {
+              init?.signal?.addEventListener(
+                "abort",
+                () => {
+                  controller.error(init.signal?.reason);
+                },
+                { once: true },
+              );
+            },
+            pull() {
+              started.openUnsafe();
+            },
+          },
+          { highWaterMark: 0 },
+        );
+        // A wrapper can keep its branch without ever reading it.
+        let appBody: ReadableStream<Uint8Array>;
+        [appBody, wrapperBody] = body.tee();
+        return Promise.resolve(new Response(appBody));
+      };
+      yield* Effect.gen(function* () {
+        yield* provide(
+          Effect.gen(function* () {
+            const read = yield* Effect.forkChild(readHttpText(url));
+            yield* started.await;
+            const stopping = yield* read.pipe(
+              Fiber.interrupt,
+              Effect.forkChild,
             );
-          },
-          pull() {
-            reading();
-          },
-        },
-        { highWaterMark: 0 },
+            yield* TestClock.adjust(9999);
+            assert.equal(transportSignal?.aborted, false);
+            yield* TestClock.adjust(1);
+            yield* Fiber.join(stopping);
+          }),
+          transport,
+        );
+        assert.equal(transportSignal?.aborted, true);
+      }).pipe(
+        Effect.ensuring(
+          Effect.promise(async () => {
+            await wrapperBody?.cancel().catch(() => {});
+          }),
+        ),
       );
-      // A wrapper can keep its branch without ever reading it.
-      let appBody: ReadableStream<Uint8Array>;
-      [appBody, wrapperBody] = body.tee();
-      return Promise.resolve(new Response(appBody));
-    };
-    yield* Effect.gen(function* () {
-      yield* provide(
-        Effect.gen(function* () {
-          const read = yield* Effect.forkChild(readHttpText(url));
-          yield* Effect.promise(() => started);
-          const stopping = yield* read.pipe(Fiber.interrupt, Effect.forkChild);
-          yield* TestClock.adjust(9999);
-          assert.equal(transportSignal?.aborted, false);
-          yield* TestClock.adjust(1);
-          yield* Fiber.join(stopping);
-        }),
-        transport,
-      ).pipe(Effect.provide(TestClock.layer()));
-      assert.equal(transportSignal?.aborted, true);
-    }).pipe(
-      Effect.ensuring(
-        Effect.promise(async () => {
-          await wrapperBody?.cancel().catch(() => {});
-        }),
-      ),
-    );
-  }),
+    }),
+  { testServices: true },
 );
 
 effectTest("non-JSON error pages report the HTTP status", () =>
@@ -366,26 +353,29 @@ effectTest("non-JSON error pages report the HTTP status", () =>
   }),
 );
 
-effectTest("long request deadlines apply to the request only", () =>
-  Effect.gen(function* () {
-    const outcome = yield* provide(
-      Effect.gen(function* () {
-        const pending = yield* readHttpText(url, { timeoutMs: 90_000 }).pipe(
-          Effect.result,
-          Effect.forkChild,
-        );
-        yield* TestClock.adjust(89_999);
-        assert.equal(pending.pollUnsafe(), undefined);
-        yield* TestClock.adjust(1);
-        return yield* Fiber.join(pending);
-      }),
-      () => new Promise(() => {}),
-    ).pipe(Effect.provide(TestClock.layer()));
-    assert.equal(
-      Result.isFailure(outcome) && outcome.failure.reason,
-      "timeout",
-    );
-  }),
+effectTest(
+  "long request deadlines apply to the request only",
+  () =>
+    Effect.gen(function* () {
+      const outcome = yield* provide(
+        Effect.gen(function* () {
+          const pending = yield* readHttpText(url, { timeoutMs: 90_000 }).pipe(
+            Effect.result,
+            Effect.forkChild,
+          );
+          yield* TestClock.adjust(89_999);
+          assert.equal(pending.pollUnsafe(), undefined);
+          yield* TestClock.adjust(1);
+          return yield* Fiber.join(pending);
+        }),
+        never,
+      );
+      assert.equal(
+        Result.isFailure(outcome) && outcome.failure.reason,
+        "timeout",
+      );
+    }),
+  { testServices: true },
 );
 
 effectTest(

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { Array as Arr, Order } from "effect";
 import { act, useEffect } from "react";
-import { render, registerDom } from "@/test/dom";
+import { render, registerDom, settle } from "@/test/dom";
 import { skinFileName } from "../skin-library";
 import { useDownloadSkin } from "./use-skin-library";
 
@@ -60,13 +60,6 @@ afterEach(() => {
   restore();
 });
 
-const settle = () =>
-  act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 10);
-    });
-  });
-
 test("a download saves the PNG under its file name and releases the URL afterwards", async () => {
   const browser = fakeBrowser();
   const view = render(<Probe onReady={keep} />);
@@ -80,7 +73,7 @@ test("a download saves the PNG under its file name and releases the URL afterwar
   ]);
   // The URL stays valid until the browser has started the download.
   assert.deepEqual(browser.revoked, []);
-  await settle();
+  await settle(10);
   assert.deepEqual(browser.revoked, ["blob:skin-1"]);
   view.unmount();
 });
@@ -93,7 +86,7 @@ test("downloads finish and release their URLs after the component unmounts", asy
     latest?.(new Blob(["b"]), "Second");
   });
   view.unmount();
-  await settle();
+  await settle(10);
   assert.equal(browser.clicks.length, 2);
   assert.deepEqual(Arr.sort(browser.revoked, Order.String), [
     "blob:skin-1",

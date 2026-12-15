@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
+import { effectTest } from "@/tests/effect-test";
 import { docsSchema, docsFrontmatterSchema } from "./docs-schema";
 
 const metadata = {
@@ -12,31 +13,33 @@ const metadata = {
   reviewed: "2026-11-06",
   version: "15.0.0",
 };
-const decode = Schema.decodeUnknownSync(docsSchema);
+const decode = Schema.decodeUnknownEffect(docsSchema);
 
-test("preserves page metadata and strips unsupported fields", () => {
-  assert.deepEqual(
-    decode({
+effectTest("preserves page metadata and strips unsupported fields", () =>
+  Effect.gen(function* () {
+    const decoded = yield* decode({
       ...metadata,
       full: true,
       _openapi: { source: "test" },
       extra: true,
-    }),
-    { ...metadata, full: true },
-  );
-});
+    });
+    assert.deepEqual(decoded, { ...metadata, full: true });
+  }),
+);
 
-test("rejects invalid editorial metadata", () => {
-  for (const patch of [
-    { title: "" },
-    { icon: "" },
-    { description: "" },
-    { docType: "guide" },
-    { reviewed: "2026-02-30" },
-    { version: "15" },
-  ])
-    assert.throws(() => decode({ ...metadata, ...patch }));
-});
+effectTest.each([
+  { title: "" },
+  { icon: "" },
+  { description: "" },
+  { docType: "guide" },
+  { reviewed: "2026-02-30" },
+  { version: "15" },
+])("rejects invalid editorial metadata %o", (patch) =>
+  Effect.gen(function* () {
+    const decoded = yield* Effect.exit(decode({ ...metadata, ...patch }));
+    assert.equal(decoded._tag, "Failure");
+  }),
+);
 
 test("exposes the same validation contract to Fumadocs", async () => {
   const result = await docsFrontmatterSchema["~standard"].validate(metadata);

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Effect } from "effect";
+import { Config, Effect } from "effect";
 import { effectTest } from "@/tests/effect-test";
 import {
   forwardCspReport,
@@ -143,9 +143,6 @@ effectTest("bodies are read up to the byte limit", () =>
   }),
 );
 
-// Bun loads the project token from .env before the tests run.
-const posthogToken = process.env["VITE_POSTHOG_KEY"];
-
 effectTest(
   "reports go to PostHog with the project token from the environment",
   () =>
@@ -162,7 +159,8 @@ effectTest(
           },
         }),
       );
-      const token = posthogToken;
+      // Bun loads the project token from .env before the tests run.
+      const token = yield* Config.String("VITE_POSTHOG_KEY");
       assert.ok(token);
       assert.equal(requests.length, 1);
       assert.equal(

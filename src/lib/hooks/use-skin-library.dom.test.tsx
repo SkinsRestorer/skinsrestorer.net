@@ -3,7 +3,7 @@ import { before, test } from "node:test";
 import { IDBFactory } from "fake-indexeddb";
 import { act, useEffect } from "react";
 import { message } from "@/lib/messages";
-import { render, registerDom } from "@/test/dom";
+import { render, registerDom, waitUntil } from "@/test/dom";
 import { LIBRARY_CHANNEL, LIBRARY_DB } from "../skin-library";
 import { useSkinLibrary, type LibraryState } from "./use-skin-library";
 
@@ -29,15 +29,8 @@ const show = (state: LibraryState) => {
   shown = state;
 };
 
-async function until(done: () => boolean) {
-  for (let attempt = 0; attempt < 100 && !done(); attempt++)
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 10);
-      });
-    });
-  assert.ok(done(), `library state stayed ${JSON.stringify(shown)}`);
-}
+const until = (done: () => boolean) =>
+  waitUntil(done, () => `library state stayed ${JSON.stringify(shown)}`);
 
 test("a change in another tab reads the listing again", async () => {
   const view = render(<Probe onState={show} />);

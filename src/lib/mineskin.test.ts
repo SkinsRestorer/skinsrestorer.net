@@ -11,7 +11,7 @@ import {
   uploadMineSkinFileEffect,
 } from "./mineskin";
 import { required } from "./utils";
-import { mockFetch, provideFetch } from "@/test/fakes";
+import { mockFetch, never, provideFetch } from "@/test/fakes";
 
 const uploadMineSkinFile = (options: MineSkinUploadOptions) =>
   runHttpEffect(uploadMineSkinFileEffect(options));
@@ -50,12 +50,8 @@ function uploadInVirtualTime(
   const upload = Effect.gen(function* () {
     const fiber = yield* Effect.forkChild(uploadMineSkinFileEffect(options));
     while (!fiber.pollUnsafe()) {
-      yield* Effect.promise(
-        () =>
-          new Promise<void>((resolve) => {
-            setTimeout(resolve, 0);
-          }),
-      );
+      // Let the pending response arrive on the next real timer turn.
+      yield* TestClock.withLive(Effect.sleep(1));
       yield* TestClock.adjust(1000);
     }
     return yield* Fiber.join(fiber);
@@ -69,7 +65,6 @@ function uploadInVirtualTime(
         return Promise.resolve(respond());
       },
     }),
-    Effect.provide(TestClock.layer()),
   );
   return { calls, result: upload };
 }
@@ -114,39 +109,43 @@ effectTest(
         );
       }
     }),
+  { testServices: true },
 );
 
-effectTest("loads completed job results when the skin is not included", () =>
-  Effect.gen(function* () {
-    for (const queued of [false, true]) {
-      const job = { id: "job-id", status: "completed", result: skin.uuid };
-      const responses = [
-        ...(queued
-          ? [{ success: true, job: { id: job.id, status: "waiting" } }]
-          : []),
-        { success: true, job, skin: queued ? false : null },
-        { success: true, skin },
-      ];
-      const { calls: fetchMock, result: upload } = uploadInVirtualTime(
-        { file, variant: "classic", apiKey: "test-key" },
-        () => Response.json(responses.shift()),
-      );
-      const result = yield* upload;
+effectTest(
+  "loads completed job results when the skin is not included",
+  () =>
+    Effect.gen(function* () {
+      for (const queued of [false, true]) {
+        const job = { id: "job-id", status: "completed", result: skin.uuid };
+        const responses = [
+          ...(queued
+            ? [{ success: true, job: { id: job.id, status: "waiting" } }]
+            : []),
+          { success: true, job, skin: queued ? false : null },
+          { success: true, skin },
+        ];
+        const { calls: fetchMock, result: upload } = uploadInVirtualTime(
+          { file, variant: "classic", apiKey: "test-key" },
+          () => Response.json(responses.shift()),
+        );
+        const result = yield* upload;
 
-      assert.deepEqual(result.skin, skin);
-      assert.deepEqual("job" in result && result.job, job);
-      assert.equal(fetchMock.length, queued ? 3 : 2);
-      const request = required(fetchMock.at(-1), "at result");
-      assert.equal(
-        request.url,
-        `https://api.mineskin.org/v2/skins/${skin.uuid}`,
-      );
-      assert.equal(
-        new Headers(request.init?.headers).get("Authorization"),
-        "Bearer test-key",
-      );
-    }
-  }),
+        assert.deepEqual(result.skin, skin);
+        assert.deepEqual("job" in result && result.job, job);
+        assert.equal(fetchMock.length, queued ? 3 : 2);
+        const request = required(fetchMock.at(-1), "at result");
+        assert.equal(
+          request.url,
+          `https://api.mineskin.org/v2/skins/${skin.uuid}`,
+        );
+        assert.equal(
+          new Headers(request.init?.headers).get("Authorization"),
+          "Bearer test-key",
+        );
+      }
+    }),
+  { testServices: true },
 );
 
 effectTest(
@@ -185,6 +184,7 @@ effectTest(
         );
       }
     }),
+  { testServices: true },
 );
 
 test("rejects missing or failed skin lookups without resubmitting the upload", async () => {
@@ -330,9 +330,9 @@ effectTest(
             );
           },
         }),
-        Effect.provide(TestClock.layer()),
       );
     }),
+  { testServices: true },
 );
 
 test("supported capes are normalized and private fields are validated at the boundary", async () => {
@@ -387,46 +387,48 @@ effectTest(
         provideFetch({
           fetch: () => {
             calls++;
-            return new Promise(() => {});
+            return never();
           },
         }),
-        Effect.provide(TestClock.layer()),
       );
       assert.ok(Result.isFailure(outcome));
       assert.equal(outcome.failure.messageKey, "errors.uploadTimedOut");
       assert.match(outcome.failure.message, /may still create the skin/u);
       assert.equal(calls, 1);
     }),
+  { testServices: true },
 );
 
-effectTest("queue polling stops after its deadline without resubmitting", () =>
-  Effect.gen(function* () {
-    const methods: (string | undefined)[] = [];
-    const outcome = yield* Effect.gen(function* () {
-      const upload = yield* uploadMineSkinFileEffect({
-        file,
-        variant: "classic",
-      }).pipe(Effect.result, Effect.forkChild);
-      yield* TestClock.adjust(119_999);
-      assert.equal(upload.pollUnsafe(), undefined);
-      yield* TestClock.adjust(1);
-      return yield* Fiber.join(upload);
-    }).pipe(
-      provideFetch({
-        fetch: (_url, init) => {
-          methods.push(init?.method);
-          return Promise.resolve(
-            Response.json({ job: { id: "job", status: "waiting" } }),
-          );
-        },
-      }),
-      Effect.provide(TestClock.layer()),
-    );
-    assert.ok(Result.isFailure(outcome));
-    assert.equal(outcome.failure.messageKey, "errors.jobTimedOut");
-    assert.equal(methods.filter((method) => method === "POST").length, 1);
-    assert.ok(methods.length > 2);
-  }),
+effectTest(
+  "queue polling stops after its deadline without resubmitting",
+  () =>
+    Effect.gen(function* () {
+      const methods: (string | undefined)[] = [];
+      const outcome = yield* Effect.gen(function* () {
+        const upload = yield* uploadMineSkinFileEffect({
+          file,
+          variant: "classic",
+        }).pipe(Effect.result, Effect.forkChild);
+        yield* TestClock.adjust(119_999);
+        assert.equal(upload.pollUnsafe(), undefined);
+        yield* TestClock.adjust(1);
+        return yield* Fiber.join(upload);
+      }).pipe(
+        provideFetch({
+          fetch: (_url, init) => {
+            methods.push(init?.method);
+            return Promise.resolve(
+              Response.json({ job: { id: "job", status: "waiting" } }),
+            );
+          },
+        }),
+      );
+      assert.ok(Result.isFailure(outcome));
+      assert.equal(outcome.failure.messageKey, "errors.jobTimedOut");
+      assert.equal(methods.filter((method) => method === "POST").length, 1);
+      assert.ok(methods.length > 2);
+    }),
+  { testServices: true },
 );
 
 test("MineSkin failures without a message report the response status", async () => {
@@ -479,11 +481,11 @@ effectTest(
             return required(responses.shift(), "response")();
           },
         }),
-        Effect.provide(TestClock.layer()),
       );
       assert.deepEqual(result.skin, skin);
       assert.deepEqual(methods, ["POST", "GET", "GET", "GET", "GET"]);
     }),
+  { testServices: true },
 );
 
 effectTest(
@@ -519,7 +521,6 @@ effectTest(
               );
             },
           }),
-          Effect.provide(TestClock.layer()),
         );
         assert.ok(Result.isFailure(outcome));
         assert.equal(outcome.failure.messageKey, messageKey);
@@ -527,4 +528,5 @@ effectTest(
         assert.equal(methods.length, 1 + expectedReads);
       }
     }),
+  { testServices: true },
 );

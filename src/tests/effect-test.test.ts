@@ -14,7 +14,12 @@ import {
 } from "effect";
 import { TestClock, TestConsole } from "effect/testing";
 
-import { effectDescribe, effectTest, runEffectTest } from "@/tests/effect-test";
+import {
+  effectDescribe,
+  effectTest,
+  runEffectTest,
+  toPromise,
+} from "@/tests/effect-test";
 
 class Greeting extends Context.Service<Greeting, string>()(
   "skinsrestorer.net/tests/effect-test.test/Greeting",
@@ -55,6 +60,15 @@ test("rejects with the original error and its message", async () => {
   ).catch((error: unknown) => error);
   expect(failure).toBeInstanceOf(Boom);
   expect(failure).toHaveProperty("message", "the server is offline");
+});
+
+test("toPromise resolves with the value and rejects with the original error", async () => {
+  expect(await toPromise(Effect.succeed("ready"))).toBe("ready");
+  const boom = Boom.make({ message: "the request failed" });
+  const failure = await boom
+    .pipe(Effect.fail, toPromise)
+    .catch((error: unknown) => error);
+  expect(failure).toBe(boom);
 });
 
 test("reports every reason when the cause holds several", async () => {

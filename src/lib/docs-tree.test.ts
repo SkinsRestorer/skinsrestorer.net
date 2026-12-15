@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { readDocsTree } from "./docs-tree";
+import { untilAborted } from "@/test/fakes";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
@@ -67,14 +68,7 @@ test("a response that is not a page tree fails", async () => {
 });
 
 test("a superseded navigation cancels the read", async () => {
-  serve(
-    (_url, init) =>
-      new Promise((_resolve, reject) => {
-        init?.signal?.addEventListener("abort", () => {
-          reject(new DOMException("Aborted", "AbortError"));
-        });
-      }),
-  );
+  serve((_url, init) => untilAborted(init?.signal));
   const controller = new AbortController();
   const read = readDocsTree("ru", controller.signal);
   controller.abort();

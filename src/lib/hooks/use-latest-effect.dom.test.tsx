@@ -1,19 +1,23 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Effect } from "effect";
+import { Deferred, Effect, Exit } from "effect";
 import { act, useEffect } from "react";
-import { render, registerDom } from "@/test/dom";
+import { render, registerDom, settle } from "@/test/dom";
+import { toPromise } from "@/tests/effect-test";
 import { abortable } from "../latest-effect";
 import { useLatestEffect } from "./use-latest-effect";
 
 registerDom();
 
+/** A response that the test answers later. */
 function deferred<A>() {
-  let settle!: (value: A) => void;
-  const promise = new Promise<A>((resolve) => {
-    settle = resolve;
-  });
-  return { promise, resolve: settle };
+  const response = Deferred.makeUnsafe<A>();
+  return {
+    promise: () => response.pipe(Deferred.await, toPromise),
+    resolve: (value: A) => {
+      Deferred.doneUnsafe(response, Exit.succeed(value));
+    },
+  };
 }
 
 let latest: ReturnType<typeof useLatestEffect> | undefined;
@@ -37,7 +41,7 @@ function request(observed: string[]) {
   let signal: AbortSignal | undefined;
   const job = abortable((received) => {
     signal = received;
-    return response.promise;
+    return response.promise();
   }).pipe(
     Effect.match({
       onSuccess: (value) => {
@@ -50,13 +54,6 @@ function request(observed: string[]) {
   );
   return { job, response, aborted: () => signal?.aborted };
 }
-
-const settle = () =>
-  act(async () => {
-    await new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    });
-  });
 
 test("a newer request aborts the older one and only the newer one publishes", async () => {
   const view = render(<Probe onReady={keep} />);

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Effect, Exit, Fiber } from "effect";
+import { Effect, Exit, Fiber, Latch } from "effect";
 import type { HttpClient } from "effect/http";
-import { type HttpFetch, provideFetch } from "@/test/fakes";
+import { type HttpFetch, never, provideFetch } from "@/test/fakes";
+import { toPromise, effectTest } from "@/tests/effect-test";
 import { createTemplate, exportSkinPng } from "./skin-document";
 import { encodePng } from "./png";
 import {
@@ -10,7 +11,6 @@ import {
   loadTexturePreviewEffect,
   parseTextureReference,
 } from "./skin-texture";
-import { effectTest } from "@/tests/effect-test";
 
 const hash = "26c156a5a28ba3647b3de3b5bfec4d399670b1f063d6526ba201c2be01b60df5";
 
@@ -44,13 +44,8 @@ test("other hosts, ports, credentials, and paths are rejected", () => {
     );
 });
 
-/** Wait for the next timer turn of the event loop. */
-const nextTask = Effect.promise(
-  () =>
-    new Promise((resolve) => {
-      setTimeout(resolve, 0);
-    }),
-);
+/** Wait for the next timer turn of the event loop. Bun runs a 0 ms timer after 1 ms. */
+const nextTask = Effect.sleep(1);
 
 const run = <A, E>(
   program: Effect.Effect<A, E, HttpClient.HttpClient>,
@@ -111,23 +106,20 @@ effectTest(
 effectTest("cancelling a texture read aborts the request", () =>
   Effect.gen(function* () {
     let signal: AbortSignal | null | undefined;
-    let started!: () => void;
-    const ready = new Promise<void>((resolve) => {
-      started = resolve;
-    });
+    const ready = yield* Latch.make();
     const pending = yield* Effect.forkChild(
       loadTextureEffect(hash).pipe(
         provideFetch({
           fetch: (_url, init) => {
             signal = init?.signal;
-            started();
-            return new Promise(() => {});
+            ready.openUnsafe();
+            return never();
           },
         }),
       ),
       { startImmediately: true },
     );
-    yield* Effect.promise(() => ready);
+    yield* ready.await;
     yield* Fiber.interrupt(pending);
     const exit = yield* Fiber.await(pending);
     assert.ok(Exit.isFailure(exit));
@@ -162,13 +154,13 @@ effectTest("preview downloads run at most six at a time", () =>
     const png = yield* exportSkinPng(createTemplate("classic").pixels);
     let active = 0;
     let peak = 0;
-    const release: (() => void)[] = [];
+    const release: Latch.Latch[] = [];
     const fetch: HttpFetch = async () => {
       active++;
       peak = Math.max(peak, active);
-      await new Promise<void>((resolve) => {
-        release.push(resolve);
-      });
+      const gate = Latch.makeUnsafe();
+      release.push(gate);
+      await toPromise(gate.await);
       active--;
       return new Response(png);
     };
@@ -186,7 +178,7 @@ effectTest("preview downloads run at most six at a time", () =>
     assert.equal(peak, 6);
     // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- the released loads decrement `active` between iterations.
     while (release.length > 0 || active > 0) {
-      for (const resolve of release.splice(0)) resolve();
+      for (const gate of release.splice(0)) gate.openUnsafe();
       yield* nextTask;
     }
     const exits = yield* Fiber.join(pending);

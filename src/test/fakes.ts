@@ -5,6 +5,39 @@
 import { fetchClientLayer } from "@/lib/effect-http";
 import type { KeyValueStorage } from "@/lib/skin-draft";
 import { Effect, Record as Rec } from "effect";
+import { toPromise } from "@/tests/effect-test";
+
+/** A request or step that never settles. */
+export const never = () => toPromise(Effect.never);
+
+/**
+ * A request that stays pending until `signal` aborts, then rejects with the
+ * abort reason, as `fetch` does. `onAbort` runs first.
+ */
+export const untilAborted = (
+  signal: AbortSignal | null | undefined,
+  onAbort?: () => void,
+) =>
+  toPromise(
+    Effect.callback<never>((resume) => {
+      signal?.addEventListener(
+        "abort",
+        () => {
+          onAbort?.();
+          // The promise rejects with the reason itself, as fetch does.
+          resume(Effect.die(signal.reason));
+        },
+        { once: true },
+      );
+    }),
+  );
+
+/**
+ * Wait `millis` of real time, so pending timers and promise callbacks run.
+ * Bun runs `setTimeout(fn, 0)` after 1 ms, so `sleep(1)` waits for the next
+ * timer turn. `Effect.sleep(0)` only yields to other fibers.
+ */
+export const sleep = (millis: number) => toPromise(Effect.sleep(millis));
 
 /** Web storage kept in a map, which tests can read and change directly. */
 export function memoryStorage(
