@@ -8,7 +8,7 @@ import {
   writeRecentColors,
 } from "./recent-colors";
 import type { Rgba } from "./skin-paint";
-import { blockedStorage, memoryStorage, quotaExceeded } from "@/test/fakes";
+import { blockedStorage, memoryStorage, revoked } from "@/test/fakes";
 import { toJson } from "@/test/json";
 
 const memory = (initial?: string) =>
@@ -69,7 +69,7 @@ test("stored colors survive a reload and are validated", () => {
   assert.deepEqual(read.colors, colors(8));
 });
 
-test("blocked or full storage fails quietly", () => {
+test("lost storage access fails quietly and preserves the last saved colors", () => {
   assert.deepEqual(readRecentColors(blockedStorage), { status: "unavailable" });
   assert.deepEqual(readRecentColors(undefined), { status: "unavailable" });
   assert.equal(writeRecentColors(blockedStorage, colors(1)), false);
@@ -77,7 +77,7 @@ test("blocked or full storage fails quietly", () => {
 
   const full = memory();
   assert.equal(writeRecentColors(full, colors(2)), true);
-  full.setItem = quotaExceeded;
+  full.setItem = revoked(full.setItem);
   assert.equal(writeRecentColors(full, colors(1)), false);
   assert.deepEqual(shownRecentColors(readRecentColors(full)), colors(2));
 });

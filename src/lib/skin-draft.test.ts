@@ -10,7 +10,7 @@ import {
   readDraft,
   type KeyValueStorage,
 } from "./skin-draft";
-import { blockedStorage, memoryStorage, quotaExceeded } from "@/test/fakes";
+import { blockedStorage, memoryStorage, revoked } from "@/test/fakes";
 import { legacyDraftJson } from "@/test/skins";
 import { toJson } from "@/test/json";
 
@@ -76,14 +76,15 @@ effectTest(
     }),
 );
 
-effectTest("full storage stays readable, and blocked storage is reported", () =>
+effectTest("read-only drafts load, blocked storage is reported", () =>
   Effect.gen(function* () {
     const full = memoryStorage();
     yield* storeDraft(full, createTemplate("slim"), 5);
+    const write = revoked(full.setItem);
     let writes = 0;
-    full.setItem = () => {
+    full.setItem = (key, value) => {
       writes++;
-      quotaExceeded();
+      write(key, value);
     };
     const scope = globalThis as { localStorage?: unknown };
     // Put the original storage back even when an assertion fails.

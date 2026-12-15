@@ -2,6 +2,7 @@
  * Fakes shared by unit tests. Only test files import this module, so it never
  * reaches the app bundle.
  */
+import { IDBFactory } from "fake-indexeddb";
 import { fetchClientLayer } from "@/lib/effect-http";
 import type { KeyValueStorage } from "@/lib/skin-draft";
 import { Context, Effect, Layer, Record as Rec } from "effect";
@@ -52,30 +53,15 @@ export function memoryStorage(
   };
 }
 
-function storageError(
-  message: string,
-  name: "SecurityError" | "QuotaExceededError",
-) {
-  return (): never => {
-    // oxlint-disable-next-line effect-native/no-throw -- Browser storage reports access and quota errors synchronously.
-    throw new DOMException(message, name);
-  };
+/** Revoke access without discarding data that other handles can still read. */
+export function revoked<T extends object>(resource: T): T {
+  const handle = Proxy.revocable(resource, {});
+  handle.revoke();
+  return handle.proxy;
 }
 
-const blocked = storageError("The operation is insecure.", "SecurityError");
-export const quotaExceeded = storageError(
-  "The quota has been exceeded.",
-  "QuotaExceededError",
-);
-
-/** Web storage that the browser blocks, as in some private windows. */
-export const blockedStorage: KeyValueStorage = {
-  getItem: blocked,
-  setItem: blocked,
-  removeItem: blocked,
-};
-
-export const blockedIndexedDb: Pick<IDBFactory, "open"> = { open: blocked };
+export const blockedStorage: KeyValueStorage = revoked(memoryStorage());
+export const blockedIndexedDb = revoked(new IDBFactory());
 
 interface FetchCall {
   url: string;
