@@ -210,6 +210,68 @@
       }
     ]
   },
+  "/assets/player-skin.png": {
+    "width": 854,
+    "height": 480,
+    "background": "data:image/bmp;base64,Qk32BAAAAAAAADYAAAAoAAAACAAAAAgAAAABABgAAAAAAMAAAAATCwAAEwsAAAAAAAAAAAAAPVsVLk0SACMHAAAAKBQAQj0QQEYoJj83bH9XXnJSPE1IKy1BTEREZWFNaGpVWWNZl6F+i5N4bnFsYFhkdGlpi4Nyj4t3g4R2v7uatK6TnJCGkHx+nomDr5+NsqaRqKCO4Myr2MGlxqmXvZqQxKOWz7Sg0Lqjx7We+tW19M2v57yi4LKc47ii6MOs58eu38Op/9q5/9Sz/cin98Gi98Sp+Myy9c+07syv/9u6/9a1/8yp/8ak/smr/s+0+tG2886x",
+    "variants": [
+      {
+        "width": 48,
+        "src": "/_images/fe71a2ab1f8b08bdc273-48.webp"
+      },
+      {
+        "width": 96,
+        "src": "/_images/fe71a2ab1f8b08bdc273-96.webp"
+      },
+      {
+        "width": 192,
+        "src": "/_images/fe71a2ab1f8b08bdc273-192.webp"
+      },
+      {
+        "width": 384,
+        "src": "/_images/fe71a2ab1f8b08bdc273-384.webp"
+      },
+      {
+        "width": 768,
+        "src": "/_images/fe71a2ab1f8b08bdc273-768.webp"
+      },
+      {
+        "width": 854,
+        "src": "/_images/fe71a2ab1f8b08bdc273-854.webp"
+      }
+    ]
+  },
+  "/assets/skins-menu.png": {
+    "width": 854,
+    "height": 480,
+    "background": "data:image/bmp;base64,Qk32BAAAAAAAADYAAAAoAAAACAAAAAgAAAABABgAAAAAAMAAAAATCwAAEwsAAAAAAAAAAAAAR01OUFRUYGBfZmZkX2FfUldVSlFPS1FPS1BRVVhYZGVmbGxsZ2hoWl5eUVZVT1RTUVNUWlxcampscnJ0bm9xYmRmWFtbVFdXV1ZWYF9fb21vdnV4cnF0ZmZoXF1eWVlaXFhXZGBgcm5veHR2cm9xZWRlXFtcXVpbX1hXaF9fdWxseHFxb2pqYF1dWlZXX1lZYVdXaV9ddmpod21qa2NhWlZUVlFRYFhYYldWal5ddmlmd2tnaWFdV1JQVE9OYVdX",
+    "variants": [
+      {
+        "width": 48,
+        "src": "/_images/fac905ed8c096b4a1101-48.webp"
+      },
+      {
+        "width": 96,
+        "src": "/_images/fac905ed8c096b4a1101-96.webp"
+      },
+      {
+        "width": 192,
+        "src": "/_images/fac905ed8c096b4a1101-192.webp"
+      },
+      {
+        "width": 384,
+        "src": "/_images/fac905ed8c096b4a1101-384.webp"
+      },
+      {
+        "width": 768,
+        "src": "/_images/fac905ed8c096b4a1101-768.webp"
+      },
+      {
+        "width": 854,
+        "src": "/_images/fac905ed8c096b4a1101-854.webp"
+      }
+    ]
+  },
   "/assets/sponsors/enderdash-logo.png": {
     "width": 1440,
     "height": 1440,

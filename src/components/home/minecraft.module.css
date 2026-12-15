@@ -1,46 +1,55 @@
-/* Colors and text shadow follow the Minecraft Java chat. */
-
 .stage {
-  background: url("./dusk.svg") center / cover;
-  height: clamp(17rem, 32vw, 24rem);
+  position: relative;
+  aspect-ratio: 1;
 }
 
-.character {
-  height: 85%;
-  image-rendering: pixelated;
-  filter: drop-shadow(0 6px 0 rgb(0 0 0 / 20%));
+.stage img {
+  transform-origin: top left;
 }
 
-.chat {
-  font-size: 13px;
-  text-shadow: 2px 2px 0 #3f3f3f;
+/* Frame the player above the chat and hotbar in the original 854 × 480 shot. */
+.scene {
+  width: 94%;
+  aspect-ratio: 1.34;
 }
 
-@media (min-width: 640px) {
-  .chat {
-    font-size: 14px;
+.scene img {
+  transform: scale(2.45) translate(-43%, -25%);
+}
+
+/* Keep the skin grid, navigation row and complete hover tooltip together. */
+.menu {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  width: 75%;
+  aspect-ratio: 2.13;
+}
+
+.menu img {
+  transform: scale(1.46) translate(-28%, -1%);
+}
+
+/* Stack the shots on narrow columns so the menu remains legible. */
+@media (width < 64rem) {
+  .stage {
+    aspect-ratio: auto;
+    display: grid;
+    gap: 0.5rem;
   }
-}
 
-.yellow {
-  color: #ffff55;
-}
+  .scene,
+  .menu {
+    position: static;
+    width: 100%;
+  }
 
-.darkGreen {
-  color: #79ea94;
-}
+  .scene img {
+    transform: scale(2.45) translate(-30%, -25%);
+  }
 
-/* The face and hat layers of a 64x64 skin texture. */
-.head {
-  display: inline-block;
-  width: 1.1em;
-  height: 1.1em;
-  vertical-align: -0.2em;
-  background-image:
-    url("/skinsrestorer-skin.png"), url("/skinsrestorer-skin.png");
-  background-size: 800% 800%;
-  background-position:
-    71.4286% 14.2857%,
-    14.2857% 14.2857%;
-  image-rendering: pixelated;
+  .menu {
+    aspect-ratio: 2.18;
+    border: none;
+  }
 }
