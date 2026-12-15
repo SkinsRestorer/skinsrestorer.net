@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { Effect, Exit, Fiber, Latch, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { fakeFetchLayer, type HttpFetch, never, withFetch } from "@/test/fakes";
-import { toPromise, effectTest } from "@/tests/effect-test";
+import { readTestBody, toPromise, effectTest } from "@/tests/effect-test";
 import { createTemplate, exportSkinPng } from "./skin-document";
 import { encodePng } from "./png";
 import {
@@ -142,7 +142,7 @@ effectTest(
       );
       assert.ok(Exit.isSuccess(exit));
       assert.equal(exit.value.type, "image/png");
-      const buffer = yield* Effect.promise(() => exit.value.arrayBuffer());
+      const buffer = yield* readTestBody(() => exit.value.arrayBuffer());
       assert.deepEqual(new Uint8Array(buffer), png);
       for (const body of [
         new TextEncoder().encode("<html>not a png</html>"),

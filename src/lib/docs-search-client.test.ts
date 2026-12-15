@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Effect } from "effect";
-import { effectTest } from "@/tests/effect-test";
+import { readTestBody, effectTest } from "@/tests/effect-test";
 import { createSearchAPI } from "fumadocs-core/search/server";
 import type { SortedResult } from "fumadocs-core/search";
 import {
@@ -22,7 +22,7 @@ const search = (client: DocsSearchClient, query: string) =>
 const exportedDatabase = (server: ReturnType<typeof createSearchAPI>) =>
   Effect.gen(function* () {
     const response = yield* Effect.promise(() => server.staticGET());
-    const data: unknown = yield* Effect.promise(() => response.json());
+    const data: unknown = yield* readTestBody(() => response.json());
     return data;
   });
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Deferred, Effect, Exit, Fiber, Result } from "effect";
-import { effectTest, toPromise } from "@/tests/effect-test";
+import { readTestBody, effectTest, toPromise } from "@/tests/effect-test";
 import { mockFetch } from "@/test/fakes";
 import {
   uploadMineSkinFileEffect,
@@ -384,8 +384,8 @@ effectTest(
       assert.equal(form.get("capeUuid"), "cape-id");
       const uploaded = form.get("file");
       assert.ok(uploaded instanceof File);
-      const buffer = yield* Effect.promise(() => uploaded.arrayBuffer());
-      const buffer2 = yield* Effect.promise(() => chosen.file.arrayBuffer());
+      const buffer = yield* readTestBody(() => uploaded.arrayBuffer());
+      const buffer2 = yield* readTestBody(() => chosen.file.arrayBuffer());
       assert.deepEqual(new Uint8Array(buffer), new Uint8Array(buffer2));
       const state = generation.for(chosen);
       assert.equal(

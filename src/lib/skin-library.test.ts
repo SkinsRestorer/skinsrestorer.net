@@ -36,7 +36,7 @@ import {
 import type { SkinVariant } from "./skin";
 import { memoryStorage, mockFetch } from "@/test/fakes";
 import { blockedIndexedDb, legacyDraftJson } from "@/test/skins";
-import { effectTest } from "@/tests/effect-test";
+import { readTestBody, effectTest } from "@/tests/effect-test";
 import { toJson } from "@/test/json";
 
 /** Open a library client that closes when the test ends. */
@@ -105,7 +105,7 @@ const prepare = (blob: Blob, variant?: SkinVariant) =>
   prepareSkinContent(blob, variant);
 
 const bytes = (blob: Blob) =>
-  Effect.promise(() => blob.arrayBuffer()).pipe(
+  readTestBody(() => blob.arrayBuffer()).pipe(
     Effect.map((buffer) => new Uint8Array(buffer)),
   );
 

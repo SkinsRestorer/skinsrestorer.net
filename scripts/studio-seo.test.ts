@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { Config, Effect, Option, Record as Rec } from "effect";
-import { effectTest, toPromise } from "@/tests/effect-test";
+import { readTestBody, effectTest, toPromise } from "@/tests/effect-test";
 import { requestSite } from "./lib/site-request";
 
 // Run against `bun run preview` with `bun run test:site` after building.
@@ -47,7 +47,7 @@ const request = (path: string) =>
   Effect.promise(() =>
     requestSite(new URL(path, baseUrl), { redirect: "manual" }),
   );
-const text = (response: Response) => Effect.promise(() => response.text());
+const text = (response: Response) => readTestBody(() => response.text());
 
 (baseUrl ? effectTest : effectTest.skip)(
   "Studio preserves distinct localized entry pages and search metadata",

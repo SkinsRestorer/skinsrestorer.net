@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach } from "bun:test";
 import { Effect, Fiber, Result } from "effect";
-import { effectTest } from "@/tests/effect-test";
+import { readTestBody, effectTest } from "@/tests/effect-test";
 import { TestClock } from "effect/testing";
 import { runHttpEffect } from "./effect-http";
 import {
@@ -97,8 +97,8 @@ effectTest(
       assert.equal(form.get("variant"), "slim");
       const uploaded = form.get("file");
       assert.ok(uploaded instanceof File);
-      const uploadedText = yield* Effect.promise(() => uploaded.text());
-      const fileText = yield* Effect.promise(() => file.text());
+      const uploadedText = yield* readTestBody(() => uploaded.text());
+      const fileText = yield* readTestBody(() => file.text());
       assert.equal(uploadedText, fileText);
       for (const call of polls) {
         assert.equal(call.url, "https://api.mineskin.org/v2/queue/job-id");

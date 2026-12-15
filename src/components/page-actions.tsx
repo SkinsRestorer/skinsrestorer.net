@@ -7,52 +7,14 @@ import {
   PopoverTrigger,
 } from "fumadocs-ui/components/ui/popover";
 import { Check, ChevronDown, Copy, ExternalLinkIcon } from "lucide-react";
-import { Effect, Fiber, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { ClipboardError, flash, writeClipboardText } from "@/lib/clipboard";
+import { flash, writePendingText } from "@/lib/clipboard";
 import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
 import { cn } from "@/lib/utils";
 import { useT } from "@/lib/i18n-react";
 import { loadMarkdown, MarkdownLoadError } from "@/lib/page-markdown";
-
-/**
- * Copy the page's Markdown. The clipboard write starts at once, inside the
- * click, so Safari keeps the user activation while the Markdown downloads.
- */
-const copyMarkdown = Effect.fn("Docs.copyMarkdown")(function* (url: string) {
-  // ClipboardItem takes the pending text as a Promise.
-  const text = Promise.withResolvers<Blob>();
-  // The fallback below reports a failed download, so the Blob promise must
-  // not surface it again as an unhandled rejection.
-  // oxlint-disable-next-line effect-native/no-promise-chain -- ClipboardItem takes a Promise, and only a rejection handler marks it handled.
-  text.promise.catch(() => {});
-  const markdown = yield* loadMarkdown(url).pipe(
-    Effect.tap((content) =>
-      Effect.sync(() => {
-        text.resolve(new Blob([content], { type: "text/plain" }));
-      }),
-    ),
-    Effect.tapError((cause) =>
-      Effect.sync(() => {
-        text.reject(cause);
-      }),
-    ),
-    Effect.forkChild,
-  );
-  // Chrome only accepts Blob values with a matching type here.
-  yield* Effect.tryPromise({
-    try: () =>
-      navigator.clipboard.write([
-        new ClipboardItem({ "text/plain": text.promise }),
-      ]),
-    catch: (cause) => ClipboardError.make({ cause }),
-  }).pipe(
-    Effect.catch(() =>
-      Fiber.join(markdown).pipe(Effect.flatMap(writeClipboardText)),
-    ),
-  );
-});
 
 export function LLMCopyButton({
   /**
@@ -72,7 +34,7 @@ export function LLMCopyButton({
     if (isLoading) return;
     setIsLoading(true);
     task.run(
-      copyMarkdown(markdownUrl).pipe(
+      writePendingText(loadMarkdown(markdownUrl)).pipe(
         Effect.ensuring(
           Effect.sync(() => {
             setIsLoading(false);

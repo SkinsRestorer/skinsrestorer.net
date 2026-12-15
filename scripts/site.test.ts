@@ -13,7 +13,7 @@ import { requestSite } from "./lib/site-request";
 import { docsMetadataFunctionId } from "./static-docs";
 import { Cause, Config, Effect, Exit, Option, Record } from "effect";
 import { toolFilesLayer, walkFiles } from "./lib/runtime";
-import { effectTest, toPromise } from "@/tests/effect-test";
+import { readTestBody, effectTest, toPromise } from "@/tests/effect-test";
 
 // Run against `bun run preview` with `bun run test:site` after building.
 const baseUrl = await toPromise(
@@ -114,9 +114,9 @@ const staticDocsMetadataPath = Effect.fn("staticDocsMetadataPath")(function* (
   return yield* Effect.die(error);
 });
 
-const text = (response: Response) => Effect.promise(() => response.text());
+const text = (response: Response) => readTestBody(() => response.text());
 const json = (response: Response) =>
-  Effect.promise((): Promise<unknown> => response.json());
+  readTestBody((): Promise<unknown> => response.json());
 
 /** Check the site at `siteUrl` against the `docFiles` docs pages in the source tree. */
 const checkProductionRoutes = Effect.fn("checkProductionRoutes")(function* (
@@ -370,7 +370,7 @@ const checkProductionRoutes = Effect.fn("checkProductionRoutes")(function* (
   const image = yield* request("/docs-og/installation/image.png");
   assert.equal(image.status, 200);
   assert.equal(image.headers.get("content-type"), "image/png");
-  const bytes = yield* Effect.promise(() => image.arrayBuffer());
+  const bytes = yield* readTestBody(() => image.arrayBuffer());
   const png = new DataView(bytes);
   assert.equal(png.getUint32(16), 1200);
   assert.equal(png.getUint32(20), 630);

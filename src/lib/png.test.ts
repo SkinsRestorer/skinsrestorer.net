@@ -1,5 +1,5 @@
 import { Effect, Result, Schema } from "effect";
-import { effectTest } from "@/tests/effect-test";
+import { readTestBody, effectTest } from "@/tests/effect-test";
 import assert from "node:assert/strict";
 import { decodePng, encodePng, encodePngSync, readPngSize } from "./png";
 
@@ -117,7 +117,7 @@ function build(
   header[8] = depth;
   header[9] = colorType;
   header[12] = interlace;
-  return Effect.promise(() =>
+  return readTestBody(() =>
     new Response(
       new Blob([new Uint8Array(raw)])
         .stream()
@@ -191,7 +191,7 @@ effectTest(
     }),
 );
 
-const rgba = (png: Effect.Effect<Uint8Array>) =>
+const rgba = <E>(png: Effect.Effect<Uint8Array, E>) =>
   png.pipe(
     Effect.flatMap((bytes) => decodePng(bytes, any)),
     Effect.map(({ pixels }) => [...pixels]),

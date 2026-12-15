@@ -1,8 +1,8 @@
-import { type Duration, Effect, Schema } from "effect";
+import { Cause, type Duration, Effect, Fiber, Result, Schema } from "effect";
 
 /** The browser refused a clipboard write. */
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
-export class ClipboardError extends Schema.TaggedError<
+class ClipboardError extends Schema.TaggedError<
   ClipboardError,
   { readonly brand: unique symbol }
 >()("ClipboardError", { cause: Schema.Unknown }) {}
@@ -16,6 +16,47 @@ export const writeClipboardText = (text: string) =>
     try: () => navigator.clipboard.writeText(text),
     catch: (cause) => ClipboardError.make({ cause }),
   });
+
+// Start the write inside the click so Safari keeps the user activation.
+// Chrome requires a Blob with the same type as its ClipboardItem entry.
+const writeBlob = (blob: Promise<Blob>) =>
+  navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
+
+/** Download once, even if the browser only accepts a plain text write. */
+export const writePendingText = Effect.fn("Clipboard.writePendingText")(
+  function* <E, R>(
+    load: Effect.Effect<string, E, R>,
+    write = writeBlob,
+    fallback = writeClipboardText,
+  ) {
+    const blob = Promise.withResolvers<Blob>();
+    const pending = Result.try(() => write(blob.promise));
+    if (Result.isFailure(pending))
+      return yield* load.pipe(Effect.flatMap(fallback));
+
+    // Observe both outcomes immediately. The browser may reject the write
+    // before it reads the Blob, even if the download also fails.
+    const writing = yield* Effect.forkChild(
+      Effect.tryPromise({
+        try: () => Promise.all([blob.promise, pending.success]),
+        catch: (cause) => ClipboardError.make({ cause }),
+      }),
+      { startImmediately: true },
+    );
+    const text = yield* load.pipe(
+      Effect.onError((cause) =>
+        Effect.sync(() => {
+          blob.reject(Cause.squash(cause));
+        }),
+      ),
+    );
+    blob.resolve(new Blob([text], { type: "text/plain" }));
+    return yield* Fiber.join(writing).pipe(
+      Effect.asVoid,
+      Effect.catch(() => fallback(text)),
+    );
+  },
+);
 
 /** Show a confirmation, then hide it after `duration`. */
 export const flash = (

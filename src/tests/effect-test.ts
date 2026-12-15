@@ -1,6 +1,16 @@
 import { afterAll, beforeAll, describe, onTestFinished, test } from "bun:test";
 
-import { Cause, Context, Effect, Exit, Fiber, Layer, Ref, Scope } from "effect";
+import {
+  Cause,
+  Context,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Ref,
+  Scope,
+  Schema,
+} from "effect";
 import { TestClock, TestConsole } from "effect/testing";
 
 type TestServices = TestClock.TestClock | TestConsole.TestConsole;
@@ -194,3 +204,16 @@ export function effectDescribe<RS, E>(
     body(make(Effect.suspend(() => services)));
   });
 }
+
+// oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
+class TestBodyReadError extends Schema.TaggedError<
+  TestBodyReadError,
+  { readonly brand: unique symbol }
+>()("TestBodyReadError", { cause: Schema.Unknown }) {}
+
+/** Keep response and fixture decoding failures distinct from assertion defects. */
+export const readTestBody = <A>(read: () => Promise<A>) =>
+  Effect.tryPromise({
+    try: read,
+    catch: (cause) => TestBodyReadError.make({ cause }),
+  });

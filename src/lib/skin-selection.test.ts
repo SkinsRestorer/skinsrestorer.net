@@ -14,7 +14,7 @@ import {
   SkinSelectionStore,
   type PreviewEvents,
 } from "./skin-selection";
-import { effectTest } from "@/tests/effect-test";
+import { readTestBody, effectTest } from "@/tests/effect-test";
 
 /** Open a library that closes when the test ends. */
 const library = (factory = new IDBFactory()) =>
@@ -90,7 +90,7 @@ const until = (check: () => boolean) =>
   });
 
 const bytes = (blob: Blob) =>
-  Effect.promise(() => blob.arrayBuffer()).pipe(
+  readTestBody(() => blob.arrayBuffer()).pipe(
     Effect.map((buffer) => new Uint8Array(buffer)),
   );
 

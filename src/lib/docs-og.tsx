@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { ImageResponse } from "takumi-js/response";
 import { jsonKey } from "./utils";
 import { workerCache } from "./worker-cache";
@@ -10,6 +10,15 @@ const cyrillic = Uint8Array.from(
   atob(cyrillicBase64),
   (char) => char.codePointAt(0) ?? 0,
 );
+
+// oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
+class DocsImageError extends Schema.TaggedError<
+  DocsImageError,
+  { readonly brand: unique symbol }
+>()("DocsImageError", {
+  operation: Schema.Literals(["hash", "body"]),
+  cause: Schema.Unknown,
+}) {}
 
 interface DocsImageText {
   title: string;
@@ -62,12 +71,14 @@ const textVersion = Effect.fn("DocsImage.textVersion")(function* ({
   title,
   description,
 }: DocsImageText) {
-  const digest = yield* Effect.promise(() =>
-    crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(jsonKey([title, description ?? ""])),
-    ),
-  );
+  const digest = yield* Effect.tryPromise({
+    try: () =>
+      crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(jsonKey([title, description ?? ""])),
+      ),
+    catch: (cause) => DocsImageError.make({ operation: "hash", cause }),
+  });
   return Array.from(new Uint8Array(digest).subarray(0, 8), (byte) =>
     byte.toString(16).padStart(2, "0"),
   ).join("");
@@ -90,9 +101,10 @@ export const generateDocsImage = Effect.fn("DocsImage.generate")(function* (
         catch: String,
       }).pipe(Effect.orElseSucceed(() => undefined))
     : undefined;
-  const body = yield* Effect.promise(() =>
-    (cached ?? renderDocsImage(text)).arrayBuffer(),
-  );
+  const body = yield* Effect.tryPromise({
+    try: () => (cached ?? renderDocsImage(text)).arrayBuffer(),
+    catch: (cause) => DocsImageError.make({ operation: "body", cause }),
+  });
   if (cache && !cached)
     yield* Effect.tryPromise({
       try: () =>

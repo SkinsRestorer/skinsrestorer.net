@@ -27,7 +27,7 @@ import {
   type SkinLibrary,
   type StoredSkin,
 } from "./skin-library";
-import { effectTest, toPromise } from "@/tests/effect-test";
+import { readTestBody, effectTest, toPromise } from "@/tests/effect-test";
 import { blockedIndexedDb } from "@/test/skins";
 
 /** Open a library client that closes when the test ends. */
@@ -161,7 +161,7 @@ const list = (library: LibraryClient) =>
   );
 
 const bytes = (blob: Blob) =>
-  Effect.promise(() => blob.arrayBuffer()).pipe(
+  readTestBody(() => blob.arrayBuffer()).pipe(
     Effect.map((buffer) => new Uint8Array(buffer)),
   );
 
