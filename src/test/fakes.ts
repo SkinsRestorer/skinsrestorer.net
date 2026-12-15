@@ -52,10 +52,21 @@ export function memoryStorage(
   };
 }
 
-function blocked(): never {
-  // oxlint-disable-next-line effect-native/no-throw -- Both Web Storage and IndexedDB throw a synchronous SecurityError when access is blocked.
-  throw new DOMException("The operation is insecure.", "SecurityError");
+function storageError(
+  message: string,
+  name: "SecurityError" | "QuotaExceededError",
+) {
+  return (): never => {
+    // oxlint-disable-next-line effect-native/no-throw -- Browser storage reports access and quota errors synchronously.
+    throw new DOMException(message, name);
+  };
 }
+
+const blocked = storageError("The operation is insecure.", "SecurityError");
+export const quotaExceeded = storageError(
+  "The quota has been exceeded.",
+  "QuotaExceededError",
+);
 
 /** Web storage that the browser blocks, as in some private windows. */
 export const blockedStorage: KeyValueStorage = {

@@ -1,3 +1,4 @@
+import { assertInvariant } from "../utils";
 import en from "./en.json";
 import type { Locale } from "../i18n";
 import { Data, Deferred, Effect, Record as Rec, Schema } from "effect";
@@ -109,14 +110,19 @@ export function message(
   return { key, values };
 }
 
+function assertMessageKey(key: unknown): asserts key is MessageKey {
+  assertInvariant(
+    isMessageKey(key),
+    () => `Unknown translation key: ${String(key)}`,
+  );
+}
+
 export function translate(
   locale: Locale,
   key: MessageKey,
   values: MessageValues = {},
 ): string {
-  if (!isMessageKey(key))
-    // oxlint-disable-next-line effect-native/no-throw -- An invalid key violates the synchronous translator contract during render.
-    throw new Error(`Unknown translation key: ${String(key)}`);
+  assertMessageKey(key);
   // A catalog that has not loaded yet falls back to English, never a key.
   const text = (loaded[locale] ?? en)[key];
   return text.replaceAll(/\{(\w+)\}/gu, (match, name: string) =>

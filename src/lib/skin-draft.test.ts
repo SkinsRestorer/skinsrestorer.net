@@ -10,7 +10,7 @@ import {
   readDraft,
   type KeyValueStorage,
 } from "./skin-draft";
-import { blockedStorage, memoryStorage } from "@/test/fakes";
+import { blockedStorage, memoryStorage, quotaExceeded } from "@/test/fakes";
 import { legacyDraftJson } from "@/test/skins";
 import { toJson } from "@/test/json";
 
@@ -83,11 +83,7 @@ effectTest("full storage stays readable, and blocked storage is reported", () =>
     let writes = 0;
     full.setItem = () => {
       writes++;
-      // oxlint-disable-next-line effect-native/no-throw -- Storage.setItem reports a full quota by throwing, and this fake follows that DOM contract.
-      throw new DOMException(
-        "The quota has been exceeded.",
-        "QuotaExceededError",
-      );
+      quotaExceeded();
     };
     const scope = globalThis as { localStorage?: unknown };
     // Put the original storage back even when an assertion fails.
