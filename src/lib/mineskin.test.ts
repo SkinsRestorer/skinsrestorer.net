@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { afterEach } from "node:test";
 import { Effect, Fiber, Result } from "effect";
 import { effectTest } from "@/tests/effect-test";
 import { TestClock } from "effect/testing";
@@ -187,123 +187,161 @@ effectTest(
   { testServices: true },
 );
 
-test("rejects missing or failed skin lookups without resubmitting the upload", async () => {
-  for (const response of [
-    Response.json({ success: true, skin: false }),
-    Response.json({ success: false }, { status: 404 }),
-  ]) {
-    const responses = [
-      Response.json({
-        success: true,
-        job: { id: "job-id", status: "completed", result: skin.uuid },
-      }),
-      response,
-    ];
-    const fetchMock = serve(() =>
-      Promise.resolve(required(responses.shift(), "shift result")),
-    );
+effectTest(
+  "rejects missing or failed skin lookups without resubmitting the upload",
+  () =>
+    Effect.gen(function* () {
+      for (const response of [
+        Response.json({ success: true, skin: false }),
+        Response.json({ success: false }, { status: 404 }),
+      ]) {
+        const responses = [
+          Response.json({
+            success: true,
+            job: { id: "job-id", status: "completed", result: skin.uuid },
+          }),
+          response,
+        ];
+        const fetchMock = serve(() =>
+          Promise.resolve(required(responses.shift(), "shift result")),
+        );
 
-    await assert.rejects(uploadMineSkinFile({ file, variant: "classic" }));
-    assert.equal(fetchMock.length, 2);
-  }
-});
-
-test("accepts immediate proxy results without forwarding the API key", async () => {
-  const proxySkin = { url: "skinsrestorer-axolotl://v2.test-payload" };
-  const fetchMock = serve(() =>
-    Promise.resolve(
-      Response.json({
-        success: true,
-        skin: proxySkin,
-        warnings: [],
-        messages: [],
-      }),
-    ),
-  );
-  const result = await uploadMineSkinFile({
-    file,
-    variant: "classic",
-    capeUuid: "cape-id",
-    apiKey: "private-key",
-    useCapeProxy: true,
-  });
-  assert.deepEqual(result.skin, proxySkin);
-  assert.equal(fetchMock.length, 1);
-  const { url, init: options } = required(fetchMock[0], "proxy request");
-  assert.equal(url, "https://axolotl.skinsrestorer.net/mineskin/skins");
-  assert.equal(new Headers(options?.headers).has("Authorization"), false);
-  assert.ok(options?.body instanceof FormData);
-  assert.equal(options.body.get("capeUuid"), "cape-id");
-  assert.equal(options.body.has("cape"), false);
-});
-
-test("rejects missing proxy results and errors without retrying the upload", async () => {
-  for (const body of [
-    { success: true, skin: null, warnings: [], messages: [] },
-    { success: true },
-    { success: true, skin: {} },
-    { success: true, skin: { url: "" } },
-    { success: false, errors: [{ message: "Rejected" }] },
-    { error: "Proxy unavailable" },
-  ]) {
-    const calls = serve(() => Promise.resolve(Response.json(body)));
-    await assert.rejects(
-      uploadMineSkinFile({
-        file,
-        variant: "classic",
-        capeUuid: "cape-id",
-        useCapeProxy: true,
-      }),
-    );
-    assert.equal(calls.length, 1);
-  }
-});
-
-test("the official MineSkin route still requires full skin metadata", async () => {
-  const calls = serve(() =>
-    Promise.resolve(
-      Response.json({
-        success: true,
-        skin: { url: "https://minesk.in/skin-id" },
-      }),
-    ),
-  );
-  await assert.rejects(
-    uploadMineSkinFile({ file, variant: "classic" }),
-    /invalid response/u,
-  );
-  assert.equal(calls.length, 1);
-});
-
-test("rejects failed or incomplete results instead of polling forever", async () => {
-  const cases = [
-    Response.json({ error: "Proxy unavailable" }, { status: 503 }),
-    Response.json({ success: false, errors: [{ message: "Rejected" }] }),
-    Response.json({ success: true, skin }, { status: 500 }),
-    Response.json({ success: true, job: { id: "job-id", status: "failed" } }),
-    Response.json({
-      success: true,
-      job: { id: "job-id", status: "completed" },
+        yield* Effect.promise(() =>
+          assert.rejects(uploadMineSkinFile({ file, variant: "classic" })),
+        );
+        assert.equal(fetchMock.length, 2);
+      }
     }),
-    Response.json({ success: true }),
-  ];
-  for (const response of cases) {
-    const fetchMock = serve(() => Promise.resolve(response));
-    await assert.rejects(uploadMineSkinFile({ file, variant: "classic" }));
-    assert.equal(fetchMock.length, 1);
-  }
-});
+);
 
-test("does not fetch capes when the API key lacks access", async () => {
-  const fetchMock = serve(() =>
-    Promise.resolve(Response.json({ success: true, grants: {} })),
-  );
-  assert.deepEqual(await runHttpEffect(fetchCapeSupportEffect("test-key")), {
-    hasCapeGrant: false,
-    capes: [],
-  });
-  assert.equal(fetchMock.length, 1);
-});
+effectTest(
+  "accepts immediate proxy results without forwarding the API key",
+  () =>
+    Effect.gen(function* () {
+      const proxySkin = { url: "skinsrestorer-axolotl://v2.test-payload" };
+      const fetchMock = serve(() =>
+        Promise.resolve(
+          Response.json({
+            success: true,
+            skin: proxySkin,
+            warnings: [],
+            messages: [],
+          }),
+        ),
+      );
+      const result = yield* Effect.promise(() =>
+        uploadMineSkinFile({
+          file,
+          variant: "classic",
+          capeUuid: "cape-id",
+          apiKey: "private-key",
+          useCapeProxy: true,
+        }),
+      );
+      assert.deepEqual(result.skin, proxySkin);
+      assert.equal(fetchMock.length, 1);
+      const { url, init: options } = required(fetchMock[0], "proxy request");
+      assert.equal(url, "https://axolotl.skinsrestorer.net/mineskin/skins");
+      assert.equal(new Headers(options?.headers).has("Authorization"), false);
+      assert.ok(options?.body instanceof FormData);
+      assert.equal(options.body.get("capeUuid"), "cape-id");
+      assert.equal(options.body.has("cape"), false);
+    }),
+);
+
+effectTest(
+  "rejects missing proxy results and errors without retrying the upload",
+  () =>
+    Effect.gen(function* () {
+      for (const body of [
+        { success: true, skin: null, warnings: [], messages: [] },
+        { success: true },
+        { success: true, skin: {} },
+        { success: true, skin: { url: "" } },
+        { success: false, errors: [{ message: "Rejected" }] },
+        { error: "Proxy unavailable" },
+      ]) {
+        const calls = serve(() => Promise.resolve(Response.json(body)));
+        yield* Effect.promise(() =>
+          assert.rejects(
+            uploadMineSkinFile({
+              file,
+              variant: "classic",
+              capeUuid: "cape-id",
+              useCapeProxy: true,
+            }),
+          ),
+        );
+        assert.equal(calls.length, 1);
+      }
+    }),
+);
+
+effectTest(
+  "the official MineSkin route still requires full skin metadata",
+  () =>
+    Effect.gen(function* () {
+      const calls = serve(() =>
+        Promise.resolve(
+          Response.json({
+            success: true,
+            skin: { url: "https://minesk.in/skin-id" },
+          }),
+        ),
+      );
+      yield* Effect.promise(() =>
+        assert.rejects(
+          uploadMineSkinFile({ file, variant: "classic" }),
+          /invalid response/u,
+        ),
+      );
+      assert.equal(calls.length, 1);
+    }),
+);
+
+effectTest(
+  "rejects failed or incomplete results instead of polling forever",
+  () =>
+    Effect.gen(function* () {
+      const cases = [
+        Response.json({ error: "Proxy unavailable" }, { status: 503 }),
+        Response.json({ success: false, errors: [{ message: "Rejected" }] }),
+        Response.json({ success: true, skin }, { status: 500 }),
+        Response.json({
+          success: true,
+          job: { id: "job-id", status: "failed" },
+        }),
+        Response.json({
+          success: true,
+          job: { id: "job-id", status: "completed" },
+        }),
+        Response.json({ success: true }),
+      ];
+      for (const response of cases) {
+        const fetchMock = serve(() => Promise.resolve(response));
+        yield* Effect.promise(() =>
+          assert.rejects(uploadMineSkinFile({ file, variant: "classic" })),
+        );
+        assert.equal(fetchMock.length, 1);
+      }
+    }),
+);
+
+effectTest("does not fetch capes when the API key lacks access", () =>
+  Effect.gen(function* () {
+    const fetchMock = serve(() =>
+      Promise.resolve(Response.json({ success: true, grants: {} })),
+    );
+    const support = yield* Effect.promise(() =>
+      runHttpEffect(fetchCapeSupportEffect("test-key")),
+    );
+    assert.deepEqual(support, {
+      hasCapeGrant: false,
+      capes: [],
+    });
+    assert.equal(fetchMock.length, 1);
+  }),
+);
 
 effectTest(
   "Effect polling uses virtual time and interruption never resubmits an upload",
@@ -335,36 +373,43 @@ effectTest(
   { testServices: true },
 );
 
-test("supported capes are normalized and private fields are validated at the boundary", async () => {
-  serve(() =>
-    Promise.resolve(
-      Response.json({
-        capes: [
-          {
-            uuid: "yes",
-            alias: "Cape",
-            url: "http://textures.example/cape",
-            supported: true,
-          },
-          {
-            uuid: "no",
-            alias: "No",
-            url: "http://textures.example/no",
-            supported: false,
-          },
-        ],
-      }),
-    ),
-  );
-  assert.deepEqual(await runHttpEffect(fetchMineSkinSupportedCapesEffect()), [
-    {
-      uuid: "yes",
-      alias: "Cape",
-      url: "https://textures.example/cape",
-      supported: true,
-    },
-  ]);
-});
+effectTest(
+  "supported capes are normalized and private fields are validated at the boundary",
+  () =>
+    Effect.gen(function* () {
+      serve(() =>
+        Promise.resolve(
+          Response.json({
+            capes: [
+              {
+                uuid: "yes",
+                alias: "Cape",
+                url: "http://textures.example/cape",
+                supported: true,
+              },
+              {
+                uuid: "no",
+                alias: "No",
+                url: "http://textures.example/no",
+                supported: false,
+              },
+            ],
+          }),
+        ),
+      );
+      const capes = yield* Effect.promise(() =>
+        runHttpEffect(fetchMineSkinSupportedCapesEffect()),
+      );
+      assert.deepEqual(capes, [
+        {
+          uuid: "yes",
+          alias: "Cape",
+          url: "https://textures.example/cape",
+          supported: true,
+        },
+      ]);
+    }),
+);
 
 effectTest(
   "Axolotl uploads wait for generation and time out without resubmitting",
@@ -431,15 +476,21 @@ effectTest(
   { testServices: true },
 );
 
-test("MineSkin failures without a message report the response status", async () => {
-  serve(() =>
-    Promise.resolve(Response.json({ success: false }, { status: 403 })),
-  );
-  await assert.rejects(runHttpEffect(fetchCapeSupportEffect("test-key")), {
-    messageKey: "errors.mineskinStatus",
-    message: "MineSkin could not process the request (status 403).",
-  });
-});
+effectTest(
+  "MineSkin failures without a message report the response status",
+  () =>
+    Effect.gen(function* () {
+      serve(() =>
+        Promise.resolve(Response.json({ success: false }, { status: 403 })),
+      );
+      yield* Effect.promise(() =>
+        assert.rejects(runHttpEffect(fetchCapeSupportEffect("test-key")), {
+          messageKey: "errors.mineskinStatus",
+          message: "MineSkin could not process the request (status 403).",
+        }),
+      );
+    }),
+);
 
 effectTest(
   "queue reads retry transient failures without resubmitting the upload",

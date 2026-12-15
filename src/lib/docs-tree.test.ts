@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
-import { after, afterEach, before, test } from "node:test";
+import { after, afterEach, before } from "node:test";
 import { readDocsTree } from "./docs-tree";
 import { untilAborted } from "@/test/fakes";
 import { toJson } from "@/test/json";
+import { Effect } from "effect";
+import { effectTest } from "@/tests/effect-test";
 
 const originalFetch = globalThis.fetch;
 afterEach(() => {
@@ -40,38 +42,58 @@ const tree = {
   data: toJson({ name: "Docs", children: [] }),
 };
 
-test("reads the tree file of the requested locale", async () => {
-  const requested = serve(() => Promise.resolve(Response.json(tree)));
-  assert.deepEqual(await readDocsTree("pt-BR"), tree);
-  assert.deepEqual(requested, [
-    "https://skinsrestorer.net/api/docs-tree/pt-BR",
-  ]);
-});
+effectTest("reads the tree file of the requested locale", () =>
+  Effect.gen(function* () {
+    const requested = serve(() => Promise.resolve(Response.json(tree)));
+    const read = yield* Effect.promise(() => readDocsTree("pt-BR"));
+    assert.deepEqual(read, tree);
+    assert.deepEqual(requested, [
+      "https://skinsrestorer.net/api/docs-tree/pt-BR",
+    ]);
+  }),
+);
 
-test("a missing tree file fails instead of rendering an empty sidebar", async () => {
-  serve(() =>
-    Promise.resolve(new Response("<!doctype html>", { status: 404 })),
-  );
-  await assert.rejects(readDocsTree("en"));
-  serve(() => Promise.resolve(Response.json(tree, { status: 503 })));
-  await assert.rejects(readDocsTree("en"), { _tag: "DocsTreeLoadError" });
-});
+effectTest(
+  "a missing tree file fails instead of rendering an empty sidebar",
+  () =>
+    Effect.gen(function* () {
+      serve(() =>
+        Promise.resolve(new Response("<!doctype html>", { status: 404 })),
+      );
+      yield* Effect.promise(() => assert.rejects(readDocsTree("en")));
+      serve(() => Promise.resolve(Response.json(tree, { status: 503 })));
+      yield* Effect.promise(() =>
+        assert.rejects(readDocsTree("en"), { _tag: "DocsTreeLoadError" }),
+      );
+    }),
+);
 
-test("a response that is not a page tree fails", async () => {
-  serve(() => Promise.resolve(Response.json({ type: "i18n", data: {} })));
-  await assert.rejects(readDocsTree("en"));
-  serve(() =>
-    Promise.resolve(
-      Response.json({ $fumadocs_loader: "page-tree", data: "{" }),
-    ),
-  );
-  await assert.rejects(readDocsTree("en"));
-});
+effectTest("a response that is not a page tree fails", () =>
+  Effect.gen(function* () {
+    serve(() => Promise.resolve(Response.json({ type: "i18n", data: {} })));
+    yield* Effect.promise(() => assert.rejects(readDocsTree("en")));
+    serve(() =>
+      Promise.resolve(
+        Response.json({ $fumadocs_loader: "page-tree", data: "{" }),
+      ),
+    );
+    yield* Effect.promise(() => assert.rejects(readDocsTree("en")));
+  }),
+);
 
-test("a superseded navigation cancels the read", async () => {
-  serve((_url, init) => untilAborted(init?.signal));
+/** Start a read and abort it at once, as the router does on a new navigation. */
+function supersededRead() {
   const controller = new AbortController();
   const read = readDocsTree("ru", controller.signal);
   controller.abort();
-  await assert.rejects(read, { name: "AbortError" });
-});
+  return read;
+}
+
+effectTest("a superseded navigation cancels the read", () =>
+  Effect.gen(function* () {
+    serve((_url, init) => untilAborted(init?.signal));
+    yield* Effect.promise(() =>
+      assert.rejects(supersededRead(), { name: "AbortError" }),
+    );
+  }),
+);

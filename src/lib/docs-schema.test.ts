@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { Effect, Schema } from "effect";
 import { effectTest } from "@/tests/effect-test";
 import { docsSchema, docsFrontmatterSchema } from "./docs-schema";
@@ -41,8 +40,13 @@ effectTest.each([
   }),
 );
 
-test("exposes the same validation contract to Fumadocs", async () => {
-  const result = await docsFrontmatterSchema["~standard"].validate(metadata);
-  assert.equal(result.issues, undefined);
-  assert.deepEqual(result.value, metadata);
-});
+effectTest("exposes the same validation contract to Fumadocs", () =>
+  Effect.gen(function* () {
+    // Standard Schema validators may answer synchronously or with a promise.
+    const result = yield* Effect.promise(() =>
+      Promise.resolve(docsFrontmatterSchema["~standard"].validate(metadata)),
+    );
+    assert.equal(result.issues, undefined);
+    assert.deepEqual(result.value, metadata);
+  }),
+);

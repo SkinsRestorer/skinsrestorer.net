@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { Effect } from "effect";
+import { effectTest } from "@/tests/effect-test";
 import { createSearchAPI } from "fumadocs-core/search/server";
 import type { SortedResult } from "fumadocs-core/search";
 import {
@@ -10,6 +12,20 @@ import {
 import type { Locale } from "./i18n";
 import { mockFetch } from "@/test/fakes";
 
+type DocsSearchClient = ReturnType<typeof createDocsSearchClient>;
+
+/** Search with `client`, whose results may come synchronously or as a promise. */
+const search = (client: DocsSearchClient, query: string) =>
+  Promise.resolve(client.search(query));
+
+/** The search database that the static export of `server` writes. */
+const exportedDatabase = (server: ReturnType<typeof createSearchAPI>) =>
+  Effect.gen(function* () {
+    const response = yield* Effect.promise(() => server.staticGET());
+    const data: unknown = yield* Effect.promise(() => response.json());
+    return data;
+  });
+
 const cases: { locale: Locale; title: string; query: string }[] = [
   { locale: "en", title: "Upload a skin", query: "upload" },
   { locale: "es", title: "Subir una skin", query: "subir" },
@@ -18,93 +34,107 @@ const cases: { locale: Locale; title: string; query: string }[] = [
 ];
 
 for (const { locale, title, query } of cases) {
-  test(`the static client searches the exported ${locale} database`, async () => {
+  effectTest(`the static client searches the exported ${locale} database`, () =>
+    Effect.gen(function* () {
+      const server = createSearchAPI("advanced", {
+        language: searchLanguages[locale],
+        indexes: [
+          {
+            id: "upload",
+            title,
+            url: "/docs/features/skin-upload",
+            structuredData: {
+              headings: [],
+              contents: [{ heading: undefined, content: title }],
+            },
+          },
+        ],
+      });
+      const data = yield* exportedDatabase(server);
+      const from = `https://docs-search.test/${locale}`;
+      const network = mockFetch((url) =>
+        url === from
+          ? Response.json({ type: "i18n", data: { [locale]: data } })
+          : new Response("Not found", { status: 404 }),
+      );
+      try {
+        const results = yield* Effect.promise(() =>
+          search(createDocsSearchClient(locale, from), query),
+        );
+        assert.ok(results.some((result) => result.content === title));
+        assert.ok(
+          results.some((result) => result.url === "/docs/features/skin-upload"),
+        );
+      } finally {
+        network.restore();
+      }
+    }),
+  );
+}
+
+effectTest("search loads the database again after a failed download", () =>
+  Effect.gen(function* () {
     const server = createSearchAPI("advanced", {
-      language: searchLanguages[locale],
+      language: "english",
       indexes: [
         {
-          id: "upload",
-          title,
-          url: "/docs/features/skin-upload",
+          id: "install",
+          title: "Install SkinsRestorer",
+          url: "/docs/installation",
           structuredData: {
             headings: [],
-            contents: [{ heading: undefined, content: title }],
+            contents: [
+              { heading: undefined, content: "Install SkinsRestorer" },
+            ],
           },
         },
       ],
     });
-    const data: unknown = await (await server.staticGET()).json();
-    const from = `https://docs-search.test/${locale}`;
-    const network = mockFetch((url) =>
-      url === from
-        ? Response.json({ type: "i18n", data: { [locale]: data } })
-        : new Response("Not found", { status: 404 }),
+    const data = yield* exportedDatabase(server);
+    const from = "https://docs-search.test/retry";
+    let reads = 0;
+    const network = mockFetch(() =>
+      ++reads === 1
+        ? new Response("Unavailable", { status: 503 })
+        : Response.json({ type: "i18n", data: { en: data } }),
     );
     try {
-      const results = await createDocsSearchClient(locale, from).search(query);
-      assert.ok(results.some((result) => result.content === title));
-      assert.ok(
-        results.some((result) => result.url === "/docs/features/skin-upload"),
+      const client = createDocsSearchClient("en", from);
+      yield* Effect.promise(() =>
+        assert.rejects(() => search(client, "install")),
+      );
+      const results = yield* Effect.promise(() => search(client, "install"));
+      assert.ok(results.some((result) => result.url === "/docs/installation"));
+      const [failed, retried] = network.calls.map((call) => call.url);
+      assert.equal(network.calls.length, 2);
+      assert.ok(failed?.startsWith(from));
+      assert.ok(retried?.startsWith(from));
+      // A new URL, so an HTTP cache cannot replay the failed response.
+      assert.notEqual(failed, retried);
+    } finally {
+      network.restore();
+    }
+  }),
+);
+
+effectTest("each locale loads only its own index file", () =>
+  Effect.gen(function* () {
+    const network = mockFetch(
+      () => new Response("Unavailable", { status: 503 }),
+    );
+    try {
+      yield* Effect.promise(() =>
+        assert.rejects(() => search(createDocsSearchClient("pt-BR"), "skin")),
+      );
+      assert.deepEqual(
+        network.calls.map((call) => call.url),
+        ["/api/search/pt-BR"],
       );
     } finally {
       network.restore();
     }
-  });
-}
-
-test("search loads the database again after a failed download", async () => {
-  const server = createSearchAPI("advanced", {
-    language: "english",
-    indexes: [
-      {
-        id: "install",
-        title: "Install SkinsRestorer",
-        url: "/docs/installation",
-        structuredData: {
-          headings: [],
-          contents: [{ heading: undefined, content: "Install SkinsRestorer" }],
-        },
-      },
-    ],
-  });
-  const data: unknown = await (await server.staticGET()).json();
-  const from = "https://docs-search.test/retry";
-  let reads = 0;
-  const network = mockFetch(() =>
-    ++reads === 1
-      ? new Response("Unavailable", { status: 503 })
-      : Response.json({ type: "i18n", data: { en: data } }),
-  );
-  try {
-    const client = createDocsSearchClient("en", from);
-    await assert.rejects(async () => client.search("install"));
-    const results = await client.search("install");
-    assert.ok(results.some((result) => result.url === "/docs/installation"));
-    const [failed, retried] = network.calls.map((call) => call.url);
-    assert.equal(network.calls.length, 2);
-    assert.ok(failed?.startsWith(from));
-    assert.ok(retried?.startsWith(from));
-    // A new URL, so an HTTP cache cannot replay the failed response.
-    assert.notEqual(failed, retried);
-  } finally {
-    network.restore();
-  }
-});
-
-test("each locale loads only its own index file", async () => {
-  const network = mockFetch(() => new Response("Unavailable", { status: 503 }));
-  try {
-    await assert.rejects(async () =>
-      createDocsSearchClient("pt-BR").search("skin"),
-    );
-    assert.deepEqual(
-      network.calls.map((call) => call.url),
-      ["/api/search/pt-BR"],
-    );
-  } finally {
-    network.restore();
-  }
-});
+  }),
+);
 
 function page(url: string, title: string, ...hits: SortedResult[]) {
   return [{ id: url, url, type: "page" as const, content: title }, ...hits];

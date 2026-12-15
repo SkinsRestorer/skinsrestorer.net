@@ -312,54 +312,70 @@ effectTest(
     }),
 );
 
-test("skin issue details interpolate counts and localize the selected model", async () => {
-  const { checkSkin } = await import("./skin-check");
-  const { createTemplate, pixelOffset } = await import("./skin-document");
-  const { pixels, variant } = createTemplate("classic");
-  pixels[pixelOffset(0, 0) + 3] = 255;
-  const html = renderToStaticMarkup(
-    <LocaleProvider locale="es">
-      <SkinIssueAlerts
-        issues={checkSkin(pixels, variant)}
-        highlighted={null}
-        onHighlight={noop}
-        onRepair={noop}
-        onVariant={noop}
-      />
-    </LocaleProvider>,
-  );
-  assert.ok(html.includes("Clásica"));
-  assert.ok(!html.includes("editor."));
-});
+effectTest(
+  "skin issue details interpolate counts and localize the selected model",
+  () =>
+    Effect.gen(function* () {
+      const { checkSkin } = yield* Effect.promise(() => import("./skin-check"));
+      const { createTemplate, pixelOffset } = yield* Effect.promise(
+        () => import("./skin-document"),
+      );
+      const { pixels, variant } = createTemplate("classic");
+      pixels[pixelOffset(0, 0) + 3] = 255;
+      const html = renderToStaticMarkup(
+        <LocaleProvider locale="es">
+          <SkinIssueAlerts
+            issues={checkSkin(pixels, variant)}
+            highlighted={null}
+            onHighlight={noop}
+            onRepair={noop}
+            onVariant={noop}
+          />
+        </LocaleProvider>,
+      );
+      assert.ok(html.includes("Clásica"));
+      assert.ok(!html.includes("editor."));
+    }),
+);
 
-test("blocked painting returns a localizable status without leaking a key", async () => {
-  const { startTool } = await import("@/components/editor/editor-types");
-  const { SkinEditorStore } = await import("./skin-editor-store");
-  const { allPartsVisible, defaultBrush } = await import("./skin-paint");
-  let status: Message = "";
-  const result = startTool(
-    {
-      store: new SkinEditorStore(),
-      tool: "eraser",
-      settings: {
-        ...defaultBrush,
-        layer: "base",
-        color: [0, 0, 0, 255],
-        visibility: allPartsVisible(),
-      },
-      interaction: "paint",
-      onPick: noop,
-      onPainted: noop,
-      onStatus: (value) => {
-        status = value;
-      },
-    },
-    8,
-    8,
-  );
-  assert.equal(result, "blocked");
-  assert.equal(
-    createTranslator("es").message(status),
-    catalogs.es["editor.javaEditionAlwaysShowsBaseLayerOpaque"],
-  );
-});
+effectTest(
+  "blocked painting returns a localizable status without leaking a key",
+  () =>
+    Effect.gen(function* () {
+      const { startTool } = yield* Effect.promise(
+        () => import("@/components/editor/editor-types"),
+      );
+      const { SkinEditorStore } = yield* Effect.promise(
+        () => import("./skin-editor-store"),
+      );
+      const { allPartsVisible, defaultBrush } = yield* Effect.promise(
+        () => import("./skin-paint"),
+      );
+      let status: Message = "";
+      const result = startTool(
+        {
+          store: new SkinEditorStore(),
+          tool: "eraser",
+          settings: {
+            ...defaultBrush,
+            layer: "base",
+            color: [0, 0, 0, 255],
+            visibility: allPartsVisible(),
+          },
+          interaction: "paint",
+          onPick: noop,
+          onPainted: noop,
+          onStatus: (value) => {
+            status = value;
+          },
+        },
+        8,
+        8,
+      );
+      assert.equal(result, "blocked");
+      assert.equal(
+        createTranslator("es").message(status),
+        catalogs.es["editor.javaEditionAlwaysShowsBaseLayerOpaque"],
+      );
+    }),
+);

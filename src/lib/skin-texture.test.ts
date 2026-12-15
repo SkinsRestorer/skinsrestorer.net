@@ -155,15 +155,18 @@ effectTest("preview downloads run at most six at a time", () =>
     let active = 0;
     let peak = 0;
     const release: Latch.Latch[] = [];
-    const fetch: HttpFetch = async () => {
-      active++;
-      peak = Math.max(peak, active);
-      const gate = Latch.makeUnsafe();
-      release.push(gate);
-      await toPromise(gate.await);
-      active--;
-      return new Response(png);
-    };
+    const fetch: HttpFetch = () =>
+      toPromise(
+        Effect.gen(function* () {
+          active++;
+          peak = Math.max(peak, active);
+          const gate = yield* Latch.make();
+          release.push(gate);
+          yield* gate.await;
+          active--;
+          return new Response(png);
+        }),
+      );
     const pending = yield* Effect.forkChild(
       Effect.all(
         Array.from({ length: 10 }, () =>
