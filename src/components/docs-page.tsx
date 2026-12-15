@@ -12,11 +12,11 @@ import { DocsLink, PageLinks } from "@/components/docs-link";
 import { EnderDashSponsor } from "@/components/enderdash-sponsor";
 import { Feedback } from "@/components/feedback";
 import { LLMCopyButton, ViewOptions } from "@/components/page-actions";
-import { docsClient } from "@/lib/docs-collection";
+import { docsContent } from "@/lib/docs-collection";
 import type { ResolvedLink } from "@/lib/docs-links";
 import type { Locale } from "@/lib/i18n";
 import { useLocale, useT } from "@/lib/i18n-react";
-import { required } from "@/lib/utils";
+import { useAtomSuspense } from "@effect/atom-react";
 import { getMDXComponents } from "@/mdx-components";
 
 export interface FooterLink {
@@ -80,10 +80,7 @@ function closeTocPopoverOnEscape(event: KeyboardEvent<HTMLDivElement>) {
  * module, so other pages do not download it.
  */
 export function DocsPageContent(page: DocsPageData) {
-  const content = required(
-    docsClient.getPage(page.path),
-    `docs content for ${page.path}`,
-  );
+  const content = useAtomSuspense(docsContent(page.path)).value;
   const { toc } = use(content.load());
   const MdxContent = content.body;
   const t = useT();

@@ -9,7 +9,8 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useAsRef } from "@/hooks/use-as-ref";
-import { cn, required, jsonKey } from "@/lib/utils";
+import { drawLayer, type LayerCache } from "./texture-layer";
+import { cn, jsonKey } from "@/lib/utils";
 import { describePixel, SKIN_SIZE, skinRegions } from "@/lib/skin-regions";
 import {
   GRID_MIN_SCALE,
@@ -108,8 +109,8 @@ export function TextureCanvas(props: TextureCanvasProps) {
    */
   const outlineRef = useRef<HTMLCanvasElement>(null);
   const propsRef = useAsRef(props);
-  const maskCache = useRef<{ key: string; canvas: HTMLCanvasElement }>(null);
-  const checkCache = useRef<{ key: string; canvas: HTMLCanvasElement }>(null);
+  const maskCache = useRef<LayerCache>(null);
+  const checkCache = useRef<LayerCache>(null);
   /**
    * The skin at 1:1, uploaded again only when the pixels change. `pixels`
    * holds what the canvas shows, to find what a stroke changed.
@@ -327,29 +328,15 @@ export function TextureCanvas(props: TextureCanvasProps) {
 
       // Checks show transparency. Each skin pixel holds a 2×2 check.
       const checkKey = `${background} ${muted}`;
-      if (checkCache.current?.key !== checkKey) {
-        const checks = document.createElement("canvas");
-        checks.width = SKIN_SIZE * 2;
-        checks.height = SKIN_SIZE * 2;
-        const checksCtx = required(
-          checks.getContext("2d"),
-          "2D canvas context",
-        );
+      const checkSize = SKIN_SIZE * 2;
+      drawLayer(ctx, checkCache, checkKey, checkSize, (checksCtx) => {
         checksCtx.fillStyle = background;
-        checksCtx.fillRect(0, 0, checks.width, checks.height);
+        checksCtx.fillRect(0, 0, checkSize, checkSize);
         checksCtx.fillStyle = muted;
-        for (let y = 0; y < checks.height; y++)
-          for (let x = y % 2; x < checks.width; x += 2)
+        for (let y = 0; y < checkSize; y++)
+          for (let x = y % 2; x < checkSize; x += 2)
             checksCtx.fillRect(x, y, 1, 1);
-        checkCache.current = { key: checkKey, canvas: checks };
-      }
-      ctx.drawImage(
-        checkCache.current.canvas,
-        0,
-        0,
-        canvas.width,
-        canvas.height,
-      );
+      });
 
       // A theme or zoom change redraws the view but leaves the pixels alone.
       if (textureCache.current?.revision !== revision) {
@@ -382,11 +369,7 @@ export function TextureCanvas(props: TextureCanvasProps) {
         settings.visibility,
         background,
       ]);
-      if (maskCache.current?.key !== maskKey) {
-        const mask = document.createElement("canvas");
-        mask.width = SKIN_SIZE;
-        mask.height = SKIN_SIZE;
-        const maskCtx = required(mask.getContext("2d"), "2D canvas context");
+      drawLayer(ctx, maskCache, maskKey, SKIN_SIZE, (maskCtx) => {
         const state = new Uint8Array(SKIN_SIZE * SKIN_SIZE);
         for (const region of skinRegions(variant)) {
           const active =
@@ -402,15 +385,7 @@ export function TextureCanvas(props: TextureCanvasProps) {
           maskCtx.globalAlpha = state[i] === 1 ? 0.55 : 0.8;
           maskCtx.fillRect(i % SKIN_SIZE, Math.floor(i / SKIN_SIZE), 1, 1);
         }
-        maskCache.current = { key: maskKey, canvas: mask };
-      }
-      ctx.drawImage(
-        maskCache.current.canvas,
-        0,
-        0,
-        canvas.width,
-        canvas.height,
-      );
+      });
 
       if (showGrid && scale >= GRID_MIN_SCALE) {
         ctx.strokeStyle = foreground;

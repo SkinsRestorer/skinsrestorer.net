@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   describePixel,
+  findRegion,
   regionAt,
   SKIN_SIZE,
   skinRegions,
@@ -12,6 +13,17 @@ for (const [variant, perLayer] of [
   ["classic", 1632],
   ["slim", 1568],
 ] as const) {
+  test(`${variant} lookup covers every face on both layers`, () => {
+    const regions = skinRegions(variant);
+    assert.equal(regions.length, 6 * 2 * 6);
+    for (const region of regions) {
+      assert.equal(
+        findRegion(variant, region.part, region.layer, region.face),
+        region,
+      );
+    }
+  });
+
   test(`${variant} layers have ${perLayer} usable pixels and no overlaps`, () => {
     for (const layer of ["base", "outer"] as const) {
       const seen = new Set<number>();

@@ -1,4 +1,4 @@
-import { required } from "./utils";
+import { Record as Rec } from "effect";
 import { createTranslator } from "./messages";
 import type { MessageKey, MessageValues } from "@/lib/messages";
 import type { SkinVariant } from "./skin";
@@ -109,7 +109,7 @@ function boxFaces(
   part: SkinPart,
   layer: SkinLayer,
   variant: SkinVariant,
-): SkinRegion[] {
+): Record<SkinFace, SkinRegion> {
   const box = boxes[part];
   const { u, v } = box[layer];
   const w = typeof box.width === "number" ? box.width : box.width(variant);
@@ -122,29 +122,33 @@ function boxFaces(
     width: number,
     height: number,
   ): SkinRegion => ({ part, layer, face, x, y, width, height });
-  return [
-    region("top", u + d, v, w, d),
-    region("bottom", u + d + w, v, w, d),
-    region("right", u, v + d, d, h),
-    region("front", u + d, v + d, w, h),
-    region("left", u + d + w, v + d, d, h),
-    region("back", u + d * 2 + w, v + d, w, h),
-  ];
+  return {
+    top: region("top", u + d, v, w, d),
+    bottom: region("bottom", u + d + w, v, w, d),
+    right: region("right", u, v + d, d, h),
+    front: region("front", u + d, v + d, w, h),
+    left: region("left", u + d + w, v + d, d, h),
+    back: region("back", u + d * 2 + w, v + d, w, h),
+  };
 }
 
-const regionCache = new Map<SkinVariant, readonly SkinRegion[]>();
+function buildLayout(variant: SkinVariant) {
+  const byPart = Rec.map(boxes, (_, part) => ({
+    base: boxFaces(part, "base", variant),
+    outer: boxFaces(part, "outer", variant),
+  }));
+  const regions = skinParts.flatMap((part) =>
+    Rec.values(byPart[part].base).concat(Rec.values(byPart[part].outer)),
+  );
+  return { byPart, regions };
+}
+
+const layouts = { classic: buildLayout("classic"), slim: buildLayout("slim") };
 const indexCache = new Map<SkinVariant, Int16Array>();
 
 /** Every face of every body part on both layers, as used by Java Edition. */
 export function skinRegions(variant: SkinVariant): readonly SkinRegion[] {
-  let regions = regionCache.get(variant);
-  if (!regions) {
-    regions = skinParts.flatMap((part) =>
-      boxFaces(part, "base", variant).concat(boxFaces(part, "outer", variant)),
-    );
-    regionCache.set(variant, regions);
-  }
-  return regions;
+  return layouts[variant].regions;
 }
 
 function regionIndex(variant: SkinVariant): Int16Array {
@@ -185,10 +189,7 @@ export function findRegion(
   layer: SkinLayer,
   face: SkinFace,
 ): SkinRegion {
-  const region = skinRegions(variant).find(
-    (r) => r.part === part && r.layer === layer && r.face === face,
-  );
-  return required(region, `region ${part} ${layer} ${face}`);
+  return layouts[variant].byPart[part][layer][face];
 }
 
 /** Arm pixels on both layers that only the classic model uses. */

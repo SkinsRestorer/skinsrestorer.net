@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Data, Option, Result, Schema } from "effect";
 
 export { cn } from "cn";
 
@@ -19,15 +19,15 @@ export function findOption<T extends string>(
   return options.find((option) => option === value);
 }
 
-/**
- * Return `value`, or throw when it is missing. Use it where a lookup cannot
- * miss unless the code around it is wrong.
- */
-export function required<T>(
-  value: T | null | undefined,
-  description: string,
-): T {
-  // oxlint-disable-next-line effect-native/no-throw -- This synchronous invariant signals a programming defect, including during rendering.
-  if (value == null) throw new Error(`Missing ${description}`);
-  return value;
+class MissingValueError extends Data.Error<{ readonly message: string }> {
+  override readonly name = "MissingValueError";
+  readonly _tag = "MissingValueError";
+}
+
+/** Retain falsy values. Only null and undefined signal a failed lookup. */
+export function required<T>(value: T | null | undefined, description: string) {
+  return Result.fromNullishOr(
+    value,
+    () => new MissingValueError({ message: `Missing ${description}` }),
+  );
 }

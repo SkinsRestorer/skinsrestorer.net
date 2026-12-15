@@ -1,4 +1,6 @@
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
+import { AsyncResult, Atom } from "effect/reactivity";
+import { required } from "./utils";
 import { defineDocs } from "fumadocs-mdx/macro";
 import { docsFrontmatterSchema } from "./docs-schema";
 import { docsStringify } from "./docs-stringify";
@@ -20,24 +22,25 @@ export const docs = defineDocs({
  * The compiled content of each page, for rendering in the browser. It has no
  * front matter, so the route loader returns that.
  */
-export const docsClient = docs.client();
+const docsClient = docs.client();
 
-/**
- * Page metadata comes from the live deploy, but the MDX files ship with this
- * tab's JavaScript. A tab opened before a deploy has no file for a page added
- * or translated since then.
- */
-export function hasDocsContent(path: string) {
-  return docsClient.getPage(path) !== undefined;
-}
+const resolveContent = (path: string) =>
+  required(docsClient.getPage(path), `docs content for ${path}`);
 
-/**
- * Load the page's MDX chunk, so the page renders without suspending. A chunk
- * that fails to load is a defect that keeps the import's own error.
- */
+// Hydration can skip the route loader. Read the same synchronous lookup
+// without starting another request for content already in this build.
+export const docsContent = Atom.family((path: string) =>
+  Atom.make(() => {
+    const page = resolveContent(path);
+    return Result.isSuccess(page)
+      ? AsyncResult.success(page.success)
+      : AsyncResult.fail(page.failure);
+  }),
+);
+
 export const preloadDocsContent = Effect.fn("preloadDocsContent")(function* (
   path: string,
 ) {
-  const page = docsClient.getPage(path);
-  if (page) yield* Effect.promise(() => page.preload());
+  const page = yield* Effect.fromResult(resolveContent(path));
+  yield* Effect.promise(() => page.preload());
 });

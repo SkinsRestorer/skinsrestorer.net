@@ -137,17 +137,21 @@ export const Route = createFileRoute("/{-$lang}/docs/$")({
         const page = yield* loadPage(data);
         // The MDX renderer is a separate chunk, so pages outside the docs never
         // download it.
-        const { hasDocsContent, preloadDocsContent } = yield* Effect.promise(
+        const { preloadDocsContent } = yield* Effect.promise(
           () => import("@/lib/docs-collection"),
         );
-        if (typeof window !== "undefined" && !hasDocsContent(page.path)) {
-          // This tab predates the deploy that added the page's file. Load the new
-          // build, as for any other missing chunk.
-          globalThis.dispatchEvent(
-            new Event("vite:preloadError", { cancelable: true }),
-          );
-        }
-        yield* preloadDocsContent(page.path);
+        yield* preloadDocsContent(page.path).pipe(
+          Effect.tapError(() =>
+            Effect.sync(() => {
+              // A tab opened before this page shipped needs the new build.
+              if (typeof window !== "undefined") {
+                globalThis.dispatchEvent(
+                  new Event("vite:preloadError", { cancelable: true }),
+                );
+              }
+            }),
+          ),
+        );
         return page;
       }),
     );
