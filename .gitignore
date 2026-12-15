@@ -28,3 +28,27 @@ dist/
 .next/
 .source/
 next-env.d.ts
+
+# Keep local tool state, caches and secrets out of Git.
+# Cloudflare, Wrangler and Miniflare local state
+.mf/
+# Local secrets and environment overrides
+.dev.vars*
+*.pem
+*.p12
+*.pfx
+!.dev.vars.example
+# Local databases
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+# Tool caches
+.turbo/
+# Test output
+test-results/
+playwright-report/
+blob-report/
+# Logs and OS files
+.DS_Store
+Thumbs.db
