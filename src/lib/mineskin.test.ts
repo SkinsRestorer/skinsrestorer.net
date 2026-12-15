@@ -10,7 +10,6 @@ import {
   type MineSkinUploadOptions,
   uploadMineSkinFileEffect,
 } from "./mineskin";
-import { required } from "./utils";
 import { fakeFetchLayer, mockFetch, never, withFetch } from "@/test/fakes";
 
 const uploadMineSkinFile = (options: MineSkinUploadOptions) =>
@@ -134,7 +133,7 @@ effectTest(
         assert.deepEqual(result.skin, skin);
         assert.deepEqual("job" in result && result.job, job);
         assert.equal(fetchMock.length, queued ? 3 : 2);
-        const request = required(fetchMock.at(-1), "at result");
+        const request = yield* Effect.fromNullishOr(fetchMock.at(-1));
         assert.equal(
           request.url,
           `https://api.mineskin.org/v2/skins/${skin.uuid}`,
@@ -202,9 +201,11 @@ effectTest(
           }),
           response,
         ];
-        const fetchMock = serve(() =>
-          Promise.resolve(required(responses.shift(), "shift result")),
-        );
+        const fetchMock = serve(() => {
+          const next = responses.shift();
+          assert.ok(next, "Missing response");
+          return Promise.resolve(next);
+        });
 
         yield* Effect.promise(() =>
           assert.rejects(uploadMineSkinFile({ file, variant: "classic" })),
@@ -240,7 +241,7 @@ effectTest(
       );
       assert.deepEqual(result.skin, proxySkin);
       assert.equal(fetchMock.length, 1);
-      const { url, init: options } = required(fetchMock[0], "proxy request");
+      const { url, init: options } = yield* Effect.fromNullishOr(fetchMock[0]);
       assert.equal(url, "https://axolotl.skinsrestorer.net/mineskin/skins");
       assert.equal(new Headers(options?.headers).has("Authorization"), false);
       assert.ok(options?.body instanceof FormData);
@@ -529,7 +530,9 @@ effectTest(
         withFetch({
           fetch: (_url, init) => {
             methods.push(init?.method);
-            return required(responses.shift(), "response")();
+            const next = responses.shift();
+            assert.ok(next, "Missing response");
+            return next();
           },
         }),
       );

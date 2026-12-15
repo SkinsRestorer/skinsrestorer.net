@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { blockedStorage } from "@/test/fakes";
 import { lastLocale, rememberLocale } from "./i18n";
 import {
   languageOffer,
@@ -60,17 +61,9 @@ test("picking a language in the switcher ends the browser-language offer", () =>
 });
 
 test("the offer never shows without working storage", () => {
-  const blocked = {
-    getItem: () => {
-      throw new Error("blocked");
-    },
-    setItem: () => {
-      throw new Error("blocked");
-    },
-  };
   assert.equal(languageOffer(undefined, ["ru"], "en"), undefined);
-  assert.equal(languageOffer(blocked, ["ru"], "en"), undefined);
-  recordLanguageAnswer(blocked, "dismissed");
+  assert.equal(languageOffer(blockedStorage, ["ru"], "en"), undefined);
+  recordLanguageAnswer(blockedStorage, "dismissed");
 });
 
 test("the last localized locale survives for English-only pages", () => {

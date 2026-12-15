@@ -13,7 +13,6 @@ import {
   type Rgba,
 } from "./skin-paint";
 import { mirrorPixel, SKIN_SIZE } from "./skin-regions";
-import { required } from "./utils";
 import { Number } from "effect";
 
 const red = [200, 10, 10, 120] as const;
@@ -286,10 +285,8 @@ test("mirror painting writes both sides in one undo step and keeps the shape", (
     const changed = changedPixels(before, store.pixels);
     const set = new Set(changed);
     for (const index of changed) {
-      const m = required(
-        mirrorPixel(variant, index % 64, Math.floor(index / 64)),
-        "mirrorPixel result",
-      );
+      const m = mirrorPixel(variant, index % 64, Math.floor(index / 64));
+      assert.ok(m != null, "Missing mirrorPixel result");
       assert.ok(set.has(m.y * 64 + m.x), `${variant} ${index}`);
     }
     assert.ok(changed.some((i) => i % 64 < 40 && Math.floor(i / 64) >= 52));
@@ -333,10 +330,8 @@ test("mirror fill fills the reflected shape and skips hidden parts", () => {
   assert.equal(store.fill(settings({ mirror: true }), 44, 25), true);
   const changed = new Set(changedPixels(before, store.pixels));
   for (const index of changed) {
-    const m = required(
-      mirrorPixel("classic", index % 64, Math.floor(index / 64)),
-      "mirrorPixel result",
-    );
+    const m = mirrorPixel("classic", index % 64, Math.floor(index / 64));
+    assert.ok(m != null, "Missing mirrorPixel result");
     assert.ok(changed.has(m.y * 64 + m.x));
   }
   store.undo();
@@ -433,12 +428,9 @@ test("strong shade with mirror overlap changes each pixel once per stroke", () =
   store.strokeTo(11, 12);
   store.strokeTo(12, 12);
   store.endStroke();
-  assert.deepEqual(pixel(store, 12, 12), [
-    ...required(
-      shadeColor(before, "darken", SHADE_STEPS.strong),
-      "shadeColor result",
-    ),
-  ]);
+  const expected = shadeColor(before, "darken", SHADE_STEPS.strong);
+  assert.ok(expected, "Missing shadeColor result");
+  assert.deepEqual(pixel(store, 12, 12), [...expected]);
   assert.deepEqual(pixel(store, 11, 12), pixel(store, 12, 12));
   // A soft stroke darkens less than a strong one.
   const soft = setup();
@@ -521,12 +513,9 @@ test("a shaded line changes each pixel once, also at the anchor", () => {
   store.beginStroke("shade", shade, 9, 10);
   store.endStroke();
   store.lineTo("shade", shade, 12, 10);
-  assert.deepEqual(pixel(store, 10, 10), [
-    ...required(
-      shadeColor(original, "darken", SHADE_STEPS.strong),
-      "shadeColor result",
-    ),
-  ]);
+  const expected = shadeColor(original, "darken", SHADE_STEPS.strong);
+  assert.ok(expected, "Missing shadeColor result");
+  assert.deepEqual(pixel(store, 10, 10), [...expected]);
 });
 
 test("a stroke that starts on an unchanged pixel still paints, ends, and anchors a line", () => {
@@ -570,7 +559,8 @@ test("each vertex of a shaded polyline is shaded once", () => {
   const store = setup();
   const shade = settings({ size: 1 });
   const original = pixel(store, 10, 10);
-  const once = required(shadeColor(original, "darken"), "shadeColor result");
+  const once = shadeColor(original, "darken");
+  assert.ok(once != null, "Missing shadeColor result");
   store.beginStroke("shade", shade, 10, 10);
   store.endStroke();
   assert.deepEqual(pixel(store, 10, 10), once);

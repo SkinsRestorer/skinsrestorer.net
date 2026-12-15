@@ -1,6 +1,6 @@
 import { messageFields } from "./messages";
 import { messageKeySchema, messageValuesSchema } from "./messages/schema";
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { readHttpJson } from "./effect-http";
 import { localizePath, type Locale } from "./i18n";
@@ -70,10 +70,17 @@ export interface GalleryCatalog {
   readonly skipped: number;
 }
 
+const galleryError = () =>
+  GalleryError.make({
+    ...messageFields("gallery.galleryCouldNotLoadedTryAgain"),
+  });
+
 /** Decode catalog metadata, accepting only Minecraft texture URLs. */
-export function parseGalleryCatalog(input: unknown): GalleryCatalog {
+export function parseGalleryCatalog(
+  input: unknown,
+): Result.Result<GalleryCatalog, GalleryError> {
   const catalog = decodeCatalog(input);
-  if (catalog._tag === "None") throw new Error("Invalid gallery catalog.");
+  if (catalog._tag === "None") return Result.fail(galleryError());
   return galleryEntries(catalog.value);
 }
 
@@ -91,23 +98,23 @@ function galleryEntry(input: unknown): GallerySkin | undefined {
     skin.signature.length > 4096
   )
     return undefined;
-  try {
-    const textures = decodeTextures(atob(skin.value));
-    if (textures._tag === "None") return undefined;
-    const texture = textures.value.textures.SKIN;
-    const { url } = parseTextureReference(texture.url);
-    const model = texture.metadata?.model;
-    if (model !== undefined && model !== "slim" && model !== "classic")
-      return undefined;
-    return {
-      id: skin.skinId,
-      name: skin.skinName.trim(),
-      textureUrl: url,
-      variant: model === "slim" ? "slim" : "classic",
-    };
-  } catch {
+  // `atob` throws on text that is not Base64.
+  const json = Result.try(() => atob(skin.value));
+  if (Result.isFailure(json)) return undefined;
+  const textures = decodeTextures(json.success);
+  if (textures._tag === "None") return undefined;
+  const texture = textures.value.textures.SKIN;
+  const reference = parseTextureReference(texture.url);
+  if (Result.isFailure(reference)) return undefined;
+  const model = texture.metadata?.model;
+  if (model !== undefined && model !== "slim" && model !== "classic")
     return undefined;
-  }
+  return {
+    id: skin.skinId,
+    name: skin.skinName.trim(),
+    textureUrl: reference.success.url,
+    variant: model === "slim" ? "slim" : "classic",
+  };
 }
 
 /**
@@ -115,8 +122,10 @@ function galleryEntry(input: unknown): GallerySkin | undefined {
  * not hide the rest of the gallery. The catalog fails only when it has
  * entries and none of them are valid. A repeated id keeps its first entry.
  */
-function galleryEntries(catalog: typeof catalogSchema.Type): GalleryCatalog {
-  if (catalog.skins.length > 1000) throw new Error("Too many gallery skins.");
+function galleryEntries(
+  catalog: typeof catalogSchema.Type,
+): Result.Result<GalleryCatalog, GalleryError> {
+  if (catalog.skins.length > 1000) return Result.fail(galleryError());
   const ids = new Set<string>();
   const skins: GallerySkin[] = [];
   for (const entry of catalog.skins) {
@@ -126,8 +135,11 @@ function galleryEntries(catalog: typeof catalogSchema.Type): GalleryCatalog {
     skins.push(skin);
   }
   if (skins.length === 0 && catalog.skins.length > 0)
-    throw new Error("No valid gallery entries.");
-  return { skins, skipped: catalog.skins.length - skins.length };
+    return Result.fail(galleryError());
+  return Result.succeed({
+    skins,
+    skipped: catalog.skins.length - skins.length,
+  });
 }
 
 /** Fetch the official catalog only. Browsing never writes to the library. */
@@ -141,24 +153,11 @@ export const loadGalleryEffect = Effect.fn("Skin.loadGallery")(function* () {
       redirect: "error",
       referrerPolicy: "no-referrer",
     }),
-    Effect.mapError(() =>
-      GalleryError.make({
-        ...messageFields("gallery.galleryCouldNotLoadedTryAgain"),
-      }),
-    ),
+    Effect.mapError(galleryError),
   );
-  if (!response.ok)
-    return yield* GalleryError.make({
-      ...messageFields("gallery.galleryCouldNotLoadedTryAgain"),
-    });
-  const catalog = yield* Effect.try({
-    // readHttpJson already decoded the schema, so only entries are checked.
-    try: () => galleryEntries(response.data),
-    catch: () =>
-      GalleryError.make({
-        ...messageFields("gallery.galleryCouldNotLoadedTryAgain"),
-      }),
-  });
+  if (!response.ok) return yield* galleryError();
+  // readHttpJson already decoded the schema, so only entries are checked.
+  const catalog = yield* Effect.fromResult(galleryEntries(response.data));
   if (catalog.skipped > 0)
     yield* Effect.logWarning("Skipped invalid gallery entries.").pipe(
       Effect.annotateLogs({ skipped: catalog.skipped }),

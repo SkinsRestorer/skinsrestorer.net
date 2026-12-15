@@ -28,18 +28,20 @@ function markdown(value: string) {
   return value.replaceAll(/([\\`*_{}[\]()<>#|~])/gu, String.raw`\$1`);
 }
 
+const parseUrl = Option.liftThrowable((value: string) => new URL(value));
+
 function publicUrl(value: string, maximum = 512): string | undefined {
-  try {
-    const url = new URL(value);
-    return ["https:", "http:"].includes(url.protocol) &&
-      !url.username &&
-      !url.password &&
-      url.href.length <= maximum
-      ? url.href
-      : undefined;
-  } catch {
-    return undefined;
-  }
+  return parseUrl(value).pipe(
+    Option.filter(
+      (url) =>
+        ["https:", "http:"].includes(url.protocol) &&
+        !url.username &&
+        !url.password &&
+        url.href.length <= maximum,
+    ),
+    Option.map((url) => url.href),
+    Option.getOrUndefined,
+  );
 }
 
 export function serializeDiscordEmbed(component: APIContainerComponent) {

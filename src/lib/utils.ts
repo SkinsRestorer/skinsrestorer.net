@@ -27,6 +27,7 @@ export function required<T>(
   value: T | null | undefined,
   description: string,
 ): T {
+  // oxlint-disable-next-line effect-native/no-throw -- This synchronous invariant signals a programming defect, including during rendering.
   if (value == null) throw new Error(`Missing ${description}`);
   return value;
 }

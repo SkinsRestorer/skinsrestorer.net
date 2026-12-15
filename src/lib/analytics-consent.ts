@@ -1,3 +1,5 @@
+import { Option, Result } from "effect";
+
 /** The visitor's analytics choice. `pending` means no choice yet. */
 export type ConsentChoice = "granted" | "denied" | "pending";
 
@@ -25,11 +27,9 @@ export function parseConsent(value: string | null | undefined): ConsentChoice {
 export function readConsent(
   storage: ConsentStorage | undefined,
 ): ConsentChoice {
-  try {
-    return parseConsent(storage?.getItem(CONSENT_STORAGE_KEY));
-  } catch {
-    return "pending";
-  }
+  return Option.liftThrowable(() =>
+    storage?.getItem(CONSENT_STORAGE_KEY),
+  )().pipe(Option.match({ onNone: () => "pending", onSome: parseConsent }));
 }
 
 /** Store a choice in the format PostHog reads. */
@@ -37,11 +37,10 @@ export function writeConsent(
   storage: ConsentStorage | undefined,
   choice: Exclude<ConsentChoice, "pending">,
 ) {
-  try {
-    storage?.setItem(CONSENT_STORAGE_KEY, choice === "granted" ? "1" : "0");
-  } catch {
-    // The choice still applies to this page view.
-  }
+  // When storage refuses the write, the choice still applies to this page view.
+  Result.try(() =>
+    storage?.setItem(CONSENT_STORAGE_KEY, choice === "granted" ? "1" : "0"),
+  );
 }
 
 /**

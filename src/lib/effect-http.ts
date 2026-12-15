@@ -122,9 +122,9 @@ export const readHttpBytes = Effect.fn("Http.readBytes")(function* (
         // Close pending body reads normally before anything can error the stream.
         let cancellation: Promise<void> | undefined;
         if (owner.reader) {
-          cancellation = owner.reader.cancel().catch(() => {});
+          cancellation = owner.reader.cancel();
           owner.reader.releaseLock();
-        } else cancellation = owner.response?.body?.cancel().catch(() => {});
+        } else cancellation = owner.response?.body?.cancel();
         if (!cancellation) {
           // Without a response, only an abort stops the request.
           yield* abort;
@@ -135,16 +135,19 @@ export const readHttpBytes = Effect.fn("Http.readBytes")(function* (
         // the wrapper's read with our reason, which reaches error tracking as
         // an unhandled AbortError. Abort only when the clone holds the transport
         // open past the deadline, so cleanup cannot hang on an unread clone.
-        const settled = cancellation;
-        yield* Effect.promise(() => settled).pipe(
+        const pending = cancellation;
+        const settled = Effect.tryPromise({
+          try: () => pending,
+          catch: transportError,
+        }).pipe(Effect.ignore);
+        yield* settled.pipe(
           Effect.timeoutOrElse({
             // A long request deadline must not hold up cleanup as long.
             duration: Math.min(
               options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
               DEFAULT_TIMEOUT_MS,
             ),
-            orElse: () =>
-              abort.pipe(Effect.andThen(Effect.promise(() => settled))),
+            orElse: () => abort.pipe(Effect.andThen(settled)),
           }),
         );
       }),
@@ -198,6 +201,17 @@ export function readHttpJson<A>(
   });
 }
 
+/** Cancel the body of a response that arrives after its request aborted. */
+const releaseLateResponse = (pending: Promise<Response>) =>
+  Effect.tryPromise({ try: () => pending, catch: transportError }).pipe(
+    Effect.flatMap(({ body }) =>
+      body
+        ? Effect.tryPromise({ try: () => body.cancel(), catch: transportError })
+        : Effect.void,
+    ),
+    Effect.ignore,
+  );
+
 /**
  * A fetch client over `transport`. It sends no trace headers, because extra
  * headers make cross-origin browser requests need a CORS preflight.
@@ -210,10 +224,8 @@ export function fetchClientLayer(transport: typeof fetch) {
     args[1]?.signal?.addEventListener(
       "abort",
       () => {
-        pending.then(
-          (response) => response.body?.cancel().catch(() => {}),
-          () => {},
-        );
+        // The abort event is a browser callback, outside any fiber.
+        void runHttpEffect(releaseLateResponse(pending));
       },
       { once: true },
     );
@@ -247,6 +259,21 @@ export const httpClientLayer = fetchClientLayer(
 const httpRuntime = ManagedRuntime.make(httpClientLayer);
 
 /**
+ * Ends with the signal's reason once it aborts. The reason is a defect, so
+ * the rejected Promise carries it unchanged.
+ */
+const abortedBy = (signal: AbortSignal) =>
+  Effect.callback<never>((resume) => {
+    const abort = () => {
+      resume(Effect.die(signal.reason));
+    };
+    signal.addEventListener("abort", abort, { once: true });
+    return Effect.sync(() => {
+      signal.removeEventListener("abort", abort);
+    });
+  });
+
+/**
  * Promise interop belongs to framework, browser, and command entry points.
  * An aborted read rejects with the signal's reason.
  */
@@ -254,8 +281,17 @@ export function runHttpEffect<A, E>(
   program: Effect.Effect<A, E, HttpClient.HttpClient>,
   signal?: AbortSignal,
 ): Promise<A> {
-  return httpRuntime.runPromise(program, { signal }).catch((cause: unknown) => {
-    signal?.throwIfAborted();
-    throw cause;
-  });
+  if (!signal) return httpRuntime.runPromise(program);
+  return httpRuntime.runPromise(
+    Effect.suspend(() =>
+      signal.aborted
+        ? Effect.die(signal.reason)
+        : Effect.raceFirst(program, abortedBy(signal)),
+    ).pipe(
+      // A failure that races the abort also reports the abort.
+      Effect.catchCause((cause) =>
+        signal.aborted ? Effect.die(signal.reason) : Effect.failCause(cause),
+      ),
+    ),
+  );
 }

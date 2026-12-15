@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach } from "bun:test";
-import { test } from "node:test";
 import { act } from "react";
 import { analytics } from "@/lib/analytics";
 import type { ConsentChoice } from "@/lib/analytics-consent";
@@ -94,9 +93,9 @@ const mountedFeedback = Effect.acquireRelease(
     }),
 );
 
-test("the rating buttons form a group named by the question", () => {
-  const view = renderFeedback();
-  try {
+effectTest("the rating buttons form a group named by the question", () =>
+  Effect.gen(function* () {
+    const view = yield* mountedFeedback;
     const group = view.container.querySelector("fieldset");
     const question = document.querySelector(
       `[id="${group?.getAttribute("aria-labelledby") ?? ""}"]`,
@@ -112,10 +111,8 @@ test("the rating buttons form a group named by the question", () => {
         ["No", "false"],
       ],
     );
-  } finally {
-    view.unmount();
-  }
-});
+  }),
+);
 
 effectTest("a rating with a message is sent, remembered, and thanked", () =>
   Effect.gen(function* () {
@@ -181,9 +178,9 @@ effectTest("a failed send keeps the message so the visitor can try again", () =>
   }),
 );
 
-test("a negative rating points to Discord and a GitHub report", () => {
-  const view = renderFeedback();
-  try {
+effectTest("a negative rating points to Discord and a GitHub report", () =>
+  Effect.gen(function* () {
+    const view = yield* mountedFeedback;
     click(button(view.container, "No"));
     const links = [...view.container.querySelectorAll("a")].map((link) => [
       link.textContent,
@@ -196,59 +193,55 @@ test("a negative rating points to Discord and a GitHub report", () => {
         "https://github.com/SkinsRestorer/skinsrestorer.net/issues/new",
       ],
     ]);
-  } finally {
-    view.unmount();
-  }
-});
+  }),
+);
 
-test("before a cookie choice, a rating asks for one instead of a message", () => {
-  stubAnalytics("pending");
-  const view = renderFeedback();
-  try {
-    click(button(view.container, "Yes"));
-    assert.equal(view.container.querySelector("textarea"), null);
-    assert.ok(
-      view.container.textContent.includes(
-        "To send it, choose an option in the cookie settings.",
-      ),
-    );
-    button(view.container, "Cookie settings");
-    assert.deepEqual(sent, []);
-  } finally {
-    view.unmount();
-  }
-});
+effectTest(
+  "before a cookie choice, a rating asks for one instead of a message",
+  () =>
+    Effect.gen(function* () {
+      stubAnalytics("pending");
+      const view = yield* mountedFeedback;
+      click(button(view.container, "Yes"));
+      assert.equal(view.container.querySelector("textarea"), null);
+      assert.ok(
+        view.container.textContent.includes(
+          "To send it, choose an option in the cookie settings.",
+        ),
+      );
+      button(view.container, "Cookie settings");
+      assert.deepEqual(sent, []);
+    }),
+);
 
-test("after a decline, a rating still offers the message form", () => {
-  stubAnalytics("denied");
-  const view = renderFeedback();
-  try {
+effectTest("after a decline, a rating still offers the message form", () =>
+  Effect.gen(function* () {
+    stubAnalytics("denied");
+    const view = yield* mountedFeedback;
     click(button(view.container, "Yes"));
     assert.ok(view.container.querySelector("textarea"));
-  } finally {
-    view.unmount();
-  }
-});
+  }),
+);
 
-test("stored feedback shows the thanks, and submitting again reopens the form", () => {
-  localStorage.setItem(storageKey, toJson({ opinion: "bad", message: "" }));
-  const view = renderFeedback();
-  try {
-    assert.equal(button(view.container, "No").disabled, true);
-    assert.equal(
-      button(view.container, "No").getAttribute("aria-pressed"),
-      "true",
-    );
-    click(button(view.container, "Submit again"));
+effectTest(
+  "stored feedback shows the thanks, and submitting again reopens the form",
+  () =>
+    Effect.gen(function* () {
+      localStorage.setItem(storageKey, toJson({ opinion: "bad", message: "" }));
+      const view = yield* mountedFeedback;
+      assert.equal(button(view.container, "No").disabled, true);
+      assert.equal(
+        button(view.container, "No").getAttribute("aria-pressed"),
+        "true",
+      );
+      click(button(view.container, "Submit again"));
 
-    assert.equal(localStorage.getItem(storageKey), null);
-    assert.equal(button(view.container, "No").disabled, false);
-    assert.equal(
-      button(view.container, "No").getAttribute("aria-pressed"),
-      "true",
-    );
-    assert.ok(view.container.querySelector("textarea"));
-  } finally {
-    view.unmount();
-  }
-});
+      assert.equal(localStorage.getItem(storageKey), null);
+      assert.equal(button(view.container, "No").disabled, false);
+      assert.equal(
+        button(view.container, "No").getAttribute("aria-pressed"),
+        "true",
+      );
+      assert.ok(view.container.querySelector("textarea"));
+    }),
+);

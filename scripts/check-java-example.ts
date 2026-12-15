@@ -2,8 +2,8 @@ import { Console, Effect, Path } from "effect";
 import {
   runChild,
   runTool,
+  ToolError,
   ToolFiles,
-  toolTry,
   withTemporaryDirectory,
 } from "./lib/runtime";
 
@@ -33,27 +33,33 @@ export const checkJavaExample = Effect.fn("Docs.checkJavaExample")(
           /```(?:xml|yaml|java) title="([^"]+)"\r?\n([\s\S]*?)\r?\n```/gu,
         )) {
           const [, name = "", contents = ""] = match;
-          yield* toolTry("validate example files", () => {
-            if (!expected.delete(name))
-              throw new Error(`Unexpected or duplicate example file: ${name}`);
-          });
+          if (!expected.delete(name))
+            return yield* ToolError.make({
+              operation: "validate example files",
+              cause: new Error(`Unexpected or duplicate example file: ${name}`),
+            });
           const file = path.join(directory, name);
           yield* files.makeDirectory(path.dirname(file));
           yield* files.writeText(file, contents);
         }
-        yield* toolTry("validate example files", () => {
-          if (expected.size > 0)
-            throw new Error(
+        if (expected.size > 0)
+          return yield* ToolError.make({
+            operation: "validate example files",
+            cause: new Error(
               `Missing example files: ${[...expected].join(", ")}`,
-            );
-        });
+            ),
+          });
         const status = yield* runChild(...mavenCommand, directory);
-        yield* toolTry("compile Java example", () => {
-          if (status !== 0)
-            throw new Error(
-              `Java example build failed with exit code ${status}`,
+        return yield* status === 0
+          ? Effect.void
+          : Effect.fail(
+              ToolError.make({
+                operation: "compile Java example",
+                cause: new Error(
+                  `Java example build failed with exit code ${status}`,
+                ),
+              }),
             );
-        });
       }),
     );
   },

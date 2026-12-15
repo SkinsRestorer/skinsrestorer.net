@@ -585,7 +585,6 @@
   "studio.zoomTexture": "Zoom texture in",
   "studio.zoomTextureOut": "Zoom texture out",
   "texture.enterTextureHashHttpsTexturesMinecraftNet": "Enter a texture hash or a https://textures.minecraft.net/texture/… URL.",
-  "texture.invalidTexture": "Invalid texture.",
   "texture.noTextureExistsHash": "No texture exists for this hash.",
   "texture.textureCouldNotDownloadedCheckHashConnection": "The texture could not be downloaded. Check the hash and your connection.",
   "texture.textureDownloadTookTooLongTryAgain": "The texture download took too long. Try again.",

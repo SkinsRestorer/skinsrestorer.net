@@ -4,7 +4,7 @@ import {
   Collapsible,
   CollapsibleContent,
 } from "fumadocs-ui/components/ui/collapsible";
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import { ThumbsDown, ThumbsUp } from "lucide-react";
 import {
   type SubmitEvent,
@@ -53,12 +53,10 @@ const encodeFeedback = Schema.encodeOption(feedbackJson);
 const subscribeNever = () => () => {};
 
 function readStoredFeedback(key: string) {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    // Feedback remains usable when browser storage is unavailable.
-    return null;
-  }
+  // Feedback remains usable when browser storage is unavailable.
+  return Option.liftThrowable(() => localStorage.getItem(key))().pipe(
+    Option.getOrNull,
+  );
 }
 
 /** Invalid stored feedback is ignored. */
@@ -137,12 +135,11 @@ export function Feedback({
             setMessage("");
             setOpinion(null);
             setSubmitted(true);
-            try {
+            // Persistence is optional; the submitted feedback still stays visible.
+            Result.try(() => {
               for (const text of Option.toArray(encodeFeedback(feedback)))
                 localStorage.setItem(storageKey, text);
-            } catch {
-              // Persistence is optional; the submitted feedback still stays visible.
-            }
+            });
           }),
         ),
       ),
@@ -213,11 +210,10 @@ export function Feedback({
                   setOpinion(previous.opinion);
                   setPrevious(null);
                   setSubmitted(false);
-                  try {
+                  // Allow resubmitting even if browser storage is unavailable.
+                  Result.try(() => {
                     localStorage.removeItem(storageKey);
-                  } catch {
-                    // Allow resubmitting even if browser storage is unavailable.
-                  }
+                  });
                 }}
               >
                 {t("feedback.submitAgain")}

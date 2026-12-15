@@ -117,13 +117,14 @@ const serverLoader = createServerFn({ method: "GET" })
  * checking the response status. A page removed by a later deploy has no
  * snapshot, so the 404 body fails to parse as JSON. Show the not-found page.
  */
-function loadPage(data: string[]) {
-  return serverLoader({ data }).catch((error: unknown) => {
-    if (typeof document !== "undefined" && error instanceof SyntaxError)
-      throw notFound();
-    throw error;
-  });
-}
+const loadPage = (data: string[]) =>
+  Effect.promise(() => serverLoader({ data })).pipe(
+    Effect.catchDefect((defect) =>
+      typeof document !== "undefined" && defect instanceof SyntaxError
+        ? Effect.fail(notFound())
+        : Effect.die(defect),
+    ),
+  );
 
 export const Route = createFileRoute("/{-$lang}/docs/$")({
   loader: ({ params }) => {
@@ -133,7 +134,7 @@ export const Route = createFileRoute("/{-$lang}/docs/$")({
     ];
     return runHttpEffect(
       Effect.gen(function* () {
-        const page = yield* Effect.promise(() => loadPage(data));
+        const page = yield* loadPage(data);
         // The MDX renderer is a separate chunk, so pages outside the docs never
         // download it.
         const { hasDocsContent, preloadDocsContent } = yield* Effect.promise(

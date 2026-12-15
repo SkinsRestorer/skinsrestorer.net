@@ -26,6 +26,10 @@ const documentFilePattern = /\.mdx?$/u;
 
 const decodeDocsMetadata = Schema.decodeUnknownEffect(docsSchema);
 
+/** Fail with the reason a page is invalid, in the form `String(error)` gives. */
+const invalidDocument = (reason: string) =>
+  Effect.fail(String(new Error(reason)));
+
 /** Reads a page, or fails with the reason it is invalid. */
 const parseDocument = Effect.fn("Docs.parseDocument")(function* (
   parsers: ReturnType<typeof createParsers>,
@@ -33,43 +37,33 @@ const parseDocument = Effect.fn("Docs.parseDocument")(function* (
   relative: string,
   raw: string,
 ) {
-  const { frontMatter, body } = yield* Effect.try({
-    try: () => splitDocument(raw),
-    catch: String,
-  });
+  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/u.exec(raw);
+  if (!match) return yield* invalidDocument("Missing front matter");
+  const [, yaml = "", body = ""] = match;
+  const frontMatter = yield* Effect.fromResult(parseYaml(yaml));
   const metadata = yield* decodeDocsMetadata(frontMatter).pipe(
     Effect.mapError(String),
   );
+  if (!(metadata.icon in icons))
+    return yield* invalidDocument(`Unknown sidebar icon ${metadata.icon}`);
+  if (metadata.version !== release.version)
+    return yield* invalidDocument(
+      `Page version differs from verified release ${release.version}`,
+    );
+  if (body.includes("—"))
+    return yield* invalidDocument("Replace em dashes with plain punctuation");
   return yield* Effect.try({
-    try: () => readDocument(parsers, file, relative, body, metadata),
+    try: () => readDocument(parsers, file, relative, body),
     catch: String,
   });
 });
-
-function splitDocument(raw: string) {
-  const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/u.exec(raw);
-  if (!match) throw new Error("Missing front matter");
-  const [, frontMatter = "", body = ""] = match;
-  return { frontMatter: parseYaml(frontMatter), body };
-}
 
 function readDocument(
   parsers: ReturnType<typeof createParsers>,
   file: string,
   relative: string,
   body: string,
-  metadata: typeof docsSchema.Type,
 ) {
-  if (!(metadata.icon in icons)) {
-    throw new Error(`Unknown sidebar icon ${metadata.icon}`);
-  }
-  if (metadata.version !== release.version) {
-    throw new Error(
-      `Page version differs from verified release ${release.version}`,
-    );
-  }
-  if (body.includes("—"))
-    throw new Error("Replace em dashes with plain punctuation");
   // Plain `.md` pages are not MDX, so `<` and `{` stay literal text.
   const mdx = file.endsWith(".mdx");
   const tree = (mdx ? parsers.mdx : parsers.md).parse(body);
@@ -219,12 +213,14 @@ export const checkDocs = Effect.fn("Docs.check")(function* () {
         node.lang === "yaml" &&
         node.meta?.includes("SkinsRestorer excerpt")
       ) {
-        try {
-          const invalid = validateConfig(parseYaml(node.value), release.config);
-          errors.push(...invalid.map((error) => `${location}: ${error}`));
-        } catch (error) {
-          errors.push(`${location}: ${String(error)}`);
-        }
+        const invalid = parseYaml(node.value).pipe(
+          Result.map((config) => validateConfig(config, release.config)),
+          Result.match({
+            onSuccess: (problems) => problems,
+            onFailure: (error) => [error],
+          }),
+        );
+        errors.push(...invalid.map((error) => `${location}: ${error}`));
       }
       if (node.type === "tableRow") {
         tableRows.push(

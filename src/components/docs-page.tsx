@@ -80,6 +80,8 @@ function closeTocPopoverOnEscape(event: KeyboardEvent<HTMLDivElement>) {
  */
 export function DocsPageContent(page: DocsPageData) {
   const content = docsClient.getPage(page.path);
+  // A render error reaches the route's React error boundary, which shows the error page.
+  // oxlint-disable-next-line effect-native/no-throw -- React reports render failures only through a thrown error.
   if (!content) throw new Error(`Missing docs content for ${page.path}`);
   const { toc } = use(content.load());
   const MdxContent = content.body;

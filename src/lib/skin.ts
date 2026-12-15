@@ -1,14 +1,9 @@
 "use client";
 
-import {
-  MessageError,
-  errorFields,
-  messageFields,
-  type MessageKey,
-} from "./messages";
+import { errorFields, messageFields, type MessageKey } from "./messages";
 import { messageKeySchema, messageValuesSchema } from "./messages/schema";
 
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Result, Schema } from "effect";
 import { detectVariantFromPixels } from "./skin-document";
 
 export type SkinVariant = "classic" | "slim";
@@ -28,16 +23,24 @@ export class SkinImages extends Context.Service<
   SkinImages,
   {
     readonly create: () => HTMLImageElement;
-    readonly variant: (image: HTMLImageElement) => SkinVariant;
+    /** Detect the model of a loaded image. It may throw like the canvas APIs it uses. */
+    readonly variant: (
+      image: HTMLImageElement,
+    ) => Result.Result<SkinVariant, SkinImageError>;
   }
 >()("skinsrestorer.net/lib/skin/SkinImages") {}
 
-export function validateSkinDimensions(width: number, height: number): void {
-  if (width <= 0 || height <= 0 || (width !== height && width !== height * 2)) {
-    throw SkinImageError.make({
-      ...messageFields("errors.imageDimensions", { width, height }),
-    });
-  }
+export function validateSkinDimensions(
+  width: number,
+  height: number,
+): Result.Result<void, SkinImageError> {
+  if (width <= 0 || height <= 0 || (width !== height && width !== height * 2))
+    return Result.fail(
+      SkinImageError.make({
+        ...messageFields("errors.imageDimensions", { width, height }),
+      }),
+    );
+  return Result.void;
 }
 
 /**
@@ -98,18 +101,18 @@ export function withSkinImageEffect<A>(
             { signal },
           );
           // Cached images can finish synchronously when src is assigned.
-          try {
+          const assigned = Result.try(() => {
             image.src = imageUrl;
-          } catch (cause) {
+          });
+          if (Result.isFailure(assigned))
             resume(
               Effect.fail(
                 SkinImageError.make({
                   ...messageFields("common.failedLoadImage"),
-                  cause,
+                  cause: assigned.failure,
                 }),
               ),
             );
-          }
         }),
       ({ image, listeners }) =>
         Effect.sync(() => {
@@ -123,28 +126,36 @@ export function withSkinImageEffect<A>(
 export const detectSkinVariantEffect = Effect.fn("Skin.detectVariant")(
   function* (imageUrl: string) {
     const images = yield* SkinImages;
-    return yield* withSkinImageEffect(
+    const variant = yield* withSkinImageEffect(
       imageUrl,
-      (image) => {
-        validateSkinDimensions(image.naturalWidth, image.naturalHeight);
-        return images.variant(image);
-      },
+      (image) =>
+        Result.flatMap(
+          validateSkinDimensions(image.naturalWidth, image.naturalHeight),
+          () => images.variant(image),
+        ),
       "errors.failedDetectSkinType",
     );
+    return yield* Effect.fromResult(variant);
   },
 );
 
 const browserImages: Context.Service.Shape<typeof SkinImages> = {
   create: () => new Image(),
   variant: (image) => {
-    if (image.naturalWidth === image.naturalHeight * 2) return "classic";
+    if (image.naturalWidth === image.naturalHeight * 2)
+      return Result.succeed("classic");
     const canvas = document.createElement("canvas");
     const ctx = canvas.getContext("2d");
-    if (!ctx) throw new MessageError("errors.canvasUnavailable");
+    if (!ctx)
+      return Result.fail(
+        SkinImageError.make({ ...messageFields("errors.canvasUnavailable") }),
+      );
     canvas.width = 64;
     canvas.height = 64;
     ctx.drawImage(image, 0, 0, 64, 64);
-    return detectVariantFromPixels(ctx.getImageData(0, 0, 64, 64).data);
+    return Result.succeed(
+      detectVariantFromPixels(ctx.getImageData(0, 0, 64, 64).data),
+    );
   },
 };
 
@@ -189,7 +200,7 @@ export function previewSkinFileEffect(
             return yield* Effect.never;
           }),
         ),
-        Effect.catch((cause) =>
+        Effect.catchTag("SkinImageError", (cause) =>
           Effect.sync(() => {
             events.failed(cause);
           }),

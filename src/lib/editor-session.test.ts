@@ -27,8 +27,8 @@ import {
   type SkinLibrary,
   type StoredSkin,
 } from "./skin-library";
-import { required } from "./utils";
-import { effectTest } from "@/tests/effect-test";
+import { effectTest, toPromise } from "@/tests/effect-test";
+import { blockedIndexedDb } from "@/test/skins";
 
 /** Open a library client that closes when the test ends. */
 const tab = (factory: IDBFactory) =>
@@ -308,7 +308,7 @@ effectTest(
       yield* Fiber.join(saving);
       const listing = yield* list(library);
       assert.equal(listing.sessions.length, 1);
-      const draft = required(listing.sessions[0], "saved draft");
+      const draft = yield* Effect.fromNullishOr(listing.sessions[0]);
       assert.equal(draft.id, previousId);
       assert.equal(draft.skinId, skin.id);
       assert.equal(draft.variant, "slim");
@@ -355,7 +355,7 @@ effectTest(
       assert.equal(session.getSnapshot().dirty, false);
       const listing = yield* list(library);
       assert.equal(listing.sessions.length, 0);
-      const saved = required(listing.skins[0], "saved skin");
+      const saved = yield* Effect.fromNullishOr(listing.skins[0]);
       assert.equal(saved.current.variant, "slim");
       assert.equal(saved.original.hash, skin.original.hash);
       const fileBytes = yield* bytes(result.file);
@@ -384,9 +384,8 @@ effectTest(
       assert.equal(result.name, "Harbor copy");
       assert.equal(result.skin?.source.copiedFrom, skin.id);
       const listing = yield* list(library);
-      const source = required(
+      const source = yield* Effect.fromNullishOr(
         listing.skins.find((entry) => entry.id === skin.id),
-        "find result",
       );
       assert.equal(source.revision, skin.revision);
       assert.equal(source.current.hash, skin.current.hash);
@@ -420,9 +419,8 @@ effectTest(
         recovery.map((draft) => draft.id),
         [oldId],
       );
-      yield* after.session.continueDraft(
-        required(recovery[0], "recovered draft"),
-      );
+      const oldDraft = yield* Effect.fromNullishOr(recovery[0]);
+      yield* after.session.continueDraft(oldDraft);
       assert.deepEqual(after.store.pixels, pixels);
       assert.equal(after.store.getSnapshot().variant, "slim");
       assert.equal(after.session.getSnapshot().dirty, true);
@@ -538,9 +536,8 @@ effectTest(
       assert.deepEqual(reloaded.session.getSnapshot().orphans, [
         recovery[0]?.id,
       ]);
-      const saved = yield* reloaded.session.saveDraftAsSkin(
-        required(recovery[0], "recovered draft"),
-      );
+      const orphan = yield* Effect.fromNullishOr(recovery[0]);
+      const saved = yield* reloaded.session.saveDraftAsSkin(orphan);
       assert.equal(saved?.name, "Harbor");
       assert.notEqual(saved.id, skin.id);
       assert.deepEqual(reloaded.session.getSnapshot().recovery, []);
@@ -574,7 +571,8 @@ effectTest(
       const library = yield* tab(factory);
       const b = yield* editor(library);
       const [draft] = yield* b.session.loadRecovery();
-      yield* b.session.continueDraft(required(draft, "recovered draft"));
+      const recovered = yield* Effect.fromNullishOr(draft);
+      yield* b.session.continueDraft(recovered);
       assert.equal(b.session.getSnapshot().target.skinId, undefined);
       assert.equal(b.session.getSnapshot().target.name, "Harbor");
       // The continued draft no longer points at the removed skin.
@@ -629,11 +627,7 @@ effectTest(
         Effect.sync(() =>
           createLibraryClient(
             skinLibraryLayer({
-              factory: {
-                open: () => {
-                  throw new DOMException("blocked", "SecurityError");
-                },
-              },
+              factory: blockedIndexedDb,
             }),
           ),
         ),
@@ -693,9 +687,15 @@ function browserLocks(): SessionLocks {
   return {
     request: (name, callback) => {
       held.add(name);
-      return callback().finally(() => {
-        held.delete(name);
-      });
+      return toPromise(
+        Effect.promise(callback).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              held.delete(name);
+            }),
+          ),
+        ),
+      );
     },
     query: () =>
       Promise.resolve({
@@ -739,10 +739,8 @@ effectTest(
       yield* Fiber.joinAll([queued, hidden]);
       assert.equal(session.getSnapshot().drafts.kind, "saved");
       const [draft] = (yield* list(real)).sessions;
-      const kept = yield* documentOf(
-        required(draft, "draft").png,
-        required(draft, "draft").variant,
-      );
+      const { png, variant } = yield* Effect.fromNullishOr(draft);
+      const kept = yield* documentOf(png, variant);
       assert.deepEqual(kept.pixels, store.pixels);
       // New work has no draft yet.
       session.start(createTemplate("slim"), { name: "Other" });
@@ -803,7 +801,7 @@ effectTest(
       };
       const b = yield* editor(library);
       const [draft] = yield* b.session.loadRecovery();
-      const recovered = required(draft, "recovered draft");
+      const recovered = yield* Effect.fromNullishOr(draft);
       failNext = true;
       const failed = yield* Effect.flip(b.session.continueDraft(recovered));
       assert.equal("reason" in failed && failed.reason, "failed");
@@ -842,7 +840,7 @@ effectTest("continuing a draft that is gone drops it from the list", () =>
     const c = yield* editor(cLibrary);
     const [draft] = yield* b.session.loadRecovery();
     yield* c.session.loadRecovery();
-    const recovered = required(draft, "recovered draft");
+    const recovered = yield* Effect.fromNullishOr(draft);
     // A double click continues the draft once. The second click finds the
     // editor already working on the continued draft and leaves it alone.
     const continueDraftB = yield* begin(b.session.continueDraft(recovered));
@@ -879,7 +877,7 @@ effectTest(
       const { client, control } = failing(real);
       const b = yield* editor(client);
       const [draft] = yield* b.session.loadRecovery();
-      const recovered = required(draft, "recovered draft");
+      const recovered = yield* Effect.fromNullishOr(draft);
       control.fail = true;
       yield* Effect.flip(b.session.discardDraft(recovered));
       assert.deepEqual(
@@ -1078,7 +1076,7 @@ effectTest(
       // No autosave of the new work, so the listing shows only the old draft.
       const b = yield* editor(library, 10_000);
       const [draft] = yield* b.session.loadRecovery();
-      const recovered = required(draft, "recovered draft");
+      const recovered = yield* Effect.fromNullishOr(draft);
       const continuing = yield* begin(b.session.continueDraft(recovered));
       // The user chooses Create skin while the draft is read.
       b.session.start(createTemplate("slim"), { name: "Fresh" });
@@ -1156,7 +1154,8 @@ effectTest(
       };
       const b = yield* editor(client, 0, undefined, locks);
       const [draft] = (yield* list(real)).sessions;
-      const outcome = yield* b.session.continueDraft(required(draft, "draft"));
+      const listed = yield* Effect.fromNullishOr(draft);
+      const outcome = yield* b.session.continueDraft(listed);
       assert.equal(outcome, "continued");
       assert.deepEqual(seen.at(-1), []);
     }),
@@ -1178,7 +1177,7 @@ effectTest(
       const cLibrary = yield* tab(factory);
       const c = yield* editor(cLibrary);
       const [draft] = yield* b.session.loadRecovery();
-      const recovered = required(draft, "recovered draft");
+      const recovered = yield* Effect.fromNullishOr(draft);
       yield* c.session.loadRecovery();
       // Tab B continues the draft; tab C still lists it.
       const outcome = yield* b.session.continueDraft(recovered);
@@ -1204,9 +1203,10 @@ effectTest("a draft queued during a save belongs to the saved skin", () =>
     const writingResult = yield* Fiber.join(writing);
     assert.equal(writingResult, true);
     assert.equal(result.kind, "saved");
-    const skin = required(result.skin, "skin");
+    const skin = yield* Effect.fromNullishOr(result.skin);
     const [draft] = (yield* list(library)).sessions;
-    assert.equal(required(draft, "draft").skinId, skin.id);
-    assert.equal(required(draft, "draft").baseRevision, skin.revision);
+    const { skinId, baseRevision } = yield* Effect.fromNullishOr(draft);
+    assert.equal(skinId, skin.id);
+    assert.equal(baseRevision, skin.revision);
   }),
 );

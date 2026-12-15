@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Effect, Exit, Fiber, Latch } from "effect";
+import { Effect, Exit, Fiber, Latch, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { fakeFetchLayer, type HttpFetch, never, withFetch } from "@/test/fakes";
 import { toPromise, effectTest } from "@/tests/effect-test";
@@ -16,13 +16,14 @@ const hash = "26c156a5a28ba3647b3de3b5bfec4d399670b1f063d6526ba201c2be01b60df5";
 
 test("texture hashes and Mojang texture URLs are accepted and use HTTPS", () => {
   const expected = `https://textures.minecraft.net/texture/${hash}`;
-  assert.equal(parseTextureReference(hash).url, expected);
-  assert.equal(parseTextureReference(` ${hash.toUpperCase()} `).url, expected);
-  assert.equal(
-    parseTextureReference(`http://textures.minecraft.net/texture/${hash}`).url,
-    expected,
+  const accepted = Result.succeed({ hash, url: expected });
+  assert.deepEqual(parseTextureReference(hash), accepted);
+  assert.deepEqual(parseTextureReference(` ${hash.toUpperCase()} `), accepted);
+  assert.deepEqual(
+    parseTextureReference(`http://textures.minecraft.net/texture/${hash}`),
+    accepted,
   );
-  assert.equal(parseTextureReference(expected).hash, hash);
+  assert.deepEqual(parseTextureReference(expected), accepted);
 });
 
 test("other hosts, ports, credentials, and paths are rejected", () => {
@@ -36,12 +37,11 @@ test("other hosts, ports, credentials, and paths are rejected", () => {
     // oxlint-disable-next-line eslint/no-script-url -- Verify that texture imports reject script URLs.
     `javascript:alert(1)`,
     "steve",
-  ])
-    assert.throws(
-      () => parseTextureReference(input),
-      { _tag: "TextureImportError" },
-      input,
-    );
+  ]) {
+    const result = parseTextureReference(input);
+    assert.ok(Result.isFailure(result), input);
+    assert.equal(result.failure._tag, "TextureImportError", input);
+  }
 });
 
 /** Wait for the next timer turn of the event loop. Bun runs a 0 ms timer after 1 ms. */

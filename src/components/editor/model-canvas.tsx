@@ -1,7 +1,7 @@
 "use client";
 
 import { message, type Message } from "@/lib/messages";
-import { Number } from "effect";
+import { Number, Result } from "effect";
 
 import {
   Box,
@@ -186,23 +186,24 @@ export function ModelCanvas(
     const canvas = canvasRef.current;
     const frame = frameRef.current;
     if (!canvas || !frame) return undefined;
-    let viewer: SkinViewer;
-    try {
-      viewer = new SkinViewer({
-        canvas,
-        width: frame.clientWidth || 300,
-        height: frame.clientHeight || 360,
-        zoom: 0.8,
-        enableControls: true,
-        // Draw on demand. A loop that redraws every frame keeps the main
-        // thread and GPU busy while nothing moves.
-        renderPaused: true,
-      });
-    } catch {
-      // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- Report failure to initialize the external WebGL viewer.
+    const created = Result.try(
+      () =>
+        new SkinViewer({
+          canvas,
+          width: frame.clientWidth || 300,
+          height: frame.clientHeight || 360,
+          zoom: 0.8,
+          enableControls: true,
+          // Draw on demand. A loop that redraws every frame keeps the main
+          // thread and GPU busy while nothing moves.
+          renderPaused: true,
+        }),
+    );
+    if (Result.isFailure(created)) {
       setFailure(message("editor.webglUnavailable"));
       return undefined;
     }
+    const viewer = created.success;
     viewerRef.current = viewer;
     const owners = new Map<Object3D, { part: SkinPart; layer: SkinLayer }>();
     for (const part of skinParts) {

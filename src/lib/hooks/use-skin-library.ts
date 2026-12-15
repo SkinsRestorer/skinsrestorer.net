@@ -67,15 +67,17 @@ const migrationAtom = Atom.keepAlive(
       }).pipe(
         // The library could not open or write. A readable old draft is still
         // in place, so the page offers it as a download.
-        Effect.catch(() =>
-          readDraft(storage).pipe(
-            Effect.map((draft): MigrationResult =>
-              draft.status === "found"
-                ? { status: "unmoved" }
-                : { status: "unavailable" },
+        Effect.matchEffect({
+          onSuccess: Effect.succeed,
+          onFailure: () =>
+            readDraft(storage).pipe(
+              Effect.map((draft): MigrationResult =>
+                draft.status === "found"
+                  ? { status: "unmoved" }
+                  : { status: "unavailable" },
+              ),
             ),
-          ),
-        ),
+        }),
       );
     }),
   ),

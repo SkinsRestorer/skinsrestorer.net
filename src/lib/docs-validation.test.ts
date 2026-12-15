@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Result } from "effect";
 import { test } from "node:test";
 import release from "../../documentation/verified-release.json";
 import { parseYaml, validateConfig } from "./docs-validation";
@@ -44,8 +45,10 @@ test("requires valid enums and lists of strings", () => {
 });
 
 test("rejects duplicate YAML sections rather than accepting the last value", () => {
-  assert.throws(() =>
-    parseYaml("database:\n  type: MYSQL\ndatabase:\n  type: FILE\n"),
+  assert.ok(
+    Result.isFailure(
+      parseYaml("database:\n  type: MYSQL\ndatabase:\n  type: FILE\n"),
+    ),
   );
 });
 

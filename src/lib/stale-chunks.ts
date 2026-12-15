@@ -1,5 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
-import { DateTime } from "effect";
+import { DateTime, Result } from "effect";
 
 /**
  * Each deploy replaces the hashed JavaScript files, so a tab opened before a
@@ -42,17 +42,16 @@ export function createStaleChunkHandler(environment: StaleChunkEnvironment) {
         reloadOnNavigate = true;
         return;
       }
-      let last: string | null;
       const now = environment.now();
-      try {
+      const reload = Result.try(() => {
         const storage = environment.storage();
-        last = storage.getItem(reloadKey);
-        if (!shouldReloadForStaleChunk(last, now)) return;
+        if (!shouldReloadForStaleChunk(storage.getItem(reloadKey), now))
+          return false;
         storage.setItem(reloadKey, String(now));
-      } catch {
-        // Without storage there is no loop guard, so let the error surface.
-        return;
-      }
+        return true;
+      });
+      // Without storage there is no loop guard, so let the error surface.
+      if (Result.isFailure(reload) || !reload.success) return;
       event.preventDefault();
       environment.reload();
     },

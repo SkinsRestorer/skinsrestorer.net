@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import { effectTest } from "@/tests/effect-test";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -15,6 +15,13 @@ import {
 } from "./skin-document";
 import { classicOnlyArmPixels, regionAt } from "./skin-regions";
 
+/** Convert a legacy skin that the test expects to have the right size. */
+function converted(legacy: Uint8ClampedArray) {
+  const result = convertLegacySkin(legacy);
+  assert.ok(Result.isSuccess(result), "Rejected legacy skin");
+  return result.success;
+}
+
 function legacyFixture() {
   const pixels = new Uint8ClampedArray(64 * 32 * 4);
   for (let y = 0; y < 32; y++)
@@ -27,7 +34,7 @@ test("legacy skins copy the right limbs to the left limbs, mirrored per face", (
   const legacy = legacyFixture();
   // A see-through pixel keeps the hat, so the top half stays the same.
   legacy[pixelOffset(60, 20) + 3] = 0;
-  const pixels = convertLegacySkin(legacy);
+  const pixels = converted(legacy);
   assert.deepEqual(pixels.subarray(0, legacy.length), legacy);
   const at = (x: number, y: number) =>
     Array.from(pixels.subarray(pixelOffset(x, y), pixelOffset(x, y) + 4));
@@ -52,7 +59,7 @@ test("legacy skins copy the right limbs to the left limbs, mirrored per face", (
 
 test("an opaque legacy hat is cleared, as Java Edition does", () => {
   const legacy = legacyFixture();
-  const pixels = convertLegacySkin(legacy);
+  const pixels = converted(legacy);
   for (let y = 0; y < 16; y++)
     for (let x = 0; x < 64; x++) {
       const at = pixelOffset(x, y);
@@ -70,7 +77,7 @@ test("an opaque legacy hat is cleared, as Java Edition does", () => {
 test("a legacy hat with one see-through pixel keeps every hat pixel", () => {
   const legacy = legacyFixture();
   legacy[pixelOffset(60, 30) + 3] = 127;
-  const pixels = convertLegacySkin(legacy);
+  const pixels = converted(legacy);
   for (let y = 0; y < 16; y++)
     for (let x = 32; x < 64; x++)
       assert.equal(pixels[pixelOffset(x, y) + 3], 255, `${x},${y}`);
@@ -171,4 +178,10 @@ test("the changed rectangle covers every changed pixel and nothing else", () => 
     width: 4,
     height: 4,
   });
+});
+
+test("only 64×32 skins convert to the 64×64 layout", () => {
+  const result = convertLegacySkin(new Uint8ClampedArray(64 * 64 * 4));
+  assert.ok(Result.isFailure(result));
+  assert.equal(result.failure.messageKey, "errors.legacyDimensions");
 });

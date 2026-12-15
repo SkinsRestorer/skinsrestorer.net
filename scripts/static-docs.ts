@@ -195,12 +195,17 @@ export function staticDocsMetadata(): Plugin {
       order: "post",
       handler(builder) {
         const output = builder.environments["client"]?.config.build.outDir;
-        if (!output) throw new Error("Client build output is unavailable");
         // Vite awaits this hook, so the build is the runtime boundary.
         return runHttpEffect(
-          snapshotDocsMetadata(builder.config.configFile, output).pipe(
-            Effect.provide([Digest.layerWebCrypto, toolFilesLayer]),
-          ),
+          (output
+            ? snapshotDocsMetadata(builder.config.configFile, output)
+            : Effect.fail(
+                ToolError.make({
+                  operation: "snapshot docs metadata",
+                  cause: new Error("Client build output is unavailable"),
+                }),
+              )
+          ).pipe(Effect.provide([Digest.layerWebCrypto, toolFilesLayer])),
         );
       },
     },

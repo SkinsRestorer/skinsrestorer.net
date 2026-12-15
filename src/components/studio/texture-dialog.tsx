@@ -1,6 +1,7 @@
 "use client";
 
 import { useForm } from "@tanstack/react-form";
+import { Result } from "effect";
 import { Link2 } from "lucide-react";
 import { useId } from "react";
 import { LocalizedDialogContent } from "@/components/localized-dialog";
@@ -58,12 +59,10 @@ export function TextureDialog(props: {
             name="reference"
             validators={{
               onSubmit: ({ value }) => {
-                try {
-                  parseTextureReference(value);
-                  return undefined;
-                } catch (cause) {
-                  return t.error(cause);
-                }
+                const parsed = parseTextureReference(value);
+                return Result.isFailure(parsed)
+                  ? t.error(parsed.failure)
+                  : undefined;
               },
             }}
           >

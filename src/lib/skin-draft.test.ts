@@ -10,7 +10,6 @@ import {
   readDraft,
   type KeyValueStorage,
 } from "./skin-draft";
-import { required } from "./utils";
 import { blockedStorage, memoryStorage } from "@/test/fakes";
 import { legacyDraftJson } from "@/test/skins";
 import { toJson } from "@/test/json";
@@ -21,7 +20,13 @@ function storeDraft(
   document: SkinDocument,
   updatedAt: number,
 ) {
-  storage.setItem(DRAFT_KEY, legacyDraftJson(document, updatedAt));
+  return legacyDraftJson(document, updatedAt).pipe(
+    Effect.andThen((json) =>
+      Effect.sync(() => {
+        storage.setItem(DRAFT_KEY, json);
+      }),
+    ),
+  );
 }
 
 effectTest(
@@ -33,7 +38,7 @@ effectTest(
       document.pixels.set([1, 2, 3, 77], pixelOffset(40, 8));
       // The model is explicit, even if the pixels look like another model.
       const chosen = { pixels: document.pixels, variant: "slim" as const };
-      storeDraft(storage, chosen, 1234);
+      yield* storeDraft(storage, chosen, 1234);
       const draft = yield* readDraft(storage);
       assert.equal(draft.status, "found");
       assert.deepEqual(draft.document.pixels, document.pixels);
@@ -74,8 +79,9 @@ effectTest(
 effectTest("full storage stays readable, and blocked storage is reported", () =>
   Effect.gen(function* () {
     const full = memoryStorage();
-    storeDraft(full, createTemplate("slim"), 5);
+    yield* storeDraft(full, createTemplate("slim"), 5);
     full.setItem = () => {
+      // oxlint-disable-next-line effect-native/no-throw -- Storage.setItem reports a full quota by throwing, and this fake follows that DOM contract.
       throw new DOMException(
         "The quota has been exceeded.",
         "QuotaExceededError",
@@ -94,7 +100,7 @@ effectTest("full storage stays readable, and blocked storage is reported", () =>
           scope.localStorage = previous;
         }),
     );
-    const storage = required(browserStorage(), "storage");
+    const storage = yield* Effect.fromNullishOr(browserStorage());
     assert.equal((yield* readDraft(storage)).status, "found");
     scope.localStorage = blockedStorage;
     assert.equal(browserStorage(), undefined);

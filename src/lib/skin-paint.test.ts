@@ -23,7 +23,6 @@ import {
   SKIN_SIZE,
   skinRegions,
 } from "./skin-regions";
-import { required } from "./utils";
 import { Array as Arr, Number as Num, Order } from "effect";
 
 function settings(overrides: Partial<PaintSettings> = {}): PaintSettings {
@@ -57,14 +56,10 @@ for (const variant of ["classic", "slim"] as const) {
     for (const region of skinRegions(variant))
       for (let y = region.y; y < region.y + region.height; y++)
         for (let x = region.x; x < region.x + region.width; x++) {
-          const mirror = required(
-            mirrorPixel(variant, x, y),
-            "mirrorPixel result",
-          );
-          const target = required(
-            regionAt(variant, mirror.x, mirror.y),
-            "regionAt result",
-          );
+          const mirror = mirrorPixel(variant, x, y);
+          assert.ok(mirror != null, "Missing mirrorPixel result");
+          const target = regionAt(variant, mirror.x, mirror.y);
+          assert.ok(target != null, "Missing regionAt result");
           assert.equal(target.part, pairs[region.part]);
           assert.equal(target.layer, region.layer);
           assert.equal(
@@ -178,7 +173,8 @@ test("a mirrored brush is the reflection of the clipped square, with each pixel 
   );
   for (const index of pixels.filter((i) => !sources.has(i))) {
     const [x, y] = xy(index);
-    const back = required(mirrorPixel("slim", x, y), "mirrorPixel result");
+    const back = mirrorPixel("slim", x, y);
+    assert.ok(back != null, "Missing mirrorPixel result");
     assert.ok(sources.has(back.y * SKIN_SIZE + back.x));
   }
 });
@@ -201,7 +197,8 @@ test("the mirror skips hidden counterparts and the inactive layer", () => {
     44,
     37,
   );
-  const outerMirror = required(outer?.mirror, "outer mirror");
+  const outerMirror = outer?.mirror;
+  assert.ok(outerMirror != null, "Missing outer mirror");
   assert.equal(
     regionAt("classic", outerMirror.x, outerMirror.y)?.layer,
     "outer",
@@ -220,35 +217,37 @@ const hue = (c: Rgba) => {
 
 test("shading keeps hue and alpha, clamps at black and white, and skips clear pixels", () => {
   const base: Rgba = [180, 60, 40, 200];
-  const darker = required(shadeColor(base, "darken"), "shadeColor result");
-  const lighter = required(shadeColor(base, "lighten"), "shadeColor result");
+  const darker = shadeColor(base, "darken");
+  assert.ok(darker != null, "Missing shadeColor result");
+  const lighter = shadeColor(base, "lighten");
+  assert.ok(lighter != null, "Missing shadeColor result");
   assert.equal(darker[3], 200);
   assert.equal(lighter[3], 200);
   assert.ok(darker[0] < base[0] && lighter[0] > base[0]);
   assert.ok(Math.abs(hue(darker) - hue(base)) < 0.03);
   assert.ok(Math.abs(hue(lighter) - hue(base)) < 0.03);
   // Grey stays grey.
-  const grey = required(
-    shadeColor([128, 128, 128, 255], "darken"),
-    "shadeColor result",
-  );
+  const grey = shadeColor([128, 128, 128, 255], "darken");
+  assert.ok(grey != null, "Missing shadeColor result");
   assert.equal(grey[0], grey[1]);
   assert.equal(grey[1], grey[2]);
   // Repeated shading ends at black or white and stays there.
   let dark: Rgba = base;
   let light: Rgba = base;
   for (let i = 0; i < 20; i++) {
-    dark = required(shadeColor(dark, "darken"), "shadeColor result");
-    light = required(shadeColor(light, "lighten"), "shadeColor result");
+    const nextDark = shadeColor(dark, "darken");
+    const nextLight = shadeColor(light, "lighten");
+    assert.ok(nextDark && nextLight, "Missing shadeColor result");
+    dark = nextDark;
+    light = nextLight;
   }
   assert.deepEqual(dark, [0, 0, 0, 200]);
   assert.deepEqual(light, [255, 255, 255, 200]);
   assert.equal(shadeColor([10, 20, 30, 0], "lighten"), undefined);
   // Every result is a valid byte.
-  for (const channel of required(
-    shadeColor([255, 0, 7, 1], "lighten"),
-    "shadeColor result",
-  ))
+  const lightened = shadeColor([255, 0, 7, 1], "lighten");
+  assert.ok(lightened, "Missing shadeColor result");
+  for (const channel of lightened)
     assert.ok(Number.isInteger(channel) && channel >= 0 && channel <= 255);
 });
 
@@ -289,10 +288,9 @@ test("Everywhere replaces the exact RGBA on visible parts of the active layer on
     else if (x === 20 && y === 20) assert.deepEqual(value, [...nearly]);
     else assert.deepEqual(value, [...target], `${x},${y} must not change`);
   }
-  assert.equal(
-    required(builder.finish(), "finish result").indices.length > 1000,
-    true,
-  );
+  const patch = builder.finish();
+  assert.ok(patch, "Missing finish result");
+  assert.equal(patch.indices.length > 1000, true);
 });
 
 test("Everywhere ignores mirror, so no pixel of another color changes", () => {
@@ -309,12 +307,17 @@ test("Everywhere ignores mirror, so no pixel of another color changes", () => {
   );
   assert.deepEqual(targets, { source: [20 * SKIN_SIZE + 44], mirror: [] });
   // Face scope still mirrors.
-  const face = required(
-    fillTargets(pixels, "classic", settings({ mirror: true }), 44, 20),
-    "fillTargets result",
+  const face = fillTargets(
+    pixels,
+    "classic",
+    settings({ mirror: true }),
+    44,
+    20,
   );
+  assert.ok(face != null, "Missing fillTargets result");
   assert.deepEqual(face.source, [20 * SKIN_SIZE + 44]);
-  const other = required(mirrorPixel("classic", 44, 20), "mirrorPixel result");
+  const other = mirrorPixel("classic", 44, 20);
+  assert.ok(other != null, "Missing mirrorPixel result");
   assert.deepEqual(face.mirror, [other.y * SKIN_SIZE + other.x]);
 });
 
@@ -329,14 +332,11 @@ test("shade strength keeps hue and alpha, skips clear pixels, clamps, and medium
     shadeColor(color, "darken"),
     shadeColor(color, "darken", SHADE_STEPS.medium),
   );
-  const delta = (strength: keyof typeof SHADE_STEPS) =>
-    lightness(color) -
-    lightness(
-      required(
-        shadeColor(color, "darken", SHADE_STEPS[strength]),
-        "shadeColor result",
-      ),
-    );
+  const delta = (strength: keyof typeof SHADE_STEPS) => {
+    const shaded = shadeColor(color, "darken", SHADE_STEPS[strength]);
+    assert.ok(shaded, "Missing shadeColor result");
+    return lightness(color) - lightness(shaded);
+  };
   const [soft, medium, strong] = [
     delta("soft"),
     delta("medium"),
@@ -346,10 +346,8 @@ test("shade strength keeps hue and alpha, skips clear pixels, clamps, and medium
   assert.ok(Math.abs(soft - 0.04) < 0.01);
   assert.ok(Math.abs(strong - 0.16) < 0.01);
   for (const strength of ["soft", "medium", "strong"] as const) {
-    const shaded = required(
-      shadeColor(color, "lighten", SHADE_STEPS[strength]),
-      "shadeColor result",
-    );
+    const shaded = shadeColor(color, "lighten", SHADE_STEPS[strength]);
+    assert.ok(shaded != null, "Missing shadeColor result");
     assert.equal(shaded[3], 170);
     assert.ok(shaded[0] > shaded[1] && shaded[1] > shaded[2], "same hue order");
     assert.equal(
@@ -368,10 +366,8 @@ test("the 3D footprint matches the brush, face lock, mirror, and fill", () => {
   const pixels = new Uint8ClampedArray(SKIN_SIZE * SKIN_SIZE * 4);
   const brush = settings({ size: 3, mirror: true });
   // Arm front corner: the square is clipped to the face.
-  const area = required(
-    toolFootprint(pixels, "classic", "pencil", brush, 44, 20),
-    "toolFootprint result",
-  );
+  const area = toolFootprint(pixels, "classic", "pencil", brush, 44, 20);
+  assert.ok(area != null, "Missing toolFootprint result");
   assert.deepEqual(
     new Set(area.source),
     new Set(brushPixels("classic", { ...brush, mirror: false }, 44, 20)),
@@ -392,10 +388,8 @@ test("the 3D footprint matches the brush, face lock, mirror, and fill", () => {
     undefined,
     "unused pixel",
   );
-  const fill = required(
-    toolFootprint(pixels, "classic", "fill", settings(), 8, 8),
-    "toolFootprint result",
-  );
+  const fill = toolFootprint(pixels, "classic", "fill", settings(), 8, 8);
+  assert.ok(fill != null, "Missing toolFootprint result");
   assert.equal(fill.source.length, 64);
   assert.deepEqual(
     toolFootprint(pixels, "classic", "eyedropper", brush, 8, 8),
@@ -418,22 +412,18 @@ test("fill treats clear pixels with different hidden RGB as one area", () => {
   pixels.set([9, 9, 9, 255], solid);
   const outer = settings({ layer: "outer", color: [200, 10, 10, 128] });
 
-  const face = required(
-    fillTargets(pixels, "classic", outer, front.x + 3, front.y + 3),
-    "fillTargets result",
-  );
+  const face = fillTargets(pixels, "classic", outer, front.x + 3, front.y + 3);
+  assert.ok(face != null, "Missing fillTargets result");
   assert.equal(face.source.length, front.width * front.height - 1);
 
-  const everywhere = required(
-    fillTargets(
-      pixels,
-      "classic",
-      { ...outer, fillScope: "everywhere" },
-      front.x + 3,
-      front.y + 3,
-    ),
-    "fillTargets result",
+  const everywhere = fillTargets(
+    pixels,
+    "classic",
+    { ...outer, fillScope: "everywhere" },
+    front.x + 3,
+    front.y + 3,
   );
+  assert.ok(everywhere != null, "Missing fillTargets result");
   // Every other outer pixel is clear [0, 0, 0, 0] and joins the fill too.
   const outerPixels = skinRegions("classic")
     .filter((region) => region.layer === "outer")
@@ -442,9 +432,7 @@ test("fill treats clear pixels with different hidden RGB as one area", () => {
   assert.equal(everywhere.source.includes(solid / 4), false);
 
   // A visible color still matches its exact RGBA only.
-  const exact = required(
-    fillTargets(pixels, "classic", outer, front.x, front.y),
-    "fillTargets result",
-  );
+  const exact = fillTargets(pixels, "classic", outer, front.x, front.y);
+  assert.ok(exact != null, "Missing fillTargets result");
   assert.deepEqual(exact.source, [solid / 4]);
 });

@@ -1,4 +1,13 @@
-import { Context, Deferred, Effect, Exit, Layer, Option, Scope } from "effect";
+import {
+  Context,
+  Deferred,
+  Effect,
+  Exit,
+  Layer,
+  Option,
+  Result,
+  Scope,
+} from "effect";
 import {
   DRAFT_KEY,
   discardDraft,
@@ -96,17 +105,16 @@ let browserClient: LibraryClient | undefined;
 export function browserLibrary(): LibraryClient | undefined {
   if (typeof window === "undefined") return undefined;
   if (!browserClient) {
-    let factory: IDBFactory | undefined;
-    try {
-      // Some private browsing modes leave indexedDB unset.
-      const available: unknown = globalThis.indexedDB;
-      factory = available instanceof IDBFactory ? available : undefined;
-    } catch {
-      factory = undefined;
-    }
+    // Some private browsing modes leave indexedDB unset, or throw when it is read.
+    const factory = Result.getOrUndefined(
+      Result.try(() => {
+        const available: unknown = globalThis.indexedDB;
+        return available instanceof IDBFactory ? available : undefined;
+      }),
+    );
     browserClient = createLibraryClient(
       skinLibraryLayer({
-        factory: factory ?? unavailableFactory,
+        factory,
         channel: () =>
           typeof BroadcastChannel === "undefined"
             ? undefined
@@ -116,12 +124,6 @@ export function browserLibrary(): LibraryClient | undefined {
   }
   return browserClient;
 }
-
-const unavailableFactory: Pick<IDBFactory, "open"> = {
-  open: () => {
-    throw new DOMException("IndexedDB is not available.", "SecurityError");
-  },
-};
 
 export type MigrationResult =
   | { readonly status: "none" | "migrated" | "unavailable" }

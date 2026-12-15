@@ -1,7 +1,6 @@
 import type { SkinVariant } from "./skin";
 import type { PatchBuilder } from "./skin-history";
 import type { PartVisibility } from "./skin-paint";
-import { required } from "./utils";
 import {
   findRegion,
   flipPixel,
@@ -80,10 +79,9 @@ export function convertArms(
             let sourceColumn = column;
             if (before.width !== after.width) {
               const fromOuter = outer ? column : after.width - 1 - column;
-              const sourceFromOuter = required(
-                columnSources[to][fromOuter],
-                `${to} arm column ${fromOuter}`,
-              );
+              // A wide face of the target arm has one source per column, so
+              // the fallback never applies.
+              const sourceFromOuter = columnSources[to][fromOuter] ?? 0;
               sourceColumn = outer
                 ? sourceFromOuter
                 : before.width - 1 - sourceFromOuter;

@@ -27,8 +27,13 @@ const loadDocsTree = createIsomorphicFn()
   // The build writes this file from serializeDocsTree. Effect loads with
   // the first client navigation, not with every docs page.
   .client((locale: Locale, signal: AbortSignal) =>
-    import("@/lib/docs-tree").then(({ readDocsTree }) =>
-      readDocsTree(locale, signal),
+    runHttpEffect(
+      Effect.promise(() => import("@/lib/docs-tree")).pipe(
+        Effect.flatMap(({ readDocsTree }) =>
+          Effect.promise(() => readDocsTree(locale, signal)),
+        ),
+      ),
+      signal,
     ),
   );
 

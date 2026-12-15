@@ -24,9 +24,7 @@ import { selectionEditable, type SelectedSkin } from "@/lib/skin-selection";
 import { loadSkinView } from "./load-skin-view";
 import { SkinThumbnail } from "./skin-thumbnail";
 
-const SkinView = lazy(() =>
-  loadSkinView().then((module) => ({ default: module.SkinView })),
-);
+const SkinView = lazy(loadSkinView);
 
 export function SelectedSkinView(props: {
   selection: SelectedSkin;

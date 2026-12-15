@@ -1,3 +1,4 @@
+import { Option, Result } from "effect";
 import {
   hasLocalizedPages,
   isLocale,
@@ -15,11 +16,8 @@ export function recordLanguageAnswer(
   storage: PreferenceStorage | undefined,
   answer: LanguageAnswer,
 ): void {
-  try {
-    storage?.setItem(answerKey, answer);
-  } catch {
-    // The offer may show again on a later page.
-  }
+  // When storage refuses the write, the offer may show again on a later page.
+  Result.try(() => storage?.setItem(answerKey, answer));
 }
 
 /**
@@ -32,11 +30,10 @@ export function languageOffer(
   languages: readonly string[],
   current: Locale,
 ): Locale | undefined {
-  try {
-    if (!storage || storage.getItem(answerKey)) return undefined;
-  } catch {
-    return undefined;
-  }
+  if (!storage) return undefined;
+  // Storage that cannot be read hides the offer, like an answered one.
+  const answered = Option.liftThrowable(() => storage.getItem(answerKey))();
+  if (Option.isNone(answered) || answered.value) return undefined;
   return suggestedLocale(languages, current);
 }
 

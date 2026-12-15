@@ -1,3 +1,4 @@
+import { required } from "./utils";
 import { createTranslator } from "./messages";
 import type { MessageKey, MessageValues } from "@/lib/messages";
 import type { SkinVariant } from "./skin";
@@ -187,8 +188,7 @@ export function findRegion(
   const region = skinRegions(variant).find(
     (r) => r.part === part && r.layer === layer && r.face === face,
   );
-  if (!region) throw new Error(`Unknown region ${part} ${layer} ${face}`);
-  return region;
+  return required(region, `region ${part} ${layer} ${face}`);
 }
 
 /** Arm pixels on both layers that only the classic model uses. */

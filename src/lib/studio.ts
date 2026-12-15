@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Option, Result, Schema } from "effect";
 import { MessageError } from "./messages";
 import type { SkinVariant } from "./skin";
 import { ensureHttpsTextureUrl } from "./textures";
@@ -72,13 +72,10 @@ const decodeTextureValue = Schema.decodeOption(
 
 /** The textures.minecraft.net URL inside a signed texture property value. */
 export function textureUrlFromValue(value: string): string | null {
-  let text: string;
-  try {
-    text = atob(value);
-  } catch {
-    return null;
-  }
-  return decodeTextureValue(text).pipe(
+  // `atob` throws on text that is not Base64.
+  const text = Result.try(() => atob(value));
+  if (Result.isFailure(text)) return null;
+  return decodeTextureValue(text.success).pipe(
     Option.flatMap(({ textures }) =>
       Option.fromNullishOr(ensureHttpsTextureUrl(textures.SKIN.url)),
     ),
@@ -90,10 +87,13 @@ export function textureUrlFromValue(value: string): string | null {
  * Read the skin texture URL from a SkinsRestorer storage file. Current files
  * are JSON with a `value`; legacy files keep the value on the first line.
  */
-export function readSkinFileTexture(text: string): {
-  readonly url: string;
-  readonly legacy: boolean;
-} {
+export function readSkinFileTexture(text: string): Result.Result<
+  {
+    readonly url: string;
+    readonly legacy: boolean;
+  },
+  MessageError
+> {
   const parsed = decodeJson(text);
   const legacy = Option.isNone(parsed);
   const value = Option.match(parsed, {
@@ -104,6 +104,6 @@ export function readSkinFileTexture(text: string): {
         : undefined,
   });
   const url = typeof value === "string" ? textureUrlFromValue(value) : null;
-  if (!url) throw new MessageError("studio.noSkinUrlFoundFile");
-  return { url, legacy };
+  if (!url) return Result.fail(new MessageError("studio.noSkinUrlFoundFile"));
+  return Result.succeed({ url, legacy });
 }

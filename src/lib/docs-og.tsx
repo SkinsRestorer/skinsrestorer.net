@@ -85,15 +85,18 @@ export const generateDocsImage = Effect.fn("DocsImage.generate")(function* (
   const cache = workerCache();
   const key = `${canonicalUrl}?v=${yield* textVersion(text)}`;
   const cached = cache
-    ? yield* Effect.promise(() => cache.match(key).catch(() => undefined))
+    ? yield* Effect.tryPromise({
+        try: () => cache.match(key),
+        catch: String,
+      }).pipe(Effect.orElseSucceed(() => undefined))
     : undefined;
   const body = yield* Effect.promise(() =>
     (cached ?? renderDocsImage(text)).arrayBuffer(),
   );
   if (cache && !cached)
-    yield* Effect.promise(() =>
-      cache
-        .put(
+    yield* Effect.tryPromise({
+      try: () =>
+        cache.put(
           key,
           new Response(body, {
             headers: {
@@ -101,9 +104,9 @@ export const generateDocsImage = Effect.fn("DocsImage.generate")(function* (
               "Cache-Control": SHARED_CACHE_CONTROL,
             },
           }),
-        )
-        .catch(() => {}),
-    );
+        ),
+      catch: String,
+    }).pipe(Effect.ignore);
   return new Response(body, {
     headers: {
       "Content-Type": "image/png",

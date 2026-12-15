@@ -10,7 +10,7 @@ import {
   searchLanguages,
 } from "./docs-search-client";
 import type { Locale } from "./i18n";
-import { mockFetch } from "@/test/fakes";
+import { scopedMockFetch } from "@/test/fakes";
 
 type DocsSearchClient = ReturnType<typeof createDocsSearchClient>;
 
@@ -52,22 +52,18 @@ for (const { locale, title, query } of cases) {
       });
       const data = yield* exportedDatabase(server);
       const from = `https://docs-search.test/${locale}`;
-      const network = mockFetch((url) =>
+      yield* scopedMockFetch((url) =>
         url === from
           ? Response.json({ type: "i18n", data: { [locale]: data } })
           : new Response("Not found", { status: 404 }),
       );
-      try {
-        const results = yield* Effect.promise(() =>
-          search(createDocsSearchClient(locale, from), query),
-        );
-        assert.ok(results.some((result) => result.content === title));
-        assert.ok(
-          results.some((result) => result.url === "/docs/features/skin-upload"),
-        );
-      } finally {
-        network.restore();
-      }
+      const results = yield* Effect.promise(() =>
+        search(createDocsSearchClient(locale, from), query),
+      );
+      assert.ok(results.some((result) => result.content === title));
+      assert.ok(
+        results.some((result) => result.url === "/docs/features/skin-upload"),
+      );
     }),
   );
 }
@@ -93,46 +89,38 @@ effectTest("search loads the database again after a failed download", () =>
     const data = yield* exportedDatabase(server);
     const from = "https://docs-search.test/retry";
     let reads = 0;
-    const network = mockFetch(() =>
+    const network = yield* scopedMockFetch(() =>
       ++reads === 1
         ? new Response("Unavailable", { status: 503 })
         : Response.json({ type: "i18n", data: { en: data } }),
     );
-    try {
-      const client = createDocsSearchClient("en", from);
-      yield* Effect.promise(() =>
-        assert.rejects(() => search(client, "install")),
-      );
-      const results = yield* Effect.promise(() => search(client, "install"));
-      assert.ok(results.some((result) => result.url === "/docs/installation"));
-      const [failed, retried] = network.calls.map((call) => call.url);
-      assert.equal(network.calls.length, 2);
-      assert.ok(failed?.startsWith(from));
-      assert.ok(retried?.startsWith(from));
-      // A new URL, so an HTTP cache cannot replay the failed response.
-      assert.notEqual(failed, retried);
-    } finally {
-      network.restore();
-    }
+    const client = createDocsSearchClient("en", from);
+    yield* Effect.promise(() =>
+      assert.rejects(() => search(client, "install")),
+    );
+    const results = yield* Effect.promise(() => search(client, "install"));
+    assert.ok(results.some((result) => result.url === "/docs/installation"));
+    const [failed, retried] = network.calls.map((call) => call.url);
+    assert.equal(network.calls.length, 2);
+    assert.ok(failed?.startsWith(from));
+    assert.ok(retried?.startsWith(from));
+    // A new URL, so an HTTP cache cannot replay the failed response.
+    assert.notEqual(failed, retried);
   }),
 );
 
 effectTest("each locale loads only its own index file", () =>
   Effect.gen(function* () {
-    const network = mockFetch(
+    const network = yield* scopedMockFetch(
       () => new Response("Unavailable", { status: 503 }),
     );
-    try {
-      yield* Effect.promise(() =>
-        assert.rejects(() => search(createDocsSearchClient("pt-BR"), "skin")),
-      );
-      assert.deepEqual(
-        network.calls.map((call) => call.url),
-        ["/api/search/pt-BR"],
-      );
-    } finally {
-      network.restore();
-    }
+    yield* Effect.promise(() =>
+      assert.rejects(() => search(createDocsSearchClient("pt-BR"), "skin")),
+    );
+    assert.deepEqual(
+      network.calls.map((call) => call.url),
+      ["/api/search/pt-BR"],
+    );
   }),
 );
 

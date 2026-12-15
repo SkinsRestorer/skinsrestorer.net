@@ -1,5 +1,8 @@
 "use client";
 
+import { useAtomSet } from "@effect/atom-react";
+import { appRuntime } from "@/lib/atom-runtime";
+import { abortable } from "@/lib/latest-effect";
 import type { MessageKey } from "@/lib/messages";
 
 import { Pause, Play } from "lucide-react";
@@ -52,8 +55,11 @@ const autoplayDelay = 6000;
 
 // The animation features load after the page, so the first paint stays light.
 // Until then the elements render in their final state.
-const loadMotionFeatures = () =>
-  import("./motion-features").then((module) => module.default);
+const motionFeatures = appRuntime.fn(() =>
+  abortable(() => import("./motion-features")).pipe(
+    Effect.map((module) => module.default),
+  ),
+);
 
 function SkinHead() {
   return <span aria-hidden="true" className={styles["head"]} />;
@@ -61,6 +67,7 @@ function SkinHead() {
 
 export function SkinStage() {
   const t = useT();
+  const loadMotionFeatures = useAtomSet(motionFeatures, { mode: "promise" });
   const stageRef = useRef<HTMLDivElement>(null);
   const inView = useInView(stageRef, { margin: "80px" });
   const reduceMotion = useReducedMotion() ?? false;

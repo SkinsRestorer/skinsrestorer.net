@@ -1,5 +1,5 @@
-import { parseDocument } from "yaml";
-import { Record as Rec } from "effect";
+import { parse } from "yaml";
+import { Record as Rec, Result } from "effect";
 
 export interface ConfigProperty {
   key: string;
@@ -9,12 +9,11 @@ export interface ConfigProperty {
   max?: number;
 }
 
-export function parseYaml(text: string): unknown {
-  const document = parseDocument(text, { uniqueKeys: true });
-  if (document.errors.length > 0) {
-    throw new Error(document.errors.map((error) => error.message).join("\n"));
-  }
-  return document.toJS();
+export function parseYaml(text: string) {
+  return Result.try({
+    try: (): unknown => parse(text, { uniqueKeys: true }),
+    catch: String,
+  });
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -68,11 +67,13 @@ export function validateConfig(
             return typeof node === "string";
           }
           default: {
-            throw new Error(`Unknown inventory type: ${property.type}`);
+            return undefined;
           }
         }
       })();
-      if (!valid) errors.push(`${key}: expected ${property.type}`);
+      if (valid === undefined)
+        errors.push(`${key}: unknown inventory type ${property.type}`);
+      else if (!valid) errors.push(`${key}: expected ${property.type}`);
       return;
     }
     if (

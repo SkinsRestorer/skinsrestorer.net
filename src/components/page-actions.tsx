@@ -25,6 +25,7 @@ const copyMarkdown = Effect.fn("Docs.copyMarkdown")(function* (url: string) {
   const text = Promise.withResolvers<Blob>();
   // The fallback below reports a failed download, so the Blob promise must
   // not surface it again as an unhandled rejection.
+  // oxlint-disable-next-line effect-native/no-promise-chain -- ClipboardItem takes a Promise, and only a rejection handler marks it handled.
   text.promise.catch(() => {});
   const markdown = yield* loadMarkdown(url).pipe(
     Effect.tap((content) =>

@@ -16,7 +16,6 @@ import {
   type StaticImageManifest,
 } from "../src/lib/static-images";
 import { Image } from "../src/components/image";
-import { required } from "../src/lib/utils";
 import imageMetadata from "../src/lib/image-metadata.json" with { type: "json" };
 
 const decodeManifest = Schema.decodeUnknownEffect(
@@ -115,7 +114,7 @@ effectTest(
       yield* run();
       const contents = yield* files.readText(metadataFile);
       const manifest = yield* decodeManifest(contents);
-      const photo = required(manifest["/photo sample.png"], "photo metadata");
+      const photo = yield* Effect.fromNullishOr(manifest["/photo sample.png"]);
       assert.match(photo.background ?? "", /^data:image\/bmp;base64,/u);
       assert.equal(manifest["/transparent.png"]?.background, undefined);
       const alphaVariant = manifest["/transparent.png"]?.variants?.[0];
@@ -184,14 +183,10 @@ effectTest(
       const entries2 = (yield* files.list(
         join(publicDirectory, "_images"),
       )).map((entry) => entry.name);
-      assert.ok(
-        !entries2.includes(
-          required(
-            photo.variants?.[0]?.src.split("/").pop(),
-            "photo variant file name",
-          ),
-        ),
+      const photoFile = yield* Effect.fromNullishOr(
+        photo.variants?.[0]?.src.split("/").pop(),
       );
+      assert.ok(!entries2.includes(photoFile));
       for (const src of [
         "https://example.com/photo.png",
         "//example.com/photo.png",

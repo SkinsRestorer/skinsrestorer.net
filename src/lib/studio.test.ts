@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Deferred, Effect, Exit, Fiber } from "effect";
+import { Deferred, Effect, Exit, Fiber, Result } from "effect";
 import { effectTest, toPromise } from "@/tests/effect-test";
 import { mockFetch } from "@/test/fakes";
 import {
@@ -28,7 +28,6 @@ import {
   StudioGeneration,
   type Upload,
 } from "./studio-generation";
-import { required } from "./utils";
 import { toJson } from "@/test/json";
 
 const texture =
@@ -214,15 +213,17 @@ test("commands keep the URL quoted and the model last", () => {
 test("skin files reveal their HTTPS texture, in current and legacy formats", () => {
   assert.equal(textureUrlFromValue(value), texture);
   assert.equal(textureUrlFromValue("not base64!"), null);
-  assert.deepEqual(readSkinFileTexture(toJson({ value })), {
-    url: texture,
-    legacy: false,
-  });
-  assert.deepEqual(readSkinFileTexture(`${value}\nsignature\n0`), {
-    url: texture,
-    legacy: true,
-  });
-  assert.throws(() => readSkinFileTexture("{}"), /has no skin URL/u);
+  assert.deepEqual(
+    readSkinFileTexture(toJson({ value })),
+    Result.succeed({ url: texture, legacy: false }),
+  );
+  assert.deepEqual(
+    readSkinFileTexture(`${value}\nsignature\n0`),
+    Result.succeed({ url: texture, legacy: true }),
+  );
+  const missing = readSkinFileTexture("{}");
+  assert.ok(Result.isFailure(missing));
+  assert.match(missing.failure.message, /has no skin URL/u);
 });
 
 effectTest(
@@ -375,7 +376,7 @@ effectTest(
         useCapeProxy: true,
       });
       assert.equal(server.calls.length, 1);
-      const { url, init } = required(server.calls[0], "proxy request");
+      const { url, init } = yield* Effect.fromNullishOr(server.calls[0]);
       assert.equal(url, "https://axolotl.skinsrestorer.net/mineskin/skins");
       assert.equal(new Headers(init?.headers).get("Authorization"), null);
       const form = init?.body;

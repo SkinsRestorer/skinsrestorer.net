@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Result, Schema } from "effect";
 import type { SkinVariant } from "./skin";
 import {
   importSkinPng,
@@ -44,13 +44,14 @@ function base64ToBytes(value: string) {
  * storage is still returned: reads work, and each write handles its error.
  */
 export function browserStorage(): KeyValueStorage | undefined {
-  try {
-    const storage = globalThis.localStorage;
-    storage.getItem(DRAFT_KEY);
-    return storage;
-  } catch {
-    return undefined;
-  }
+  // A blocked storage throws when it is read, or already when it is accessed.
+  return Result.getOrUndefined(
+    Result.try(() => {
+      const storage = globalThis.localStorage;
+      storage.getItem(DRAFT_KEY);
+      return storage;
+    }),
+  );
 }
 
 export type DraftReadResult =
@@ -112,10 +113,9 @@ export const readDraft = Effect.fn("SkinDraft.read")(function* (
 });
 
 export function discardDraft(storage: KeyValueStorage | undefined) {
-  try {
-    storage?.removeItem(DRAFT_KEY);
-    return true;
-  } catch {
-    return false;
-  }
+  return Result.isSuccess(
+    Result.try(() => {
+      storage?.removeItem(DRAFT_KEY);
+    }),
+  );
 }

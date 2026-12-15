@@ -1,7 +1,7 @@
-import { Effect, Schema } from "effect";
+import { Effect, Result, Schema } from "effect";
 import { effectTest } from "@/tests/effect-test";
 import assert from "node:assert/strict";
-import { decodePng, encodePng, encodePngSync } from "./png";
+import { decodePng, encodePng, encodePngSync, readPngSize } from "./png";
 
 const any = () => Effect.void;
 
@@ -36,10 +36,10 @@ effectTest(
       ] as const) {
         const pixels = new Uint8ClampedArray(width * height * 4);
         for (let i = 0; i < pixels.length; i++) pixels[i] = (i * 13) % 251;
-        const decoded = yield* decodePng(
+        const png = yield* Effect.fromResult(
           encodePngSync(pixels, width, height),
-          any,
         );
+        const decoded = yield* decodePng(png, any);
         assert.deepEqual(decoded.pixels, pixels);
       }
     }),
@@ -303,5 +303,21 @@ effectTest("short image data and unknown row filters are rejected", () =>
     const png3 = yield* build(1, 1, 8, 3, [0, 0]);
     const error3 = yield* Effect.flip(decodePng(png3, any));
     assert.match(String(error3), /palette/iu);
+  }),
+);
+
+effectTest("size reads and sync encoding report bad input as PngError", () =>
+  Effect.gen(function* () {
+    const png = yield* encodePng(new Uint8ClampedArray(64 * 32 * 4), 64, 32);
+    assert.deepEqual(
+      readPngSize(png),
+      Result.succeed({ width: 64, height: 32 }),
+    );
+    const notPng = readPngSize(new Uint8Array(40));
+    assert.ok(Result.isFailure(notPng));
+    assert.equal(notPng.failure.messageKey, "png.notPng");
+    const short = encodePngSync(new Uint8ClampedArray(3), 1, 1);
+    assert.ok(Result.isFailure(short));
+    assert.equal(short.failure.messageKey, "png.bufferSize");
   }),
 );

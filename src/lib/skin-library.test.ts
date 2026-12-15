@@ -34,9 +34,8 @@ import {
   type SkinContent,
 } from "./skin-library";
 import type { SkinVariant } from "./skin";
-import { required } from "./utils";
 import { memoryStorage, mockFetch } from "@/test/fakes";
-import { legacyDraftJson } from "@/test/skins";
+import { blockedIndexedDb, legacyDraftJson } from "@/test/skins";
 import { effectTest } from "@/tests/effect-test";
 import { toJson } from "@/test/json";
 
@@ -144,16 +143,16 @@ effectTest(
       // The same pixels in another PNG encoding have the same canonical key.
       const document = createTemplate("classic");
       document.pixels.set([1, 2, 3, 255], pixelOffset(8, 8));
-      const other = yield* prepare(
-        new Blob([encodePngSync(document.pixels, 64, 64)]),
+      const otherPng = yield* Effect.fromResult(
+        encodePngSync(document.pixels, 64, 64),
       );
+      const other = yield* prepare(new Blob([otherPng]));
       assert.equal(other.pixelKey, content.pixelKey);
       // HD skins are accepted for upload and keyed by their bytes.
-      const hd = yield* prepare(
-        new Blob([
-          encodePngSync(new Uint8ClampedArray(128 * 128 * 4), 128, 128),
-        ]),
+      const hdPng = yield* Effect.fromResult(
+        encodePngSync(new Uint8ClampedArray(128 * 128 * 4), 128, 128),
       );
+      const hd = yield* prepare(new Blob([hdPng]));
       assert.equal(hd.width, 128);
       assert.equal(hd.pixelKey, `file:${hd.hash}`);
     }),
@@ -164,11 +163,10 @@ effectTest("rejects files that are not skin PNGs or are larger than 5 MB", () =>
     const notPng = yield* failure(prepare(new Blob(["hello"])));
     assert.ok(Schema.is(SkinLibraryError)(notPng));
     assert.equal(notPng.reason, "invalid");
-    const wide = yield* failure(
-      prepare(
-        new Blob([encodePngSync(new Uint8ClampedArray(64 * 16 * 4), 64, 16)]),
-      ),
+    const widePng = yield* Effect.fromResult(
+      encodePngSync(new Uint8ClampedArray(64 * 16 * 4), 64, 16),
     );
+    const wide = yield* failure(prepare(new Blob([widePng])));
     assert.ok(Schema.is(SkinLibraryError)(wide));
     assert.match(wide.message, /64×16/u);
     const large = yield* failure(
@@ -299,9 +297,8 @@ effectTest("save as copy leaves the source byte-identical", () =>
       }),
     );
     const listing = yield* runIn(client, (library) => library.list);
-    const source = required(
+    const source = yield* Effect.fromNullishOr(
       listing.skins.find((entry) => entry.id === skin.id),
-      "find result",
     );
     assert.notEqual(copy.id, skin.id);
     assert.equal(source.revision, skin.revision);
@@ -592,11 +589,7 @@ effectTest("unavailable, newer, and full storage fail with typed errors", () =>
   Effect.gen(function* () {
     const blocked = yield* openClient(
       skinLibraryLayer({
-        factory: {
-          open: () => {
-            throw new DOMException("blocked", "SecurityError");
-          },
-        },
+        factory: blockedIndexedDb,
       }),
     );
     const unavailable = yield* failure(
@@ -604,6 +597,12 @@ effectTest("unavailable, newer, and full storage fail with typed errors", () =>
     );
     assert.ok(Schema.is(SkinLibraryError)(unavailable));
     assert.equal(unavailable.reason, "unavailable");
+    const missing = yield* openClient(skinLibraryLayer({ factory: undefined }));
+    const noDatabase = yield* failure(
+      runIn(missing, (library) => library.list),
+    );
+    assert.ok(Schema.is(SkinLibraryError)(noDatabase));
+    assert.equal(noDatabase.reason, "unavailable");
 
     const { factory, tab } = browser();
     yield* Effect.callback<undefined>((resume) => {
@@ -675,12 +674,11 @@ effectTest("the old editor draft migrates once, even from two tabs", () =>
   Effect.gen(function* () {
     const { tab } = browser();
     const storage = memoryStorage();
-    storage.data.set(DRAFT_KEY, legacyDraft());
+    const draft = yield* legacyDraft();
+    storage.data.set(DRAFT_KEY, draft);
     const second = memoryStorage();
-    second.data.set(
-      DRAFT_KEY,
-      required(storage.data.get(DRAFT_KEY), "get result"),
-    );
+    const stored = yield* Effect.fromNullishOr(storage.data.get(DRAFT_KEY));
+    second.data.set(DRAFT_KEY, stored);
     const client = yield* tab();
     const client2 = yield* tab();
     const [first, other] = yield* Effect.all(
@@ -712,8 +710,8 @@ effectTest(
       const { tab } = browser();
       const client = yield* tab();
       const storage = memoryStorage();
-      const before = legacyDraft("classic");
-      const after = legacyDraft("slim");
+      const before = yield* legacyDraft("classic");
+      const after = yield* legacyDraft("slim");
       storage.setItem(DRAFT_KEY, before);
       const getItem = storage.getItem;
       let changed = false;
@@ -752,7 +750,8 @@ effectTest(
     Effect.gen(function* () {
       const full = browser();
       const storage = memoryStorage();
-      storage.data.set(DRAFT_KEY, legacyDraft());
+      const draft = yield* legacyDraft();
+      storage.data.set(DRAFT_KEY, draft);
       const client = yield* full.tab(quotaFactory(full.factory));
       yield* failure(migrateLegacyDraft(client, storage, recovered)).pipe(
         Effect.asVoid,

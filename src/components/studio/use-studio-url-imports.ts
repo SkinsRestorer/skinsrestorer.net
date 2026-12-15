@@ -98,11 +98,12 @@ export function useStudioUrlImports(options: {
         onOpened?.();
         void analytics.capture("editor_opened", { source: "texture_url" });
       }).pipe(
-        Effect.catch((cause) =>
+        Effect.tapError((cause) =>
           Effect.sync(() => {
             toast.error(t.error(cause));
           }),
         ),
+        Effect.ignore,
       ),
     );
   };

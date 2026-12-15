@@ -1,4 +1,5 @@
 import type { AnyRouter } from "@tanstack/react-router";
+import { Option } from "effect";
 import { localizeHref, type Locale } from "./i18n";
 
 const siteOrigin = "https://skinsrestorer.net";
@@ -22,13 +23,12 @@ export function getLinkTarget(
   const url = new URL(localized, siteOrigin);
   // Browsers read "/\host" as a link to another site.
   if (url.origin !== siteOrigin) return undefined;
-  let hash: string | undefined;
-  try {
-    // The router encodes the fragment itself.
-    hash = url.hash ? decodeURIComponent(url.hash.slice(1)) : undefined;
-  } catch {
-    return undefined;
-  }
+  // The router encodes the fragment itself.
+  const decoded = url.hash
+    ? Option.liftThrowable(decodeURIComponent)(url.hash.slice(1))
+    : Option.some(undefined);
+  if (Option.isNone(decoded)) return undefined;
+  const hash = decoded.value;
   let search: Record<string, unknown> | undefined;
   if (url.search) {
     search = options.parseSearch(url.search);

@@ -175,7 +175,7 @@ const run = (command: EditorCommand, action: () => void, repeat = false) =>
  * library stays visible but inert. The store keeps the skin as RGBA pixels;
  * the PNG codec runs only for drafts, saves, and downloads.
  */
-export function StudioEditor(props: {
+export default function StudioEditor(props: {
   store: SkinEditorStore;
   session: EditorSession;
   /** A new skin from Create skin, saved to the library on Save. */

@@ -1,6 +1,9 @@
 "use client";
 
+import { abortable } from "@/lib/latest-effect";
 import { useEffect, useEffectEvent, useRef } from "react";
+import { Effect } from "effect";
+import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
 import type { SkinVariant } from "@/lib/skin";
 import { cn } from "@/lib/utils";
 
@@ -111,60 +114,64 @@ export function SkinThumbnail(props: {
   const view = props.view ?? "body";
   const currentPng = useEffectEvent(() => props.png);
   const source = props.hash ?? props.png;
+  const decode = useLatestEffect();
   useEffect((): (() => void) | undefined => {
     const target = canvas.current;
     const context = target?.getContext("2d");
     if (!target || !context) return undefined;
-    let active = true;
     context.clearRect(0, 0, target.width, target.height);
-    createImageBitmap(currentPng()).then(
-      (image) => {
-        if (!active) {
-          image.close();
-          return;
-        }
-        const scale = image.width / 64;
-        const legacy = image.height * 2 === image.width;
-        context.imageSmoothingEnabled = false;
-        context.clearRect(0, 0, target.width, target.height);
-        const all =
-          view === "head"
-            ? headParts
-            : view === "bust"
-              ? bustParts(props.variant, legacy)
-              : frontParts(props.variant, legacy);
-        // The hat is the only part drawn from the head's outer layer.
-        const parts =
-          legacy && !legacyHatShows(image)
-            ? all.filter(([sx, sy]) => !(sx === 40 && sy === 8))
-            : all;
-        for (const [sx, sy, w, h, dx, dy, flip] of parts) {
-          context.save();
-          // Mirror around the part's own column range.
-          if (flip) context.setTransform(-1, 0, 0, 1, 2 * dx + w, 0);
-          context.drawImage(
-            image,
-            sx * scale,
-            sy * scale,
-            w * scale,
-            h * scale,
-            dx,
-            dy,
-            w,
-            h,
-          );
-          context.restore();
-        }
-        // The canvas keeps the pixels; free the decoded image now.
-        image.close();
-      },
-      () => {},
-    );
-    return () => {
-      active = false;
+    const draw = (image: ImageBitmap) => {
+      const scale = image.width / 64;
+      const legacy = image.height * 2 === image.width;
+      context.imageSmoothingEnabled = false;
+      context.clearRect(0, 0, target.width, target.height);
+      const all =
+        view === "head"
+          ? headParts
+          : view === "bust"
+            ? bustParts(props.variant, legacy)
+            : frontParts(props.variant, legacy);
+      // The hat is the only part drawn from the head's outer layer.
+      const parts =
+        legacy && !legacyHatShows(image)
+          ? all.filter(([sx, sy]) => !(sx === 40 && sy === 8))
+          : all;
+      for (const [sx, sy, w, h, dx, dy, flip] of parts) {
+        context.save();
+        // Mirror around the part's own column range.
+        if (flip) context.setTransform(-1, 0, 0, 1, 2 * dx + w, 0);
+        context.drawImage(
+          image,
+          sx * scale,
+          sy * scale,
+          w * scale,
+          h * scale,
+          dx,
+          dy,
+          w,
+          h,
+        );
+        context.restore();
+      }
     };
+    // A superseded decode never draws. The canvas keeps the pixels, so the
+    // decoded image is freed right after drawing.
+    decode.run(
+      Effect.acquireUseRelease(
+        abortable(() => createImageBitmap(currentPng())),
+        (image) =>
+          Effect.sync(() => {
+            draw(image);
+          }),
+        (image) =>
+          Effect.sync(() => {
+            image.close();
+          }),
+      ).pipe(Effect.ignore),
+    );
+    return decode.cancel;
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `source` names the PNG content, so a re-read Blob with the same hash does not redraw.
-  }, [source, props.variant, view]);
+  }, [source, props.variant, view, decode]);
   return (
     <canvas
       ref={canvas}

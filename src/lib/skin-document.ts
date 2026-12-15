@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import { MessageError } from "./messages";
 import type { SkinVariant } from "./skin";
 import { decodePng, encodePng, PngError } from "./png";
@@ -73,9 +73,11 @@ function legacyHatVisible(legacy: Uint8ClampedArray) {
  *
  * The mapping follows skinview-utils `convertSkinTo1_8` (MIT, bs-community).
  */
-export function convertLegacySkin(legacy: Uint8ClampedArray) {
+export function convertLegacySkin(
+  legacy: Uint8ClampedArray,
+): Result.Result<Uint8ClampedArray, SkinFileError> {
   if (legacy.length !== SKIN_SIZE * 32 * 4)
-    throw new SkinFileError("errors.legacyDimensions");
+    return Result.fail(new SkinFileError("errors.legacyDimensions"));
   const pixels = emptyPixels();
   pixels.set(legacy);
   const copyMirrored = (
@@ -108,7 +110,7 @@ export function convertLegacySkin(legacy: Uint8ClampedArray) {
   if (!legacyHatVisible(legacy))
     for (let y = 0; y < 16; y++)
       for (let x = 32; x < SKIN_SIZE; x++) pixels[pixelOffset(x, y) + 3] = 0;
-  return pixels;
+  return Result.succeed(pixels);
 }
 
 /**
@@ -126,9 +128,15 @@ interface ImportedSkin {
   readonly legacy: boolean;
 }
 
-export function validateEditorSkinSize(width: number, height: number) {
-  if (width === SKIN_SIZE && (height === SKIN_SIZE || height === 32)) return;
-  throw new SkinFileError("errors.editorDimensions", { width, height });
+export function validateEditorSkinSize(
+  width: number,
+  height: number,
+): Result.Result<void, SkinFileError> {
+  if (width === SKIN_SIZE && (height === SKIN_SIZE || height === 32))
+    return Result.void;
+  return Result.fail(
+    new SkinFileError("errors.editorDimensions", { width, height }),
+  );
 }
 
 function skinFileError(cause: unknown) {
@@ -145,15 +153,12 @@ export const importSkinPng = Effect.fn("Skin.importPng")(function* (
   if (bytes.byteLength > MAX_SKIN_FILE_BYTES)
     return yield* new SkinFileError("common.fileLargerThan5Mb");
   const decoded = yield* decodePng(bytes, (width, height) =>
-    Effect.try({
-      try: () => {
-        validateEditorSkinSize(width, height);
-      },
-      catch: skinFileError,
-    }),
+    Effect.fromResult(validateEditorSkinSize(width, height)),
   ).pipe(Effect.mapError(skinFileError));
   const legacy = decoded.height === 32;
-  const pixels = legacy ? convertLegacySkin(decoded.pixels) : decoded.pixels;
+  const pixels = legacy
+    ? yield* Effect.fromResult(convertLegacySkin(decoded.pixels))
+    : decoded.pixels;
   const imported: ImportedSkin = {
     document: { pixels, variant: detectVariantFromPixels(pixels) },
     legacy,

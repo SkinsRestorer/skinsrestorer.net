@@ -15,6 +15,7 @@
     "effecttsgo"
   ],
   "jsPlugins": [
+    "./lint/effect-native.mjs",
     {
       "name": "tanstack-router",
       "specifier": "@tanstack/eslint-plugin-router"
@@ -51,6 +52,9 @@
     }
   },
   "rules": {
+    "effect-native/no-throw": "error",
+    "effect-native/no-try": "error",
+    "effect-native/no-promise-chain": "error",
     // Disabled or configured rules.
     "eslint/no-duplicate-imports": [
       "error",

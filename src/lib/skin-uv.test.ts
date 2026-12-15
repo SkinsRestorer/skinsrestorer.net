@@ -10,7 +10,6 @@ import {
   type SkinFace,
 } from "./skin-regions";
 import { hitToPixel } from "./skin-uv";
-import { required } from "./utils";
 
 // `instanceof Mesh` narrows to Mesh<any, any, any>. This guard keeps the defaults.
 function isMesh(object: Object3D): object is Mesh {
@@ -38,12 +37,12 @@ function model(variant: SkinVariant) {
   return skin;
 }
 
-/** Cast a ray at a point on one side of a mesh, from outside the model. */
 /** Drop the region so a hit compares by its pixel coordinates only. */
 function pixelOf({ x, y }: { x: number; y: number }) {
   return { x, y };
 }
 
+/** Cast a ray at a point on one side of a mesh, from outside the model. */
 function castAt(mesh: Mesh, outward: Vector3, point: Vector3) {
   const origin = point.clone().addScaledVector(outward, 100);
   const ray = new Raycaster(origin, outward.clone().negate());
@@ -91,45 +90,29 @@ test("3D hits keep the texture orientation of the face", () => {
   const head = asMesh(skin.head.innerLayer);
   // The front faces +z. The player's right side is at -x, which is the first
   // texture column of the front face.
-  const front = required(
-    castAt(head, directions.front, new Vector3(-3.5, 7.5, 4)),
-    "front hit",
+  const front = castAt(head, directions.front, new Vector3(-3.5, 7.5, 4));
+  assert.ok(front?.faceIndex != null && front.uv, "Missing front hit");
+  const frontPixel = hitToPixel(
+    "classic",
+    "head",
+    "base",
+    front.faceIndex,
+    front.uv,
   );
-  assert.deepEqual(
-    pixelOf(
-      required(
-        hitToPixel(
-          "classic",
-          "head",
-          "base",
-          required(front.faceIndex, "front.faceIndex"),
-          required(front.uv, "front.uv"),
-        ),
-        "hitToPixel result",
-      ),
-    ),
-    { x: 8, y: 8 },
-  );
+  assert.ok(frontPixel, "Missing front pixel");
+  assert.deepEqual(pixelOf(frontPixel), { x: 8, y: 8 });
   // On the left side (+x), the column next to the front is the first column.
-  const left = required(
-    castAt(head, directions.left, new Vector3(4, 7.5, 3.5)),
-    "left hit",
+  const left = castAt(head, directions.left, new Vector3(4, 7.5, 3.5));
+  assert.ok(left?.faceIndex != null && left.uv, "Missing left hit");
+  const leftPixel = hitToPixel(
+    "classic",
+    "head",
+    "base",
+    left.faceIndex,
+    left.uv,
   );
-  assert.deepEqual(
-    pixelOf(
-      required(
-        hitToPixel(
-          "classic",
-          "head",
-          "base",
-          required(left.faceIndex, "left.faceIndex"),
-          required(left.uv, "left.uv"),
-        ),
-        "hitToPixel result",
-      ),
-    ),
-    { x: 16, y: 8 },
-  );
+  assert.ok(leftPixel, "Missing left pixel");
+  assert.deepEqual(pixelOf(leftPixel), { x: 16, y: 8 });
   // A hit exactly on an edge stays on the face that was hit.
   const edge = hitToPixel("classic", "head", "base", 8, {
     x: 16 / 64,
@@ -183,36 +166,34 @@ for (const variant of ["classic", "slim"] as const) {
                 box.min[across] + ((i + 0.5) / region.width) * size[across];
               point[down] =
                 box.min[down] + ((j + 0.5) / region.height) * size[down];
-              const hit = required(castAt(mesh, outward, point), "ray hit");
-              const source = required(
-                hitToPixel(
-                  variant,
-                  part,
-                  layer,
-                  required(hit.faceIndex, "hit.faceIndex"),
-                  required(hit.uv, "hit.uv"),
-                ),
-                "hitToPixel result",
+              const hit = castAt(mesh, outward, point);
+              assert.ok(hit?.faceIndex != null && hit.uv, "Missing ray hit");
+              const source = hitToPixel(
+                variant,
+                part,
+                layer,
+                hit.faceIndex,
+                hit.uv,
               );
+              assert.ok(source != null, "Missing hitToPixel result");
               covered.add(source.y * 64 + source.x);
-              const reflected = required(
-                castAt(
-                  other,
-                  outward.clone().multiply(mirror),
-                  point.clone().multiply(mirror),
-                ),
-                "reflected hit",
+              const reflected = castAt(
+                other,
+                outward.clone().multiply(mirror),
+                point.clone().multiply(mirror),
               );
-              const target = required(
-                hitToPixel(
-                  variant,
-                  counterpart[part],
-                  layer,
-                  required(reflected.faceIndex, "reflected.faceIndex"),
-                  required(reflected.uv, "reflected.uv"),
-                ),
-                "hitToPixel result",
+              assert.ok(
+                reflected?.faceIndex != null && reflected.uv,
+                "Missing reflected hit",
               );
+              const target = hitToPixel(
+                variant,
+                counterpart[part],
+                layer,
+                reflected.faceIndex,
+                reflected.uv,
+              );
+              assert.ok(target != null, "Missing hitToPixel result");
               assert.deepEqual(
                 mirrorPixel(variant, source.x, source.y),
                 { x: target.x, y: target.y },

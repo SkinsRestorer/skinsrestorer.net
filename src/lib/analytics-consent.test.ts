@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { blockedStorage } from "@/test/fakes";
 import {
   CONSENT_STORAGE_KEY,
   consentBannerState,
@@ -28,17 +29,9 @@ test("stored values follow the yes and no values PostHog writes", () => {
 });
 
 test("blocked storage counts as no choice and writes do not throw", () => {
-  const blocked = {
-    getItem: () => {
-      throw new Error("SecurityError");
-    },
-    setItem: () => {
-      throw new Error("SecurityError");
-    },
-  };
-  assert.equal(readConsent(blocked), "pending");
+  assert.equal(readConsent(blockedStorage), "pending");
   assert.equal(readConsent(undefined), "pending");
-  writeConsent(blocked, "granted");
+  writeConsent(blockedStorage, "granted");
 });
 
 test("a choice is stored in the format PostHog reads", () => {

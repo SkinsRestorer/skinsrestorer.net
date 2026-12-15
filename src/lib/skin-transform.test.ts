@@ -16,7 +16,6 @@ import {
   type SkinPart,
 } from "./skin-regions";
 import { convertArms, transformPart } from "./skin-transform";
-import { required } from "./utils";
 
 // `instanceof Mesh` narrows to Mesh<any, any, any>. This guard keeps the defaults.
 function isMesh(object: Object3D): object is Mesh {
@@ -62,7 +61,8 @@ function surfaces(variant: SkinVariant) {
       );
       const center = new Box3().setFromObject(mesh).getCenter(new Vector3());
       const geometry = mesh.geometry;
-      const index = required(geometry.index, "mesh index");
+      const index = geometry.index;
+      assert.ok(index != null, "Missing mesh index");
       const positions = geometry.getAttribute("position");
       const uvs = geometry.getAttribute("uv");
       const normals = geometry.getAttribute("normal");
@@ -122,9 +122,12 @@ function addressed() {
     pixels.set([i % 256, Math.floor(i / 256), 77, 255], i * 4);
   return pixels;
 }
-const sourceOf = (pixels: Uint8ClampedArray, i: number) =>
-  required(pixels[i * 4], "low byte") +
-  256 * required(pixels[i * 4 + 1], "high byte");
+function sourceOf(pixels: Uint8ClampedArray, i: number) {
+  const low = pixels[i * 4];
+  const high = pixels[i * 4 + 1];
+  assert.ok(low !== undefined && high !== undefined, "Missing source bytes");
+  return low + 256 * high;
+}
 
 function convert(
   pixels: Uint8ClampedArray,
@@ -168,10 +171,8 @@ test("narrowing keeps the inner columns in place on the 3D model", () => {
   const output = convert(addressed(), "classic", "slim");
   for (const [index, target] of geometry.slim) {
     if (!isArm(target.part) || target.layer !== "base") continue;
-    const source = required(
-      geometry.classic.get(sourceOf(output, index)),
-      "source pixel",
-    );
+    const source = geometry.classic.get(sourceOf(output, index));
+    assert.ok(source != null, "Missing source pixel");
     // Pixels in the inner half of a wide face keep their exact position.
     const fromBody = Math.abs(target.point.x) - 4;
     if (Math.abs(target.normal.x) < 0.5 && fromBody < 2)
@@ -270,11 +271,14 @@ for (const variant of ["classic", "slim"] as const) {
     const map = geometry[variant];
     let count = 0;
     for (const [index, surface] of map) {
-      const to = required(
-        flipPixel(variant, index % SKIN_SIZE, Math.floor(index / SKIN_SIZE)),
-        "flipped pixel",
+      const to = flipPixel(
+        variant,
+        index % SKIN_SIZE,
+        Math.floor(index / SKIN_SIZE),
       );
-      const target = required(map.get(to.y * SKIN_SIZE + to.x), "target pixel");
+      assert.ok(to != null, "Missing flipped pixel");
+      const target = map.get(to.y * SKIN_SIZE + to.x);
+      assert.ok(target != null, "Missing target pixel");
       assert.equal(target.part, surface.part);
       assert.equal(target.layer, surface.layer);
       const reflected = surface.point.clone();
@@ -299,7 +303,8 @@ for (const variant of ["classic", "slim"] as const) {
         continue;
       }
       assert.ok(to);
-      const target = required(map.get(to.y * SKIN_SIZE + to.x), "target pixel");
+      const target = map.get(to.y * SKIN_SIZE + to.x);
+      assert.ok(target != null, "Missing target pixel");
       assert.notEqual(target.part, surface.part);
       assert.equal(target.layer, surface.layer);
       assert.ok(target.normal.equals(surface.normal));
@@ -346,7 +351,8 @@ test("flip and copy change only the active layer of the target and keep alpha", 
     const pick = (pixels: Uint8ClampedArray) =>
       Array.from(pixels.subarray(i * 4, i * 4 + 4));
     if (region?.part === "leftArm" && region.layer === "outer") {
-      const from = required(flipPixel("classic", x, y), "flipped pixel");
+      const from = flipPixel("classic", x, y);
+      assert.ok(from != null, "Missing flipped pixel");
       const j = from.y * SKIN_SIZE + from.x;
       assert.deepEqual(
         pick(flipped),
@@ -354,7 +360,8 @@ test("flip and copy change only the active layer of the target and keep alpha", 
       );
     } else assert.deepEqual(pick(flipped), pick(original), `flip changed ${i}`);
     if (region?.part === "leftLeg" && region.layer === "base") {
-      const from = required(pairedPixel("classic", x, y), "paired pixel");
+      const from = pairedPixel("classic", x, y);
+      assert.ok(from != null, "Missing paired pixel");
       const j = from.y * SKIN_SIZE + from.x;
       assert.deepEqual(
         pick(copied),

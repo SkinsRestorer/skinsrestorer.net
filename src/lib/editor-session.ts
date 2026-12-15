@@ -122,11 +122,19 @@ interface EditorSessionOptions {
 }
 
 function browserLocks(): SessionLocks | undefined {
-  try {
-    return typeof navigator === "undefined" ? undefined : navigator.locks;
-  } catch {
-    return undefined;
-  }
+  return Result.getOrUndefined(
+    Result.try(() =>
+      typeof navigator === "undefined" ? undefined : navigator.locks,
+    ),
+  );
+}
+
+/** A held session lock. */
+interface SessionLock {
+  /** Let the lock go. */
+  readonly release: () => void;
+  /** Ends once the lock is free, so other editors can see the session's draft. */
+  readonly free: Effect.Effect<void>;
 }
 
 /**
@@ -155,11 +163,8 @@ export class EditorSession {
   /** The library failed to open, so saves return the PNG only. */
   private unavailable = false;
   private readonly locks: SessionLocks | undefined;
-  /**
-   * Releases the lock of the current session id. The promise ends once the
-   * lock is free, so other editors can see the session's draft.
-   */
-  private releaseLock: (() => Promise<void>) | undefined;
+  /** The lock of the current session id. */
+  private currentLock: SessionLock | undefined;
   /** Someone shows the recovery list, so it follows released sessions. */
   private recoveryShown = false;
   private disposed = false;
@@ -291,9 +296,9 @@ export class EditorSession {
    * back under its old id.
    */
   private releaseAfterWrites() {
-    const release = this.releaseLock;
-    this.releaseLock = undefined;
-    if (!release) return;
+    const lock = this.currentLock;
+    this.currentLock = undefined;
+    if (!lock) return;
     const writing = [...this.writing];
     this.background.run(
       Effect.gen({ self: this }, function* () {
@@ -303,7 +308,8 @@ export class EditorSession {
           concurrency: "unbounded",
           discard: true,
         });
-        yield* Effect.promise(release);
+        yield* Effect.sync(lock.release);
+        yield* lock.free;
         // The released session's draft, for example one kept on close, can
         // now be offered here too.
         if (this.recoveryShown && !this.disposed) yield* this.readRecovery();
@@ -321,7 +327,7 @@ export class EditorSession {
    */
   private claim(id: string, lock = this.lock(id)) {
     this.releaseAfterWrites();
-    this.releaseLock = lock;
+    this.currentLock = lock;
     return id;
   }
 
@@ -329,7 +335,7 @@ export class EditorSession {
    * Request the lock of a session id. The result releases it and ends once
    * the lock is free.
    */
-  private lock(id: string): (() => Promise<void>) | undefined {
+  private lock(id: string): SessionLock | undefined {
     const locks = this.locks;
     if (!locks) return undefined;
     let release!: () => void;
@@ -337,14 +343,17 @@ export class EditorSession {
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
-    // The request ends after the callback's promise ends and the lock is free.
-    const requested = locks
-      .request(`${SESSION_LOCK}${id}`, () => held)
-      .catch(() => {});
-    return () => {
-      release();
-      return requested;
-    };
+    // The request ends after the callback's promise ends and the lock is
+    // free. A request that fails holds nothing. It starts now, so the lock
+    // is held before the caller moves a draft to this id.
+    const free = Deferred.makeUnsafe<undefined>();
+    this.background.run(
+      abortable(() => locks.request(`${SESSION_LOCK}${id}`, () => held)).pipe(
+        Effect.ignore,
+        Effect.ensuring(Deferred.succeed(free, undefined)),
+      ),
+    );
+    return { release, free: Deferred.await(free) };
   }
 
   /** Session ids that an open editor in any tab owns. */
@@ -404,7 +413,7 @@ export class EditorSession {
     document: SkinDocument,
     target: EditTarget,
     options: { readonly sessionId?: string; readonly base?: SkinDocument },
-    lock: (() => Promise<void>) | undefined,
+    lock: SessionLock | undefined,
   ) {
     this.cancelAutosave();
     this.generation++;
@@ -532,7 +541,7 @@ export class EditorSession {
       // Hold the new id before the draft moves to it, so other tabs never
       // offer the moved draft while this editor takes it.
       const lock = this.lock(sessionId);
-      const unlock = () => void lock?.();
+      const unlock = () => lock?.release();
       const skinId = owner;
       const moved = yield* this.enqueue(
         Effect.gen({ self: this }, function* () {
@@ -682,11 +691,13 @@ export class EditorSession {
     const { sessionId, target } = this.state;
     const document = this.store.document();
     const png = encodePngSync(document.pixels, SKIN_SIZE, SKIN_SIZE);
+    // A document always holds 64×64 pixels, so encoding cannot fail.
+    if (Result.isFailure(png)) return Effect.die(png.failure);
     return this.writeDraft(library, {
       sessionId,
       target,
       variant: document.variant,
-      png,
+      png: png.success,
       write: ++this.writes,
     });
   }

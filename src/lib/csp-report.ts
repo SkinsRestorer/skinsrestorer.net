@@ -30,15 +30,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+const parseUrl = Option.liftThrowable((value: string) => new URL(value));
+
 /** Keep the origin and path of a URL; drop its query, fragment, and user info. */
 function stripUrl(value: string): string {
   if (!/^[a-z][a-z\d+.-]*:\/\//iu.test(value)) return value;
-  try {
-    const url = new URL(value);
-    return `${url.origin}${url.pathname}`;
-  } catch {
-    return value;
-  }
+  return parseUrl(value).pipe(
+    Option.map((url) => `${url.origin}${url.pathname}`),
+    Option.getOrElse(() => value),
+  );
 }
 
 function sanitize(value: unknown): unknown {

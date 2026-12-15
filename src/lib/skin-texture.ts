@@ -1,6 +1,6 @@
 import { errorFields, messageFields } from "./messages";
 import { messageKeySchema, messageValuesSchema } from "./messages/schema";
-import { Effect, Semaphore, Schema } from "effect";
+import { Effect, Result, Semaphore, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { readHttpBytes } from "./effect-http";
 import { readPngSize } from "./png";
@@ -29,23 +29,30 @@ const hashPattern = /^[0-9a-f]{32,64}$/iu;
  * Accept a texture hash or a textures.minecraft.net texture URL. Every other
  * host is rejected, because only Mojang's texture server is trusted here.
  */
-export function parseTextureReference(input: string): {
-  readonly hash: string;
-  readonly url: string;
-} {
+export function parseTextureReference(input: string): Result.Result<
+  {
+    readonly hash: string;
+    readonly url: string;
+  },
+  TextureImportError
+> {
   const value = input.trim();
   if (hashPattern.test(value)) {
     const hash = value.toLowerCase();
-    return { hash, url: `https://${TEXTURE_HOST}/texture/${hash}` };
-  }
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw TextureImportError.make({
-      ...messageFields("texture.enterTextureHashHttpsTexturesMinecraftNet"),
+    return Result.succeed({
+      hash,
+      url: `https://${TEXTURE_HOST}/texture/${hash}`,
     });
   }
+  // `URL.parse` is missing in Chrome 109, the last Windows 7 release.
+  const parsed = Result.try(() => new URL(value));
+  if (Result.isFailure(parsed))
+    return Result.fail(
+      TextureImportError.make({
+        ...messageFields("texture.enterTextureHashHttpsTexturesMinecraftNet"),
+      }),
+    );
+  const url = parsed.success;
   if (
     (url.protocol !== "https:" && url.protocol !== "http:") ||
     url.hostname.toLowerCase() !== TEXTURE_HOST ||
@@ -53,33 +60,33 @@ export function parseTextureReference(input: string): {
     url.username !== "" ||
     url.password !== ""
   )
-    throw TextureImportError.make({
-      ...messageFields("common.onlyTexturesMinecraftNetTextureUrlsCan"),
-    });
+    return Result.fail(
+      TextureImportError.make({
+        ...messageFields("common.onlyTexturesMinecraftNetTextureUrlsCan"),
+      }),
+    );
   const match = /^\/texture\/([0-9a-f]{32,64})$/iu.exec(url.pathname);
   if (!match || url.search !== "" || url.hash !== "")
-    throw TextureImportError.make({
-      ...messageFields("common.texturesMinecraftNetUrlDoesNotPoint"),
-    });
+    return Result.fail(
+      TextureImportError.make({
+        ...messageFields("common.texturesMinecraftNetUrlDoesNotPoint"),
+      }),
+    );
   const [, digits = ""] = match;
   const hash = digits.toLowerCase();
-  return { hash, url: `https://${TEXTURE_HOST}/texture/${hash}` };
+  return Result.succeed({
+    hash,
+    url: `https://${TEXTURE_HOST}/texture/${hash}`,
+  });
 }
 
 /** Download trusted texture bytes. Redirects are refused. */
 const downloadTextureEffect = Effect.fn("Skin.downloadTexture")(function* (
   reference: string,
 ) {
-  const { hash, url } = yield* Effect.try({
-    try: () => parseTextureReference(reference),
-    catch: (cause) =>
-      Schema.is(TextureImportError)(cause)
-        ? cause
-        : TextureImportError.make({
-            ...messageFields("texture.invalidTexture"),
-            cause,
-          }),
-  });
+  const { hash, url } = yield* Effect.fromResult(
+    parseTextureReference(reference),
+  );
   const response = yield* readHttpBytes(url, {
     timeoutMs: 15_000,
     maxBytes: MAX_SKIN_FILE_BYTES,
@@ -144,17 +151,18 @@ export const loadTexturePreviewEffect = Effect.fn("Skin.loadTexturePreview")(
     const { bytes } = yield* previewPermits.withPermits(1)(
       downloadTextureEffect(reference),
     );
-    yield* Effect.try({
-      try: () => {
-        const { width, height } = readPngSize(bytes);
-        validateEditorSkinSize(width, height);
-      },
-      catch: (cause) =>
+    yield* readPngSize(bytes).pipe(
+      Result.flatMap(({ width, height }) =>
+        validateEditorSkinSize(width, height),
+      ),
+      Result.mapError((cause) =>
         TextureImportError.make({
           ...errorFields(cause, "texture.textureNotValidSkinPng"),
           cause,
         }),
-    });
+      ),
+      Effect.fromResult,
+    );
     return new Blob([bytes], { type: "image/png" });
   },
 );

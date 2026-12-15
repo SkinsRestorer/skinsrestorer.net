@@ -69,7 +69,7 @@ import {
 import { SkinEditorStore } from "@/lib/skin-editor-store";
 import { browserLibrary, withLibrary } from "@/lib/skin-library-client";
 import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
-import { abortable } from "@/lib/latest-effect";
+import { abortable, rejectionCause } from "@/lib/latest-effect";
 import { prepareSkinContent, type StoredSkin } from "@/lib/skin-library";
 import { galleryPermalink, type GallerySkin } from "@/lib/skin-gallery";
 import {
@@ -99,11 +99,7 @@ import { useStudioUrlImports } from "./use-studio-url-imports";
 
 // The editor brings in three.js. Load it after hydration so the upload
 // form works sooner.
-const StudioEditor = lazy(() =>
-  import("./studio-editor").then((module) => ({
-    default: module.StudioEditor,
-  })),
-);
+const StudioEditor = lazy(() => import("./studio-editor"));
 
 /**
  * Fetch the 3D view once the page is idle, so it is ready when someone
@@ -111,24 +107,26 @@ const StudioEditor = lazy(() =>
  * is retried when the view renders.
  */
 function usePrefetchSkinView() {
-  const fallback = useLatestEffect();
+  const load = useLatestEffect();
   useEffect(() => {
-    const prefetch = () => {
-      loadSkinView().catch(() => {});
-    };
+    const prefetch = abortable(loadSkinView).pipe(Effect.ignore);
     if (typeof globalThis.requestIdleCallback === "function") {
-      const id = globalThis.requestIdleCallback(prefetch, { timeout: 10_000 });
+      const id = globalThis.requestIdleCallback(
+        () => {
+          load.run(prefetch);
+        },
+        { timeout: 10_000 },
+      );
       return () => {
         globalThis.cancelIdleCallback(id);
+        load.cancel();
       };
     }
-    fallback.run(
-      Effect.sleep("2 seconds").pipe(Effect.andThen(Effect.sync(prefetch))),
-    );
+    load.run(Effect.sleep("2 seconds").pipe(Effect.andThen(prefetch)));
     return () => {
-      fallback.cancel();
+      load.cancel();
     };
-  }, [fallback]);
+  }, [load]);
 }
 
 const intro: Record<
@@ -334,7 +332,8 @@ export function SkinStudio(props: {
   };
   const openSkinFile = (file: File) => {
     skinFileRead.run(
-      abortable(() => file.text().then(readSkinFileTexture)).pipe(
+      abortable(() => file.text()).pipe(
+        Effect.flatMap((text) => Effect.fromResult(readSkinFileTexture(text))),
         Effect.match({
           onSuccess: ({ url: texture, legacy }) => {
             dropSkinReference();
@@ -349,9 +348,9 @@ export function SkinStudio(props: {
                 });
             });
           },
-          onFailure: ({ cause }) => {
+          onFailure: (error) => {
             toast.error(t("studio.skinFileCouldNotOpen"), {
-              description: `${t.error(cause)} ${t("studio.skinFileHint")}`,
+              description: `${t.error(rejectionCause(error))} ${t("studio.skinFileHint")}`,
             });
           },
         }),

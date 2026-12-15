@@ -8,7 +8,6 @@ import {
   latestReleaseEffect,
   sharedLatestReleaseEffect,
 } from "./releases";
-import { required } from "./utils";
 import type { SharedCache } from "./worker-cache";
 
 const run = (fetcher: HttpFetch) =>
@@ -49,7 +48,7 @@ effectTest(
         requests.push(new Headers(init?.headers));
         return Promise.resolve(Response.json({}, { status: 403 }));
       });
-      const headers = required(requests[0], "release request");
+      const headers = yield* Effect.fromNullishOr(requests[0]);
       assert.equal(headers.get("User-Agent"), "skinsrestorer.net");
       assert.equal(headers.get("Accept"), "application/vnd.github+json");
     }),
@@ -114,7 +113,9 @@ effectTest(
           withFetch({
             fetch: () => {
               requests++;
-              return Promise.resolve(required(responses.shift(), "response"));
+              const next = responses.shift();
+              assert.ok(next, "Missing response");
+              return Promise.resolve(next);
             },
           }),
         );
@@ -124,12 +125,8 @@ effectTest(
       assert.equal(stored.size, 0);
       const release3 = yield* read();
       assert.equal(release3?.tag_name, "1.0.0");
-      assert.equal(
-        required(stored.values().next().value, "stored").headers.get(
-          "Cache-Control",
-        ),
-        "public, max-age=120",
-      );
+      const cached = yield* Effect.fromNullishOr(stored.values().next().value);
+      assert.equal(cached.headers.get("Cache-Control"), "public, max-age=120");
       const release4 = yield* read();
       assert.equal(release4?.tag_name, "1.0.0");
       assert.equal(requests, 2);

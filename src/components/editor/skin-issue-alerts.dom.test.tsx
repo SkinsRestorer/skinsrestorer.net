@@ -51,7 +51,7 @@ function button(container: HTMLElement, name: string) {
   return match;
 }
 
-test("fixing an alert moves focus to the next alert's first action", () => {
+test("fixing an alert moves focus to the next alert's first action", (t) => {
   let allFixed = 0;
   const view = render(
     <Harness
@@ -61,23 +61,22 @@ test("fixing an alert moves focus to the next alert's first action", () => {
       }}
     />,
   );
-  try {
-    const makeOpaque = button(view.container, "Make opaque");
-    makeOpaque.focus();
-    click(makeOpaque);
-
-    assert.equal(makeOpaque.isConnected, false);
-    assert.equal(
-      document.activeElement,
-      button(view.container, "Clear unused areas"),
-    );
-    assert.equal(allFixed, 0);
-  } finally {
+  t.after(() => {
     view.unmount();
-  }
+  });
+  const makeOpaque = button(view.container, "Make opaque");
+  makeOpaque.focus();
+  click(makeOpaque);
+
+  assert.equal(makeOpaque.isConnected, false);
+  assert.equal(
+    document.activeElement,
+    button(view.container, "Clear unused areas"),
+  );
+  assert.equal(allFixed, 0);
 });
 
-test("fixing the last alert hands focus to the owner", () => {
+test("fixing the last alert hands focus to the owner", (t) => {
   let allFixed = 0;
   const view = render(
     <Harness
@@ -87,31 +86,29 @@ test("fixing the last alert hands focus to the owner", () => {
       }}
     />,
   );
-  try {
-    const clear = button(view.container, "Clear unused areas");
-    clear.focus();
-    click(clear);
-
-    assert.equal(view.container.querySelector("ul"), null);
-    assert.equal(allFixed, 1);
-  } finally {
+  t.after(() => {
     view.unmount();
-  }
+  });
+  const clear = button(view.container, "Clear unused areas");
+  clear.focus();
+  click(clear);
+
+  assert.equal(view.container.querySelector("ul"), null);
+  assert.equal(allFixed, 1);
 });
 
-test("a fix leaves focus alone when the user moved it elsewhere", () => {
+test("a fix leaves focus alone when the user moved it elsewhere", (t) => {
   const outside = document.createElement("input");
   document.body.insertAdjacentElement("beforeend", outside);
   const view = render(<Harness initial={twoIssues()} onAllFixed={noop} />);
-  try {
-    const makeOpaque = button(view.container, "Make opaque");
-    // A pointer click does not have to focus the button first.
-    outside.focus();
-    click(makeOpaque);
-
-    assert.equal(document.activeElement, outside);
-  } finally {
+  t.after(() => {
     view.unmount();
     outside.remove();
-  }
+  });
+  const makeOpaque = button(view.container, "Make opaque");
+  // A pointer click does not have to focus the button first.
+  outside.focus();
+  click(makeOpaque);
+
+  assert.equal(document.activeElement, outside);
 });

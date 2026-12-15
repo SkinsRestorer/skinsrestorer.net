@@ -1,6 +1,8 @@
 {
   // Effect migration policy v1. The standard lint pass still runs with the full project config.
   "plugins": ["eslint", "effecttsgo"],
+  // effect-native: throw and try bypass typed errors (see the plugin header).
+  "jsPlugins": ["./lint/effect-native.mjs"],
   // Keep unrelated built-in diagnostics out of the per-file Effect counts.
   "categories": {
     "correctness": "off"
@@ -37,6 +39,10 @@
     "**/*.cjs"
   ],
   "rules": {
+    // Fail with tagged errors and use Effect.try/tryPromise/ensuring instead of throw and try.
+    "effect-native/no-throw": "error",
+    "effect-native/no-try": "error",
+    "effect-native/no-promise-chain": "error",
     // Keep this off. The rule protects published libraries whose users would inherit unstable Effect
     // modules. This repository is an application that pins its Effect version, so effect/http,
     // platform services and atoms are fine to use.

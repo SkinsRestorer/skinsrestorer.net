@@ -286,11 +286,16 @@ export class SkinSelectionStore {
           failed: fail,
         });
       }).pipe(
-        Effect.catch((error) =>
-          Effect.sync(() => {
-            fail(error._tag === "PromiseRejection" ? error.cause : error);
-          }),
-        ),
+        Effect.catchTags({
+          PromiseRejection: (error) =>
+            Effect.sync(() => {
+              fail(error.cause);
+            }),
+          SkinImageError: (error) =>
+            Effect.sync(() => {
+              fail(error);
+            }),
+        }),
       ),
     );
   }
@@ -493,11 +498,7 @@ export function selectionEditable(selection: SelectedSkin | null) {
 }
 
 function pngSize(bytes: Uint8Array) {
-  try {
-    return readPngSize(bytes);
-  } catch {
-    return {};
-  }
+  return Result.getOrElse(readPngSize(bytes), () => ({}));
 }
 
 /** Everything a generation result depends on. */

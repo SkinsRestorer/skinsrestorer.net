@@ -10,7 +10,7 @@ import { releaseSkinViewer } from "@/lib/release-skin-viewer";
 import { ensureHttpsTextureUrl } from "@/lib/textures";
 import { useT } from "@/lib/i18n-react";
 import { cn } from "@/lib/utils";
-import { Effect, Number } from "effect";
+import { Effect, Number, Result } from "effect";
 
 const FRONT = -0.5;
 const BACK = Math.PI + 0.5;
@@ -20,7 +20,7 @@ const BACK = Math.PI + 0.5;
  * turn it. Choosing a cape turns the model to show its back. Without WebGL,
  * or while the context is lost, it shows `fallback` instead.
  */
-export function SkinView(props: {
+export default function SkinView(props: {
   skinUrl: string | null;
   capeUrl?: string | undefined;
   variant: SkinVariant;
@@ -52,22 +52,24 @@ export function SkinView(props: {
     const canvas = canvasRef.current;
     const frame = frameRef.current;
     if (!canvas || !frame) return undefined;
-    let current: SkinViewer;
-    try {
-      current = new SkinViewer({
-        canvas,
-        width: frame.clientWidth || 300,
-        height: frame.clientHeight || 360,
-        zoom: 0.85,
-        enableControls: true,
-        // The loop starts only when the idle animation can be seen.
-        renderPaused: true,
-      });
-    } catch {
-      // oxlint-disable-next-line react-hooks-js/set-state-in-effect -- Report failure to initialize the external WebGL viewer.
+    // The viewer throws when the browser has no WebGL.
+    const created = Result.try(
+      () =>
+        new SkinViewer({
+          canvas,
+          width: frame.clientWidth || 300,
+          height: frame.clientHeight || 360,
+          zoom: 0.85,
+          enableControls: true,
+          // The loop starts only when the idle animation can be seen.
+          renderPaused: true,
+        }),
+    );
+    if (Result.isFailure(created)) {
       setNoWebGl(true);
       return undefined;
     }
+    const current = created.success;
     current.controls.enablePan = false;
     current.controls.enableZoom = false;
     current.playerWrapper.rotation.y = FRONT;

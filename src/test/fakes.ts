@@ -53,6 +53,7 @@ export function memoryStorage(
 }
 
 function blocked(): never {
+  // oxlint-disable-next-line effect-native/no-throw -- Fakes the Web Storage API, which throws a SecurityError when the browser blocks storage.
   throw new DOMException("The operation is insecure.", "SecurityError");
 }
 
@@ -81,7 +82,13 @@ export function mockFetch(
     (input: RequestInfo | URL, init?: RequestInit) => {
       const url = input instanceof Request ? input.url : input.toString();
       calls.push({ url, init });
-      return Promise.resolve().then(() => respond(url, init));
+      return toPromise(
+        Effect.promise(() => Promise.resolve()).pipe(
+          Effect.andThen(
+            Effect.promise(() => Promise.resolve(respond(url, init))),
+          ),
+        ),
+      );
     },
     { preconnect: original.preconnect },
   );
@@ -92,6 +99,18 @@ export function mockFetch(
     },
   };
 }
+
+/** `mockFetch` for the rest of the test's scope. The scope restores `fetch`. */
+export const scopedMockFetch = (
+  respond: (url: string, init?: RequestInit) => Response | Promise<Response>,
+) =>
+  Effect.acquireRelease(
+    Effect.sync(() => mockFetch(respond)),
+    (network) =>
+      Effect.sync(() => {
+        network.restore();
+      }),
+  );
 
 /** The fetch call signature that `FetchHttpClient` uses. */
 export type HttpFetch = (

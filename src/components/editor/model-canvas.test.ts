@@ -5,7 +5,6 @@ import { SkinEditorStore } from "@/lib/skin-editor-store";
 import { allPartsVisible, defaultBrush, toolFootprint } from "@/lib/skin-paint";
 import { SKIN_SIZE } from "@/lib/skin-regions";
 import { copyFlipped, paintOverlay } from "./model-overlay";
-import { required } from "../../lib/utils";
 
 // Rows are flipped in the GPU copy.
 const at = (x: number, y: number) => ((SKIN_SIZE - 1 - y) * SKIN_SIZE + x) * 4;
@@ -15,24 +14,22 @@ test("the hover footprint changes only the GPU copy, never the document", () => 
   store.load(createTemplate("classic"));
   const document = store.pixels.slice();
   const revision = store.getSnapshot().revision;
-  const area = required(
-    toolFootprint(
-      store.pixels,
-      "classic",
-      "pencil",
-      {
-        layer: "outer",
-        color: [1, 2, 3, 255],
-        visibility: allPartsVisible(),
-        ...defaultBrush,
-        size: 3,
-        mirror: true,
-      },
-      44,
-      36,
-    ),
-    "toolFootprint result",
+  const area = toolFootprint(
+    store.pixels,
+    "classic",
+    "pencil",
+    {
+      layer: "outer",
+      color: [1, 2, 3, 255],
+      visibility: allPartsVisible(),
+      ...defaultBrush,
+      size: 3,
+      mirror: true,
+    },
+    44,
+    36,
   );
+  assert.ok(area != null, "Missing toolFootprint result");
   const gpu = new Uint8Array(SKIN_SIZE * SKIN_SIZE * 4);
   copyFlipped(store.pixels, gpu);
   const plain = gpu.slice();

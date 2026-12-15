@@ -3,7 +3,7 @@ import { Digest } from "effect/crypto";
 import { HttpClientRequest } from "effect/http";
 import release from "../documentation/verified-release.json";
 import { readHttpText } from "../src/lib/effect-http";
-import { failExitCode, runTool, ToolError, toolTry } from "./lib/runtime";
+import { failExitCode, runTool, ToolError } from "./lib/runtime";
 
 const treeSchema = Schema.fromJsonString(
   Schema.Struct({
@@ -21,10 +21,11 @@ const headers = { "User-Agent": "SkinsRestorer-Documentation-Check" };
 export const checkDocsUpstream = Effect.fn("Docs.checkUpstream")(function* (
   version: string = release.version,
 ) {
-  yield* toolTry("validate release version", () => {
-    if (!/^\d+\.\d+\.\d+$/u.test(version))
-      throw new Error("Pass a release version, such as 15.12.6");
-  });
+  if (!/^\d+\.\d+\.\d+$/u.test(version))
+    return yield* ToolError.make({
+      operation: "validate release version",
+      cause: new Error("Pass a release version, such as 15.12.6"),
+    });
   const treeResponse = yield* readHttpText(
     HttpClientRequest.get(
       `https://api.github.com/repos/SkinsRestorer/SkinsRestorer/git/trees/${version}?recursive=1`,
@@ -66,10 +67,11 @@ export const checkDocsUpstream = Effect.fn("Docs.checkUpstream")(function* (
             { headers },
           ),
         );
-        yield* toolTry("read upstream source", () => {
-          if (!response.ok)
-            throw new Error(`${response.status} while reading ${file}`);
-        });
+        if (!response.ok)
+          return yield* ToolError.make({
+            operation: "read upstream source",
+            cause: new Error(`${response.status} while reading ${file}`),
+          });
         const hash = yield* digest.digestHex(
           Digest.sha256,
           new TextEncoder().encode(response.text),

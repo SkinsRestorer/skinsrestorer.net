@@ -1,3 +1,4 @@
+import { Option } from "effect";
 import type { AnalyticsEvents, OutboundCategory } from "./analytics-events";
 
 type OutboundClick = AnalyticsEvents["outbound_link_clicked"];
@@ -34,6 +35,10 @@ const destinations: Record<string, Destination> = {
   "papermc.io": { id: "papermc", category: "docs" },
 };
 
+const parseUrl = Option.liftThrowable(
+  (href: string, base: string) => new URL(href, base),
+);
+
 function findDestination(domain: string): Destination | undefined {
   for (
     let name = domain;
@@ -56,12 +61,9 @@ export function classifyOutboundLink(
   pageUrl: string,
   resolveRedirect: ResolveRedirect,
 ): Pick<OutboundClick, "partner_id" | "link_domain" | "category"> | undefined {
-  let url: URL;
-  try {
-    url = new URL(href, pageUrl);
-  } catch {
-    return undefined;
-  }
+  const parsed = parseUrl(href, pageUrl);
+  if (Option.isNone(parsed)) return undefined;
+  let url = parsed.value;
   if (url.origin === new URL(pageUrl).origin) {
     const redirect = resolveRedirect(url.pathname);
     if (!redirect) return undefined;

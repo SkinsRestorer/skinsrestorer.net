@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Option, Result, Schema } from "effect";
 import type { KeyValueStorage } from "./skin-draft";
 import type { Rgba } from "./skin-paint";
 
@@ -43,12 +43,10 @@ export function readRecentColors(
   storage: KeyValueStorage | undefined,
 ): RecentColorsRead {
   if (!storage) return { status: "unavailable" };
-  let text: string | null;
-  try {
-    text = storage.getItem(RECENT_COLORS_KEY);
-  } catch {
-    return { status: "unavailable" };
-  }
+  // A blocked storage throws on every access.
+  const stored = Result.try(() => storage.getItem(RECENT_COLORS_KEY));
+  if (Result.isFailure(stored)) return { status: "unavailable" };
+  const text = stored.success;
   if (text === null) return { status: "none" };
   const parsed = Schema.decodeOption(json)(text);
   if (Option.isNone(parsed)) return { status: "corrupt" };
@@ -98,10 +96,9 @@ export function writeRecentColors(
     colors: colors.slice(0, RECENT_COLOR_LIMIT),
   });
   if (Option.isNone(text)) return false;
-  try {
-    storage.setItem(RECENT_COLORS_KEY, text.value);
-    return true;
-  } catch {
-    return false;
-  }
+  return Result.isSuccess(
+    Result.try(() => {
+      storage.setItem(RECENT_COLORS_KEY, text.value);
+    }),
+  );
 }

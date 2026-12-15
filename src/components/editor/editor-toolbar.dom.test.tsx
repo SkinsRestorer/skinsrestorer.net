@@ -32,22 +32,21 @@ function control(container: HTMLElement, label: string) {
   return match;
 }
 
-test("each control names its shortcut keys for assistive technology", () => {
+test("each control names its shortcut keys for assistive technology", (t) => {
   const view = renderToolbar();
-  try {
-    const keys = (label: string) =>
-      control(view.container, label).getAttribute("aria-keyshortcuts");
-    assert.equal(keys("Pencil"), "B");
-    assert.equal(keys("Eraser"), "E");
-    assert.equal(keys("Shade"), "S");
-    assert.equal(keys("Fill"), "G");
-    assert.equal(keys("Pick color"), "I");
-    assert.equal(keys("Paint"), "P");
-    assert.equal(keys("Move view"), "M");
-    // The test DOM is not a Mac, so Mod means Control.
-    assert.equal(keys("Undo"), "Control+Z");
-    assert.equal(keys("Redo"), "Control+Shift+Z Control+Y");
-  } finally {
+  t.after(() => {
     view.unmount();
-  }
+  });
+  const keys = (label: string) =>
+    control(view.container, label).getAttribute("aria-keyshortcuts");
+  assert.equal(keys("Pencil"), "B");
+  assert.equal(keys("Eraser"), "E");
+  assert.equal(keys("Shade"), "S");
+  assert.equal(keys("Fill"), "G");
+  assert.equal(keys("Pick color"), "I");
+  assert.equal(keys("Paint"), "P");
+  assert.equal(keys("Move view"), "M");
+  // The test DOM is not a Mac, so Mod means Control.
+  assert.equal(keys("Undo"), "Control+Z");
+  assert.equal(keys("Redo"), "Control+Shift+Z Control+Y");
 });

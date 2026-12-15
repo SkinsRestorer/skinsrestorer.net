@@ -14,7 +14,6 @@ import {
   SkinSelectionStore,
   type PreviewEvents,
 } from "./skin-selection";
-import { required } from "./utils";
 import { effectTest } from "@/tests/effect-test";
 
 /** Open a library that closes when the test ends. */
@@ -129,7 +128,9 @@ effectTest(
       const file = yield* skinFile(1);
       store.selectFiles([file]);
       yield* until(() => store.getSnapshot().selection?.keep.kind === "off");
-      const selection = required(store.getSnapshot().selection, "selection");
+      const selection = yield* Effect.fromNullishOr(
+        store.getSnapshot().selection,
+      );
       assert.equal(selection.status, "ready");
       assert.equal(selection.skinId, undefined);
       assert.equal(
@@ -289,9 +290,8 @@ effectTest(
         yield* Effect.sleep(1);
         listing = yield* client.run(withLibrary((l) => l.list));
       }
-      const second = required(
+      const second = yield* Effect.fromNullishOr(
         listing.skins.find((skin) => skin.name === "second"),
-        "find result",
       );
       assert.equal(listing.skins.length, 2);
       assert.equal(store.getSnapshot().selection?.skinId, second.id);
@@ -312,13 +312,10 @@ effectTest("a model picked while the skin is kept is saved to the skin", () =>
     store.setVariant("slim");
     yield* until(() => store.getSnapshot().selection?.keep.kind === "kept");
     yield* until(() => (store.getSnapshot().selection?.revision ?? 0) > 1);
-    const skin = yield* client.run(
-      withLibrary((l) =>
-        l.get(
-          required(store.getSnapshot().selection?.skinId, "selected skin id"),
-        ),
-      ),
+    const skinId = yield* Effect.fromNullishOr(
+      store.getSnapshot().selection?.skinId,
     );
+    const skin = yield* client.run(withLibrary((l) => l.get(skinId)));
     assert.equal(skin.current.variant, "slim");
     assert.equal(skin.original.variant, "classic");
     store.dispose();
@@ -433,15 +430,11 @@ effectTest(
       const file2 = yield* skinFile(1);
       store.selectFiles([file2]);
       yield* until(() => store.getSnapshot().selection?.keep.kind === "kept");
-      const selected = required(
+      const selected = yield* Effect.fromNullishOr(
         store.getSnapshot().selection,
-        "store.getSnapshot().selection",
       );
-      yield* tabB.run(
-        withLibrary((l) =>
-          l.setVariant(required(selected.skinId, "selected.skinId"), "slim"),
-        ),
-      );
+      const selectedId = yield* Effect.fromNullishOr(selected.skinId);
+      yield* tabB.run(withLibrary((l) => l.setVariant(selectedId, "slim")));
       store.refresh();
       yield* until(
         () => store.getSnapshot().selection?.keep.kind === "changed",
@@ -454,13 +447,10 @@ effectTest(
       assert.equal(store.getSnapshot().variant, "slim");
       assert.equal(store.getSnapshot().selection?.origin, "library");
 
-      yield* tabB.run(
-        withLibrary((l) =>
-          l.remove(
-            required(store.getSnapshot().selection?.skinId, "selected skin id"),
-          ),
-        ),
+      const latestId = yield* Effect.fromNullishOr(
+        store.getSnapshot().selection?.skinId,
       );
+      yield* tabB.run(withLibrary((l) => l.remove(latestId)));
       store.refresh();
       yield* until(
         () => store.getSnapshot().selection?.keep.kind === "removed",
@@ -502,10 +492,9 @@ effectTest(
         assert.equal(skins.length, 2);
         assert.equal(store.getSnapshot().selection, null);
 
+        const stored = yield* Effect.fromNullishOr(skins[0]);
         yield* client.run(
-          withLibrary((l) =>
-            l.rename(required(skins[0], "stored skin").id, "Renamed skin"),
-          ),
+          withLibrary((l) => l.rename(stored.id, "Renamed skin")),
         );
         store.refresh();
         assert.equal(store.getSnapshot().selection, null);
@@ -545,7 +534,9 @@ effectTest(
         current: { ...skin.current, variant: "slim" },
       });
       yield* until(() => store.getSnapshot().selection?.status === "ready");
-      const selection = required(store.getSnapshot().selection, "selection");
+      const selection = yield* Effect.fromNullishOr(
+        store.getSnapshot().selection,
+      );
       assert.equal(selection.skinId, skin.id);
       assert.equal(selection.keep.kind, "kept");
       assert.equal(store.getSnapshot().variant, "slim");

@@ -1,3 +1,4 @@
+import { Option, Result } from "effect";
 import { defineI18n } from "fumadocs-core/i18n";
 
 export const locales = ["en", "ru", "es", "pt-BR"] as const;
@@ -66,11 +67,10 @@ export type PreferenceStorage = Pick<Storage, "getItem" | "setItem">;
 
 /** Local storage, or undefined where the browser blocks it. */
 export function browserStorage(): PreferenceStorage | undefined {
-  try {
-    return localStorage;
-  } catch {
-    return undefined;
-  }
+  // Reading `localStorage` throws where the browser blocks storage.
+  return Option.liftThrowable((): PreferenceStorage => localStorage)().pipe(
+    Option.getOrUndefined,
+  );
 }
 
 const lastLocaleKey = "skinsrestorer:locale";
@@ -79,23 +79,19 @@ const lastLocaleKey = "skinsrestorer:locale";
 export function lastLocale(
   storage: PreferenceStorage | undefined,
 ): Locale | undefined {
-  try {
-    const value = storage?.getItem(lastLocaleKey) ?? undefined;
-    return isLocale(value) ? value : undefined;
-  } catch {
-    return undefined;
-  }
+  return Option.liftThrowable(() => storage?.getItem(lastLocaleKey))().pipe(
+    Option.flatMap(Option.fromNullishOr),
+    Option.filter(isLocale),
+    Option.getOrUndefined,
+  );
 }
 
 export function rememberLocale(
   storage: PreferenceStorage | undefined,
   locale: Locale,
 ): void {
-  try {
-    storage?.setItem(lastLocaleKey, locale);
-  } catch {
-    // English-only pages then link to English pages.
-  }
+  // When storage refuses the write, English-only pages link to English pages.
+  Result.try(() => storage?.setItem(lastLocaleKey, locale));
 }
 
 export function localizeHref(href: string, locale: Locale): string {
@@ -103,17 +99,18 @@ export function localizeHref(href: string, locale: Locale): string {
   return hasLocalizedPages(href) ? localizePath(href, locale) : href;
 }
 
-const docFilePattern = new RegExp(
-  `^(.*?)(?:\\.(${locales.join("|")}))?\\.mdx?$`,
-  "u",
-);
+const docFileSuffix = new RegExp(`(?:\\.(${locales.join("|")}))?\\.mdx?$`, "u");
 
-/** Parse Fumadocs' dot convention without treating the locale as a slug. */
+/**
+ * Parse Fumadocs' dot convention without treating the locale as a slug.
+ * Callers pass `.md` and `.mdx` files. Another name keeps its full path.
+ */
 export function docFileInfo(file: string) {
-  const match = docFilePattern.exec(file.replaceAll("\\", "/"));
-  if (!match) throw new Error(`Invalid documentation file: ${file}`);
-  const [, name = "", suffix] = match;
-  const locale: Locale = isLocale(suffix) ? suffix : "en";
+  const normalized = file.replaceAll("\\", "/");
+  const suffix = docFileSuffix.exec(normalized);
+  const name = suffix ? normalized.slice(0, suffix.index) : normalized;
+  const suffixLocale = suffix?.[1];
+  const locale: Locale = isLocale(suffixLocale) ? suffixLocale : "en";
   const slug = name.replace(/(^|\/)index$/u, "");
   const path = `/docs/${slug}`.replace(/\/$/u, "");
   return { locale, path, slugs: slug.split("/").filter(Boolean) };

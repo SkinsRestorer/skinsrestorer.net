@@ -8,12 +8,11 @@ import {
   type MessageKey,
 } from "./messages";
 import { messageKeySchema, messageValuesSchema } from "./messages/schema";
-import { Context, Effect, Layer, Schema } from "effect";
+import { Context, Effect, Layer, Result, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
-import { PngError, readPngSize } from "./png";
+import { readPngSize } from "./png";
 import { validateSkinDimensions, type SkinVariant } from "./skin";
 import { importSkinPng, MAX_SKIN_FILE_BYTES } from "./skin-document";
-import { required } from "./utils";
 
 /**
  * Skins kept in this browser. One IndexedDB database holds two stores:
@@ -242,21 +241,21 @@ export const prepareSkinContent = Effect.fn("SkinLibrary.prepare")(function* (
     catch: (cause) =>
       libraryError("invalid", cause, message("library.fileCouldNotRead")),
   }).pipe(Effect.map((buffer) => new Uint8Array(buffer)));
-  const size = yield* Effect.try({
-    try: () => {
-      const dimensions = readPngSize(bytes);
-      validateSkinDimensions(dimensions.width, dimensions.height);
-      return dimensions;
-    },
-    catch: (cause) =>
-      libraryError(
-        "invalid",
-        cause,
-        cause instanceof Error && !(cause instanceof PngError)
-          ? errorMessage(cause)
-          : message(failureMessages.invalid),
+  const size = yield* readPngSize(bytes).pipe(
+    Result.mapError((cause) =>
+      libraryError("invalid", cause, message(failureMessages.invalid)),
+    ),
+    Result.flatMap((dimensions) =>
+      validateSkinDimensions(dimensions.width, dimensions.height).pipe(
+        Result.mapBoth({
+          onFailure: (cause) =>
+            libraryError("invalid", cause, errorMessage(cause)),
+          onSuccess: () => dimensions,
+        }),
       ),
-  });
+    ),
+    Effect.fromResult,
+  );
   const hash = yield* sha256(bytes);
   let pixelKey = `file:${hash}`;
   let detected: SkinVariant = "classic";
@@ -405,7 +404,8 @@ export interface LibraryChannel {
 }
 
 export interface LibraryOptions {
-  readonly factory: Pick<IDBFactory, "open">;
+  /** Undefined when the browser has no IndexedDB. */
+  readonly factory: Pick<IDBFactory, "open"> | undefined;
   readonly name?: string;
   readonly channel?: () => LibraryChannel | undefined;
   readonly now?: () => number;
@@ -415,20 +415,23 @@ export interface LibraryOptions {
 
 /** Open the database. A newer version on disk is reported, never replaced. */
 function openDatabase(
-  factory: Pick<IDBFactory, "open">,
+  factory: Pick<IDBFactory, "open"> | undefined,
   name: string,
   timeoutMs: number,
 ) {
   return Effect.callback<IDBDatabase, SkinLibraryError>(
     (resume): Effect.Effect<void> | undefined => {
-      let request: IDBOpenDBRequest;
-      let settled = false;
-      try {
-        request = factory.open(name, LIBRARY_VERSION);
-      } catch (cause) {
-        resume(Effect.fail(libraryError("unavailable", cause)));
+      if (!factory) {
+        resume(Effect.fail(libraryError("unavailable")));
         return undefined;
       }
+      let settled = false;
+      const opening = Result.try(() => factory.open(name, LIBRARY_VERSION));
+      if (Result.isFailure(opening)) {
+        resume(Effect.fail(libraryError("unavailable", opening.failure)));
+        return undefined;
+      }
+      const request = opening.success;
       request.addEventListener("upgradeneeded", (event) => {
         const db = request.result;
         if (event.oldVersion < 1) {
@@ -493,7 +496,6 @@ function transaction<A, E = never>(
 ) {
   return Effect.callback<A, E | SkinLibraryError>(
     (resume): Effect.Effect<void> | undefined => {
-      let tx: IDBTransaction;
       let done = false;
       let failure: { readonly error: E } | undefined;
       const finish = (effect: Effect.Effect<A, E | SkinLibraryError>) => {
@@ -501,33 +503,31 @@ function transaction<A, E = never>(
         done = true;
         resume(effect);
       };
-      try {
-        tx = db().transaction(stores, mode, { durability });
-      } catch (cause) {
-        storageError(cause).pipe(Effect.fail, finish);
+      const opened = Result.try(() =>
+        db().transaction(stores, mode, { durability }),
+      );
+      if (Result.isFailure(opened)) {
+        storageError(opened.failure).pipe(Effect.fail, finish);
         return undefined;
       }
+      const tx = opened.success;
+      // Abort fails only when the transaction already finished.
+      const abort = () =>
+        Result.try(() => {
+          tx.abort();
+        });
       const fail = (error: E) => {
         if (failure) return;
         failure = { error };
-        try {
-          tx.abort();
-        } catch {
-          // The transaction already finished.
-        }
+        abort();
       };
-      let read: () => A;
-      try {
-        read = body(tx, fail);
-      } catch (cause) {
-        try {
-          tx.abort();
-        } catch {
-          // The transaction already finished.
-        }
-        storageError(cause).pipe(Effect.fail, finish);
+      const started = Result.try(() => body(tx, fail));
+      if (Result.isFailure(started)) {
+        abort();
+        storageError(started.failure).pipe(Effect.fail, finish);
         return undefined;
       }
+      const read = started.success;
       tx.addEventListener("complete", () => {
         finish(Effect.sync(read));
       });
@@ -537,11 +537,7 @@ function transaction<A, E = never>(
       return Effect.sync(() => {
         if (done) return;
         done = true;
-        try {
-          tx.abort();
-        } catch {
-          // The transaction already finished.
-        }
+        abort();
       });
     },
   );
@@ -554,6 +550,16 @@ function recordKey(value: unknown): string | number | undefined {
   const { id } = value;
   return typeof id === "string" || typeof id === "number" ? id : undefined;
 }
+
+/**
+ * The value that a request handler set before its transaction committed. A
+ * commit runs every success handler first, so a missing value means the
+ * browser storage misbehaved.
+ */
+const committed = <A>(value: A | undefined) =>
+  Effect.fromNullishOr(value).pipe(
+    Effect.mapError((cause) => libraryError("failed", cause)),
+  );
 
 function onResult<T>(request: IDBRequest<T>, handle: (value: T) => void) {
   request.onsuccess = () => {
@@ -613,12 +619,11 @@ const makeSkinLibrary = Effect.fn("SkinLibrary.make")(function* (
   const changed = (type: "changed" | "sessions") =>
     Effect.sync(() => {
       emit({ type });
-      try {
+      // When the message fails, other tabs refresh when they next read the list.
+      Result.try(() => {
         // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel has no target origin.
         channel?.postMessage({ type });
-      } catch {
-        // Other tabs refresh when they next read the list.
-      }
+      });
     });
   const db = () => database;
 
@@ -650,7 +655,7 @@ const makeSkinLibrary = Effect.fn("SkinLibrary.make")(function* (
     id: string,
     change: (skin: StoredSkin, at: number) => StoredSkin,
   ) =>
-    write<StoredSkin, SkinNotFoundError | SkinLibraryError>(
+    write<StoredSkin | undefined, SkinNotFoundError | SkinLibraryError>(
       [SKINS],
       (tx, fail) => {
         let result: StoredSkin | undefined;
@@ -668,9 +673,9 @@ const makeSkinLibrary = Effect.fn("SkinLibrary.make")(function* (
           result = change(skin.value, now());
           store.put(result);
         });
-        return () => required(result, "transaction result");
+        return () => result;
       },
-    );
+    ).pipe(Effect.flatMap(committed));
 
   const create = (skin: NewSkin, at: number, id = newId()): StoredSkin => ({
     id,
@@ -766,8 +771,8 @@ const makeSkinLibrary = Effect.fn("SkinLibrary.make")(function* (
             store.put(used);
             result = { skin: used, created: false };
           });
-        return () => required(result, "transaction result");
-      }),
+        return () => result;
+      }).pipe(Effect.flatMap(committed)),
     touch: (id) =>
       write([SKINS], (tx) => {
         const store = tx.objectStore(SKINS);
@@ -812,14 +817,14 @@ const makeSkinLibrary = Effect.fn("SkinLibrary.make")(function* (
           updatedAt: at,
         };
       }).pipe(
-        Effect.map((skin) => ({
-          skin,
-          previous: required(previous, "previous content"),
-        })),
+        Effect.zipWith(
+          Effect.suspend(() => committed(previous)),
+          (skin, content) => ({ skin, previous: content }),
+        ),
       );
     },
     duplicate: (id, locale) =>
-      write<StoredSkin, SkinNotFoundError | SkinLibraryError>(
+      write<StoredSkin | undefined, SkinNotFoundError | SkinLibraryError>(
         [SKINS],
         (tx, fail) => {
           const store = tx.objectStore(SKINS);
@@ -844,11 +849,11 @@ const makeSkinLibrary = Effect.fn("SkinLibrary.make")(function* (
             );
             store.add(result);
           });
-          return () => required(result, "transaction result");
+          return () => result;
         },
-      ),
+      ).pipe(Effect.flatMap(committed)),
     remove: (id) =>
-      write<RemovedSkin, SkinNotFoundError | SkinLibraryError>(
+      write<RemovedSkin | undefined, SkinNotFoundError | SkinLibraryError>(
         [SKINS, SESSIONS],
         (tx, fail) => {
           const skins = tx.objectStore(SKINS);
@@ -880,12 +885,13 @@ const makeSkinLibrary = Effect.fn("SkinLibrary.make")(function* (
               }
             },
           );
-          return () => ({
-            skin: required(skin, "removed skin"),
-            sessions: removedSessions,
-          });
+          return () =>
+            skin && {
+              skin,
+              sessions: removedSessions,
+            };
         },
-      ),
+      ).pipe(Effect.flatMap(committed)),
     restore: (removed) =>
       write([SKINS, SESSIONS], (tx) => {
         const skins = tx.objectStore(SKINS);
@@ -929,7 +935,7 @@ const makeSkinLibrary = Effect.fn("SkinLibrary.make")(function* (
       }),
     commitSession: (input) =>
       write<
-        StoredSkin,
+        StoredSkin | undefined,
         SkinNotFoundError | SkinChangedError | SkinLibraryError
       >(
         [SKINS, SESSIONS],
@@ -967,10 +973,10 @@ const makeSkinLibrary = Effect.fn("SkinLibrary.make")(function* (
             skins.put(result);
             tx.objectStore(SESSIONS).delete(input.sessionId);
           });
-          return () => required(result, "transaction result");
+          return () => result;
         },
         "strict",
-      ),
+      ).pipe(Effect.flatMap(committed)),
     createFromSession: (input) =>
       write<StoredSkin, SkinNotFoundError>(
         [SKINS, SESSIONS],

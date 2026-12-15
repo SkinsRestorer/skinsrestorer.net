@@ -35,10 +35,23 @@ export class MessagesLoadError extends Schema.TaggedError<
   cause: Schema.Unknown,
 }) {}
 
-const loaders: Record<Exclude<Locale, "en">, () => Promise<Catalog>> = {
-  ru: () => import("./ru.json").then((module) => module.default),
-  es: () => import("./es.json").then((module) => module.default),
-  "pt-BR": () => import("./pt-BR.json").then((module) => module.default),
+/** Import a catalog chunk and take its default export. */
+const loadCatalog = (
+  locale: Locale,
+  load: () => Promise<{ default: Catalog }>,
+): Effect.Effect<Catalog, MessagesLoadError> =>
+  Effect.tryPromise({
+    try: load,
+    catch: (cause) => MessagesLoadError.make({ locale, cause }),
+  }).pipe(Effect.map((module) => module.default));
+
+const loaders: Record<
+  Exclude<Locale, "en">,
+  Effect.Effect<Catalog, MessagesLoadError>
+> = {
+  ru: loadCatalog("ru", () => import("./ru.json")),
+  es: loadCatalog("es", () => import("./es.json")),
+  "pt-BR": loadCatalog("pt-BR", () => import("./pt-BR.json")),
 };
 
 export function registerMessages(locale: Locale, catalog: Catalog) {
@@ -64,10 +77,7 @@ export const loadMessages = (
     if (waiting) return Deferred.await(waiting);
     const done = Deferred.makeUnsafe<undefined, MessagesLoadError>();
     pending.set(locale, done);
-    return Effect.tryPromise({
-      try: () => loaders[locale](),
-      catch: (cause) => MessagesLoadError.make({ locale, cause }),
-    }).pipe(
+    return loaders[locale].pipe(
       Effect.flatMap((catalog) =>
         Effect.sync(() => {
           registerMessages(locale, catalog);
@@ -105,6 +115,7 @@ export function translate(
   values: MessageValues = {},
 ): string {
   if (!isMessageKey(key))
+    // oxlint-disable-next-line effect-native/no-throw -- An invalid key violates the synchronous translator contract during render.
     throw new Error(`Unknown translation key: ${String(key)}`);
   // A catalog that has not loaded yet falls back to English, never a key.
   const text = (loaded[locale] ?? en)[key];

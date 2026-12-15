@@ -585,7 +585,6 @@
   "studio.zoomTexture": "Ampliar textura",
   "studio.zoomTextureOut": "Diminuir textura",
   "texture.enterTextureHashHttpsTexturesMinecraftNet": "Insira um hash ou uma URL https://textures.minecraft.net/texture/…",
-  "texture.invalidTexture": "Textura inválida.",
   "texture.noTextureExistsHash": "Não existe uma textura com esse hash.",
   "texture.textureCouldNotDownloadedCheckHashConnection": "Não foi possível baixar a textura. Confira o hash e a conexão.",
   "texture.textureDownloadTookTooLongTryAgain": "O download demorou demais. Tente novamente.",

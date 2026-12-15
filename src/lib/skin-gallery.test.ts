@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Effect, Exit, Fiber, Latch } from "effect";
+import { Effect, Exit, Fiber, Latch, Result } from "effect";
 import {
   fakeFetchLayer,
   type HttpFetch,
@@ -14,7 +14,6 @@ import {
   parseGalleryCatalog,
   searchGallery,
 } from "./skin-gallery";
-import { required } from "./utils";
 import { effectTest } from "@/tests/effect-test";
 import { toJson } from "@/test/json";
 
@@ -35,9 +34,16 @@ const catalog = (...skins: unknown[]) => ({
   skins,
 });
 
+/** Parse a catalog that the test expects to be valid. */
+function parsed(input: unknown) {
+  const result = parseGalleryCatalog(input);
+  assert.ok(Result.isSuccess(result), "Rejected gallery catalog");
+  return result.success;
+}
+
 test("catalog metadata supplies public IDs, HTTPS textures, names and explicit models", () => {
   assert.deepEqual(
-    parseGalleryCatalog(catalog(entry(), entry("slim-ranger", "slim"))).skins,
+    parsed(catalog(entry(), entry("slim-ranger", "slim"))).skins,
     [
       {
         id: "forest-ranger",
@@ -76,43 +82,43 @@ const invalidEntries = [
 ];
 
 test("invalid and unsafe entries are skipped and counted, and the rest stay", () => {
-  const parsed = parseGalleryCatalog(
+  const result = parsed(
     catalog(entry(), ...invalidEntries, entry(), entry("slim-ranger", "slim")),
   );
   assert.deepEqual(
-    parsed.skins.map((skin) => skin.id),
+    result.skins.map((skin) => skin.id),
     ["forest-ranger", "slim-ranger"],
   );
   // Each invalid entry and the repeated id.
-  assert.equal(parsed.skipped, invalidEntries.length + 1);
-  assert.deepEqual(parseGalleryCatalog(catalog()), { skins: [], skipped: 0 });
+  assert.equal(result.skipped, invalidEntries.length + 1);
+  assert.deepEqual(parsed(catalog()), { skins: [], skipped: 0 });
 });
 
 test("a catalog without one valid entry is rejected before images are requested", () => {
-  assert.throws(() => parseGalleryCatalog({ version: 2, skins: [] }));
-  assert.throws(() => parseGalleryCatalog(catalog(...invalidEntries)));
-  for (const invalid of invalidEntries)
-    assert.throws(() => parseGalleryCatalog(catalog(invalid)));
+  for (const input of [
+    { version: 2, skins: [] },
+    catalog(...invalidEntries),
+    ...invalidEntries.map((invalid) => catalog(invalid)),
+  ])
+    assert.ok(Result.isFailure(parseGalleryCatalog(input)));
 });
 
 test("name search matches every word without case or accent differences", () => {
-  const { skins } = parseGalleryCatalog(catalog(entry()));
+  const { skins } = parsed(catalog(entry()));
   assert.equal(searchGallery(skins, "RÁNGER forest").length, 1);
   assert.equal(searchGallery(skins, "ranger blue").length, 0);
   assert.equal(searchGallery(skins, " ").length, 1);
   assert.equal(searchGallery(skins, "rang FOR").length, 1);
-  const accented = [
-    { ...required(skins[0], "gallery skin"), name: "Café Señor" },
-  ];
+  const [first] = skins;
+  assert.ok(first, "Missing gallery skin");
+  const accented = [{ ...first, name: "Café Señor" }];
   assert.equal(searchGallery(accented, "cafe senor").length, 1);
   assert.equal(searchGallery(accented, "CAFÉ").length, 1);
 });
 
 test("gallery search ignores spaces and punctuation inside names", () => {
-  const skin = required(
-    parseGalleryCatalog(catalog(entry())).skins[0],
-    "gallery skin",
-  );
+  const [skin] = parsed(catalog(entry())).skins;
+  assert.ok(skin, "Missing gallery skin");
   const named = (name: string) => [{ ...skin, name }];
   assert.equal(searchGallery(named("Dark Knight"), "darkknight").length, 1);
   assert.equal(searchGallery(named("Dark Knight"), "dark-knight").length, 1);
@@ -190,12 +196,11 @@ effectTest(
       let aborted = false;
       const pending = yield* Effect.forkChild(
         load((_url, init) => {
-          const request = untilAborted(
-            required(init?.signal, "request signal"),
-            () => {
-              aborted = true;
-            },
-          );
+          const signal = init?.signal;
+          assert.ok(signal, "Missing request signal");
+          const request = untilAborted(signal, () => {
+            aborted = true;
+          });
           started.openUnsafe();
           return request;
         }),

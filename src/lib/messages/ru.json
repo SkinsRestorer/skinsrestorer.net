@@ -585,7 +585,6 @@
   "studio.zoomTexture": "Увеличить текстуру",
   "studio.zoomTextureOut": "Уменьшить текстуру",
   "texture.enterTextureHashHttpsTexturesMinecraftNet": "Укажите хеш или ссылку https://textures.minecraft.net/texture/…",
-  "texture.invalidTexture": "Некорректная текстура.",
   "texture.noTextureExistsHash": "Текстура с таким хешем не найдена.",
   "texture.textureCouldNotDownloadedCheckHashConnection": "Не удалось скачать текстуру. Проверьте хеш и подключение.",
   "texture.textureDownloadTookTooLongTryAgain": "Текстура загружается слишком долго. Повторите попытку.",

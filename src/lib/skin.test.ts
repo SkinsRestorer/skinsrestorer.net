@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Effect, Fiber } from "effect";
+import { Effect, Fiber, Result } from "effect";
 import { effectTest } from "@/tests/effect-test";
 import {
   detectSkinVariantEffect,
   previewSkinFileEffect,
+  SkinImageError,
   SkinImages,
   validateSkinDimensions,
   withSkinImageEffect,
@@ -45,7 +46,7 @@ function imageFixture(cached = false) {
   const service = {
     // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- The fake implements only the image members the loader uses.
     create: () => image as unknown as HTMLImageElement,
-    variant: () => "slim" as const,
+    variant: () => Result.succeed("slim" as const),
   };
   return { image, service };
 }
@@ -88,9 +89,10 @@ effectTest("canvas failures remain typed and release the loaded image", () =>
       detectSkinVariantEffect("blob:skin").pipe(
         Effect.provideService(SkinImages, {
           ...service,
-          variant() {
-            throw new Error("Failed to get canvas context");
-          },
+          variant: () =>
+            Result.fail(
+              SkinImageError.make({ message: "Failed to get canvas context" }),
+            ),
         }),
       ),
     );
@@ -148,9 +150,7 @@ test("skin dimensions preserve square, legacy, and scaled textures", () => {
     [128, 128],
     [128, 64],
   ] as const) {
-    assert.doesNotThrow(() => {
-      validateSkinDimensions(width, height);
-    });
+    assert.ok(Result.isSuccess(validateSkinDimensions(width, height)));
   }
   for (const [width, height] of [
     [0, 0],
@@ -158,14 +158,9 @@ test("skin dimensions preserve square, legacy, and scaled textures", () => {
     [1920, 1080],
     [1402, 1122],
   ] as const) {
-    assert.throws(
-      () => {
-        validateSkinDimensions(width, height);
-      },
-      {
-        _tag: "SkinImageError",
-      },
-    );
+    const result = validateSkinDimensions(width, height);
+    assert.ok(Result.isFailure(result));
+    assert.equal(result.failure._tag, "SkinImageError");
   }
 });
 

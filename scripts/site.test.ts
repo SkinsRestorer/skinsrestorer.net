@@ -92,9 +92,8 @@ const staticDocsMetadataPath = Effect.fn("staticDocsMetadataPath")(function* (
             data,
             context: {},
             serverFnMeta: { id: docsMetadataFunctionId },
-            next: () => {
-              throw new Error("Static middleware skipped the cache");
-            },
+            next: () =>
+              Promise.reject(new Error("Static middleware skipped the cache")),
           },
         ]);
         return Promise.resolve(result);

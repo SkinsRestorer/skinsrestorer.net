@@ -64,6 +64,7 @@ export const Route = createRootRoute({
   beforeLoad: ({ location }) => {
     const target = getSiteRedirect(location.pathname);
     if (target) {
+      // oxlint-disable-next-line effect-native/no-throw -- TanStack Router reads a thrown redirect() in beforeLoad.
       throw redirect({
         href: redirectLocation(
           target.destination,

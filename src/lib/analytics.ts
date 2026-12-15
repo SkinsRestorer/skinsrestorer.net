@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Deferred, Effect, Result, Schema } from "effect";
 import type { PostHog, PostHogConfig } from "posthog-js";
 import type { AnalyticsEvent, AnalyticsProperties } from "./analytics-events";
 import { redactEditorParams } from "./analytics-redact";
@@ -10,6 +10,7 @@ import {
   writeConsent,
 } from "./analytics-consent";
 import { runHttpEffect } from "./effect-http";
+import { browserStorage } from "./i18n";
 import { POSTHOG_HOST, POSTHOG_UI_HOST } from "./posthog-hosts";
 
 /** The PostHog chunk did not load. */
@@ -100,12 +101,11 @@ function removePostHogEntries(storage: Storage, token: string) {
  */
 function clearPostHogStorage(token: string) {
   const name = `ph_${token}_posthog`;
-  try {
+  // Nothing to remove when storage is unavailable.
+  Result.try(() => {
     removePostHogEntries(localStorage, token);
     removePostHogEntries(sessionStorage, token);
-  } catch {
-    // Nothing to remove when storage is unavailable.
-  }
+  });
   // PostHog sets the cookie on the parent domain, so remove both variants.
   const expired = `${name}=; Max-Age=0; Path=/`;
   // oxlint-disable-next-line unicorn/no-document-cookie -- Remove a cookie that PostHog set.
@@ -123,7 +123,7 @@ function clearPostHogStorage(token: string) {
 export function createAnalytics(options: AnalyticsOptions) {
   const listeners = new Set<() => void>();
   let consent: ConsentChoice | undefined;
-  let client: Promise<PostHogClient | undefined> | undefined;
+  let client: Deferred.Deferred<PostHogClient | undefined> | undefined;
   let started: PostHogClient | undefined;
 
   const getConsent = () => (consent ??= readConsent(options.storage()));
@@ -146,7 +146,7 @@ export function createAnalytics(options: AnalyticsOptions) {
   const switchToCookieless = () => {
     // In cookieless mode, opting out also discards the session recorder.
     if (started) started.opt_out_capturing();
-    else void startPostHog();
+    else void runHttpEffect(startPostHog());
     clearStorage();
   };
 
@@ -180,13 +180,36 @@ export function createAnalytics(options: AnalyticsOptions) {
       ),
     );
 
-  /** Start PostHog once. Every caller shares the same start. */
-  const startPostHog = () => {
-    const token = options.token;
-    if (!token) return Promise.resolve(undefined);
-    client ??= runHttpEffect(loadPostHog(token));
-    return client;
-  };
+  /**
+   * Start PostHog once. Every caller shares the same start, which finishes
+   * even when the caller that began it stops waiting.
+   */
+  const startPostHog = (): Effect.Effect<PostHogClient | undefined> =>
+    Effect.suspend(() => {
+      const token = options.token;
+      if (!token) return Effect.undefined;
+      if (client) return Deferred.await(client);
+      const done = Deferred.makeUnsafe<PostHogClient | undefined>();
+      client = done;
+      return loadPostHog(token).pipe(
+        Effect.onExit((exit) => Deferred.done(done, exit)),
+        Effect.uninterruptible,
+      );
+    });
+
+  /** Send through PostHog once it starts, if the visitor answered the banner. */
+  const sendWhenAnswered = (
+    send: (posthog: PostHogClient) => unknown,
+  ): Promise<boolean> =>
+    getConsent() === "pending"
+      ? Promise.resolve(false)
+      : runHttpEffect(
+          startPostHog().pipe(
+            Effect.map(
+              (posthog) => posthog !== undefined && send(posthog) !== undefined,
+            ),
+          ),
+        );
 
   return {
     getConsent,
@@ -199,7 +222,7 @@ export function createAnalytics(options: AnalyticsOptions) {
     /** Start analytics on page load when the visitor answered before. */
     startIfAnswered: () => {
       if (getConsent() === "pending") return;
-      void startPostHog();
+      void runHttpEffect(startPostHog());
     },
     /** Start PostHog capture. */
     allow: () => {
@@ -208,10 +231,16 @@ export function createAnalytics(options: AnalyticsOptions) {
       // Both paths record the choice as an $opt_in event.
       if (started) started.opt_in_capturing();
       else
-        void startPostHog().then((posthog) => {
-          // A decline while PostHog loaded makes this a cookieless start.
-          if (getConsent() === "granted") posthog?.capture("$opt_in");
-        });
+        void runHttpEffect(
+          startPostHog().pipe(
+            Effect.tap((posthog) =>
+              Effect.sync(() => {
+                // A decline while PostHog loaded makes this a cookieless start.
+                if (getConsent() === "granted") posthog?.capture("$opt_in");
+              }),
+            ),
+          ),
+        );
     },
     /**
      * Switch PostHog to cookieless capture, stop session replay, and delete
@@ -234,7 +263,7 @@ export function createAnalytics(options: AnalyticsOptions) {
       if (consent === "granted") {
         // The other tab already recorded the $opt_in event.
         if (started) started.opt_in_capturing({ captureEventName: false });
-        else void startPostHog();
+        else void runHttpEffect(startPostHog());
       } else if (consent === "denied") switchToCookieless();
     },
     /**
@@ -245,22 +274,14 @@ export function createAnalytics(options: AnalyticsOptions) {
       event: E,
       ...[properties]: AnalyticsProperties<E>
     ): Promise<boolean> =>
-      getConsent() === "pending"
-        ? Promise.resolve(false)
-        : startPostHog().then(
-            (posthog) => posthog?.capture(event, properties) !== undefined,
-          ),
+      sendWhenAnswered((posthog) => posthog.capture(event, properties)),
     /**
      * Report an error that the page caught and showed as an error page.
      * PostHog records only uncaught errors on its own. Like `capture`, it
      * sends nothing before the visitor answers the banner.
      */
     captureException: (caught: unknown): Promise<boolean> =>
-      getConsent() === "pending"
-        ? Promise.resolve(false)
-        : startPostHog().then(
-            (posthog) => posthog?.captureException(caught) !== undefined,
-          ),
+      sendWhenAnswered((posthog) => posthog.captureException(caught)),
   };
 }
 
@@ -298,14 +319,15 @@ const browser = typeof window !== "undefined";
 
 export const analytics = createAnalytics({
   token: import.meta.env["VITE_POSTHOG_KEY"],
-  storage: () => {
-    try {
-      return browser ? localStorage : undefined;
-    } catch {
-      return undefined;
-    }
-  },
-  loadPostHog: () => import("posthog-js").then((module) => module.posthog),
+  storage: () => (browser ? browserStorage() : undefined),
+  // The option is a Promise, so tests can pass a fake client.
+  loadPostHog: () =>
+    runHttpEffect(
+      Effect.tryPromise({
+        try: () => import("posthog-js"),
+        catch: (cause) => PostHogLoadError.make({ cause }),
+      }).pipe(Effect.map((module) => module.posthog)),
+    ),
 });
 
 if (browser) {

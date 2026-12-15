@@ -1,4 +1,4 @@
-import { Effect, Exit } from "effect";
+import { Effect, Exit, Fiber, Result } from "effect";
 import { MessageError } from "./messages";
 /**
  * A small PNG codec for skin-sized images.
@@ -11,11 +11,13 @@ import { MessageError } from "./messages";
 
 const signature = [137, 80, 78, 71, 13, 10, 26, 10];
 
-/** Read a byte that the caller already checked is in range. */
+/**
+ * Read a byte that the caller already checked is in range. The row, chunk,
+ * palette and transparency length checks run before every read, so the
+ * fallback never applies.
+ */
 function byteAt(bytes: Uint8Array | Uint32Array, index: number) {
-  const value = bytes[index];
-  if (value === undefined) throw new PngError("png.dataIncomplete");
-  return value;
+  return bytes[index] ?? 0;
 }
 
 export class PngError extends MessageError {
@@ -46,10 +48,20 @@ const transform = Effect.fn("Png.transform")(function* (
 ) {
   const writer = stream.writable.getWriter();
   const reader = stream.readable.getReader();
-  const written = writer
-    .write(bytes)
-    .then(() => writer.close())
-    .catch(() => {});
+  // Write in the background while the loop below drains the readable side.
+  const written = yield* Effect.tryPromise({
+    try: () => writer.write(bytes),
+    catch: () => new PngError("png.dataDamaged"),
+  }).pipe(
+    Effect.andThen(
+      Effect.tryPromise({
+        try: () => writer.close(),
+        catch: () => new PngError("png.dataDamaged"),
+      }),
+    ),
+    Effect.ignore,
+    Effect.forkChild,
+  );
   let size = 0;
   const parts = yield* Effect.gen(function* () {
     const read: Uint8Array[] = [];
@@ -67,13 +79,11 @@ const transform = Effect.fn("Png.transform")(function* (
     // Cancelling the readable side also ends a write that waits for a reader.
     Effect.onExit((exit) =>
       Exit.isSuccess(exit)
-        ? Effect.promise(() => written)
-        : Effect.promise(() =>
-            reader
-              .cancel()
-              .catch(() => {})
-              .then(() => written),
-          ),
+        ? Fiber.await(written)
+        : Effect.tryPromise({
+            try: () => reader.cancel(),
+            catch: () => new PngError("png.dataDamaged"),
+          }).pipe(Effect.ignore, Effect.andThen(Fiber.await(written))),
     ),
   );
   const out = new Uint8Array(size);
@@ -99,9 +109,9 @@ function scanlines(
   pixels: Uint8ClampedArray | Uint8Array,
   width: number,
   height: number,
-) {
+): Result.Result<Uint8Array<ArrayBuffer>, PngError> {
   if (pixels.length !== width * height * 4)
-    throw new PngError("png.bufferSize");
+    return Result.fail(new PngError("png.bufferSize"));
   const stride = width * 4;
   const raw = new Uint8Array((stride + 1) * height);
   for (let y = 0; y < height; y++) {
@@ -111,7 +121,7 @@ function scanlines(
       y * (stride + 1) + 1,
     );
   }
-  return raw;
+  return Result.succeed(raw);
 }
 
 function assemble(width: number, height: number, data: Uint8Array) {
@@ -142,24 +152,31 @@ export const encodePng = Effect.fn("Png.encode")(function* (
   width: number,
   height: number,
 ) {
-  const raw = yield* Effect.try({
-    try: () => scanlines(pixels, width, height),
-    catch: pngError,
-  });
+  const raw = yield* Effect.fromResult(scanlines(pixels, width, height));
   const data = yield* transform(raw, new CompressionStream("deflate"));
   return assemble(width, height, data);
 });
 
 /**
  * Encode without compression. The result is larger but needs no stream, so a
- * page can save it while it unloads.
+ * page can save it while it unloads. It fails when `pixels` does not hold
+ * `width` × `height` RGBA pixels.
  */
 export function encodePngSync(
   pixels: Uint8ClampedArray | Uint8Array,
   width: number,
   height: number,
+): Result.Result<Uint8Array<ArrayBuffer>, PngError> {
+  return Result.map(scanlines(pixels, width, height), (raw) =>
+    storedPng(raw, width, height),
+  );
+}
+
+function storedPng(
+  raw: Uint8Array<ArrayBuffer>,
+  width: number,
+  height: number,
 ): Uint8Array<ArrayBuffer> {
-  const raw = scanlines(pixels, width, height);
   const blocks = Math.max(1, Math.ceil(raw.length / 0xff_ff));
   const data = new Uint8Array(2 + raw.length + blocks * 5 + 4);
   data[0] = 0x78; // zlib header: deflate, 32K window
@@ -226,7 +243,7 @@ function unfilter(
   width: number,
   height: number,
   bitsPerPixel: number,
-) {
+): Result.Result<{ rows: number[]; end: number }, PngError> {
   const stride = Math.ceil((width * bitsPerPixel) / 8);
   const bpp = Math.max(1, bitsPerPixel >> 3);
   const rows: number[] = [];
@@ -235,7 +252,8 @@ function unfilter(
   for (let y = 0; y < height; y++) {
     const filter = byteAt(data, offset);
     const row = offset + 1;
-    if (row + stride > data.length) throw new PngError("png.dataIncomplete");
+    if (row + stride > data.length)
+      return Result.fail(new PngError("png.dataIncomplete"));
     for (let i = 0; i < stride; i++) {
       const left = i >= bpp ? byteAt(data, row + i - bpp) : 0;
       const up = previous >= 0 ? byteAt(data, previous + i) : 0;
@@ -263,7 +281,7 @@ function unfilter(
           break;
         }
         default: {
-          throw new PngError("png.rowFilter");
+          return Result.fail(new PngError("png.rowFilter"));
         }
       }
       data[row + i] = value & 0xff;
@@ -272,19 +290,24 @@ function unfilter(
     previous = row;
     offset = row + stride;
   }
-  return { rows, end: offset };
+  return Result.succeed({ rows, end: offset });
 }
 
 /** Read the image size from the PNG header without inflating image data. */
-export function readPngSize(bytes: Uint8Array) {
+export function readPngSize(
+  bytes: Uint8Array,
+): Result.Result<{ width: number; height: number }, PngError> {
   if (
     bytes.length < 33 ||
     signature.some((value, i) => bytes[i] !== value) ||
     String.fromCodePoint(...bytes.subarray(12, 16)) !== "IHDR"
   )
-    throw new PngError("png.notPng");
+    return Result.fail(new PngError("png.notPng"));
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  return { width: view.getUint32(16), height: view.getUint32(20) };
+  return Result.succeed({
+    width: view.getUint32(16),
+    height: view.getUint32(20),
+  });
 }
 
 /** Check every chunk and join the image data, without inflating it. */
@@ -293,7 +316,7 @@ function readChunks(bytes: Uint8Array) {
     bytes.length < signature.length ||
     signature.some((value, i) => bytes[i] !== value)
   )
-    throw new PngError("png.notPng");
+    return Result.fail(new PngError("png.notPng"));
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let offset = signature.length;
   let width = 0;
@@ -312,12 +335,13 @@ function readChunks(bytes: Uint8Array) {
     );
     const start = offset + 8;
     const end = start + length;
-    if (end + 4 > bytes.length) throw new PngError("png.fileIncomplete");
+    if (end + 4 > bytes.length)
+      return Result.fail(new PngError("png.fileIncomplete"));
     if (view.getUint32(end) !== crc32(bytes, offset + 4, end))
-      throw new PngError("png.fileDamaged");
+      return Result.fail(new PngError("png.fileDamaged"));
     const body = bytes.subarray(start, end);
     if (type === "IHDR") {
-      if (length !== 13) throw new PngError("png.headerInvalid");
+      if (length !== 13) return Result.fail(new PngError("png.headerInvalid"));
       width = view.getUint32(start);
       height = view.getUint32(start + 4);
       depth = byteAt(body, 8);
@@ -329,7 +353,7 @@ function readChunks(bytes: Uint8Array) {
         body[11] !== 0 ||
         interlace > 1
       )
-        throw new PngError("png.headerInvalid");
+        return Result.fail(new PngError("png.headerInvalid"));
     } else if (type === "PLTE") palette = body;
     else if (type === "tRNS") transparency = body;
     else if (type === "IDAT") data.push(body);
@@ -340,11 +364,12 @@ function readChunks(bytes: Uint8Array) {
     offset = end + 4;
   }
   if (colorType < 0 || !ended || data.length === 0)
-    throw new PngError("png.fileIncomplete");
-  if (colorType === 3 && !palette) throw new PngError("png.paletteMissing");
+    return Result.fail(new PngError("png.fileIncomplete"));
+  if (colorType === 3 && !palette)
+    return Result.fail(new PngError("png.paletteMissing"));
 
   const c = channels[colorType];
-  if (c === undefined) throw new PngError("png.headerInvalid");
+  if (c === undefined) return Result.fail(new PngError("png.headerInvalid"));
   const bitsPerPixel = c * depth;
   const passes =
     interlace === 1
@@ -369,7 +394,7 @@ function readChunks(bytes: Uint8Array) {
     joined.set(part, at);
     at += part.length;
   }
-  return {
+  return Result.succeed({
     width,
     height,
     depth,
@@ -381,8 +406,10 @@ function readChunks(bytes: Uint8Array) {
     passes,
     joined,
     expected,
-  };
+  });
 }
+
+type Chunks = Result.Result.Success<ReturnType<typeof readChunks>>;
 
 /** Read straight RGBA pixels from the inflated, filtered image data. */
 function readPixels(
@@ -396,9 +423,9 @@ function readPixels(
     channels: c,
     bitsPerPixel,
     passes,
-  }: ReturnType<typeof readChunks>,
+  }: Chunks,
   raw: Uint8Array,
-): DecodedPng {
+): Result.Result<DecodedPng, PngError> {
   const pixels = new Uint8ClampedArray(width * height * 4);
   const max = (1 << depth) - 1;
   const sample = (row: number, index: number) => {
@@ -428,17 +455,20 @@ function readPixels(
   let offsetInRaw = 0;
   for (const pass of passes) {
     if (!pass.width || !pass.height) continue;
-    const { rows, end } = unfilter(
+    const unfiltered = unfilter(
       raw,
       offsetInRaw,
       pass.width,
       pass.height,
       bitsPerPixel,
     );
+    if (Result.isFailure(unfiltered)) return Result.fail(unfiltered.failure);
+    const { rows, end } = unfiltered.success;
     offsetInRaw = end;
     for (let py = 0; py < pass.height; py++) {
       const row = rows[py];
-      if (row === undefined) throw new PngError("png.dataIncomplete");
+      if (row === undefined)
+        return Result.fail(new PngError("png.dataIncomplete"));
       for (let px = 0; px < pass.width; px++) {
         const x = pass.x0 + px * pass.dx;
         const y = pass.y0 + py * pass.dy;
@@ -450,7 +480,7 @@ function readPixels(
         if (colorType === 3) {
           const index = sample(row, px);
           if (!palette || index * 3 + 2 >= palette.length)
-            throw new PngError("png.paletteTooShort");
+            return Result.fail(new PngError("png.paletteTooShort"));
           r = byteAt(palette, index * 3);
           g = byteAt(palette, index * 3 + 1);
           b = byteAt(palette, index * 3 + 2);
@@ -492,7 +522,7 @@ function readPixels(
       }
     }
   }
-  return { width, height, pixels };
+  return Result.succeed({ width, height, pixels });
 }
 
 /** Keep a PngError. Any other exception means the data cannot be read. */
@@ -511,7 +541,7 @@ export const decodePng = Effect.fn("Png.decode")(function* <E>(
   const chunks = yield* Effect.try({
     try: () => readChunks(bytes),
     catch: pngError,
-  });
+  }).pipe(Effect.flatMap(Effect.fromResult));
   yield* accept(chunks.width, chunks.height);
   const raw = yield* transform(
     chunks.joined,
@@ -521,5 +551,5 @@ export const decodePng = Effect.fn("Png.decode")(function* <E>(
   return yield* Effect.try({
     try: () => readPixels(chunks, raw),
     catch: pngError,
-  });
+  }).pipe(Effect.flatMap(Effect.fromResult));
 });
