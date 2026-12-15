@@ -27,15 +27,7 @@ export function required<T>(
   value: T | null | undefined,
   description: string,
 ): T {
-  assertInvariant(value != null, () => `Missing ${description}`);
+  // oxlint-disable-next-line effect-native/no-throw -- This synchronous invariant signals a programming defect, including during rendering.
+  if (value == null) throw new Error(`Missing ${description}`);
   return value;
-}
-
-/** Defer formatting until a synchronous lookup violates its contract. */
-export function assertInvariant(
-  condition: boolean,
-  message: () => string,
-): asserts condition {
-  // oxlint-disable-next-line effect-native/no-throw -- Render-time invariant failures must reach React's error boundary synchronously.
-  if (!condition) throw new Error(message());
 }
