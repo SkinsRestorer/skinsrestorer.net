@@ -9,6 +9,7 @@ import { Atom } from "effect/reactivity";
 import {
   FileArchive,
   Images,
+  Link2,
   PanelLeft,
   Pencil,
   Upload,
@@ -28,7 +29,12 @@ import {
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Empty, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
+import {
+  Empty,
+  EmptyHeader,
+  EmptyTitle,
+  EmptyDescription,
+} from "@/components/ui/empty";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sheet,
@@ -254,19 +260,20 @@ export function SkinStudio(props: {
 
   const url = useStudioSearch(search);
   const { source, updateSearch, dropSkinReference } = url;
+  const focusAfter = useRef<"selection" | "edit" | null>(null);
   const imports = useStudioUrlImports({
     search,
     source,
     store,
     client: library.client,
     onGalleryOpened: () => {
+      if (!current) focusAfter.current = "selection";
       setDrawer(false);
     },
   });
   const { gallery, cancelImport, importTexture } = imports;
 
   /** Where focus goes once the next view has rendered. */
-  const focusAfter = useRef<"selection" | "edit" | null>(null);
   const focusIds = useId();
   const selectionHeadingId = `${focusIds}-selection`;
   const editButtonId = `${focusIds}-edit`;
@@ -307,7 +314,7 @@ export function SkinStudio(props: {
 
   // A phone drawer has no place on wider screens.
   useEffect(() => {
-    const wide = globalThis.matchMedia("(min-width: 640px)");
+    const wide = globalThis.matchMedia("(min-width: 1024px)");
     const close = () => {
       if (wide.matches) setDrawer(false);
     };
@@ -321,6 +328,10 @@ export function SkinStudio(props: {
 
   // A newer file replaces one that is still being read.
   const skinFileRead = useLatestEffect();
+  const textureOpened = () => {
+    focusAfter.current = "selection";
+    setDrawer(false);
+  };
   const openSkinFile = (file: File) => {
     skinFileRead.run(
       abortable(() => file.text().then(readSkinFileTexture)).pipe(
@@ -329,6 +340,7 @@ export function SkinStudio(props: {
             dropSkinReference();
             // Warn about the old format only once its skin actually opened.
             importTexture(texture, false, () => {
+              textureOpened();
               if (legacy)
                 toast.warning(t("studio.fallingBackLegacySkinFormat"), {
                   description: t(
@@ -371,6 +383,7 @@ export function SkinStudio(props: {
 
   const choose = (skin: StoredSkin) => {
     cancelImport();
+    if (!current || drawer) focusAfter.current = "selection";
     store.selectSkin(skin);
     dropSkinReference();
     setDrawer(false);
@@ -400,7 +413,8 @@ export function SkinStudio(props: {
 
   const openGallery = () => {
     if (source !== "gallery") url.changeSource("gallery");
-    if (globalThis.matchMedia("(max-width: 639px)").matches) setDrawer(true);
+    if (current && globalThis.matchMedia("(max-width: 1023px)").matches)
+      setDrawer(true);
   };
   /** A click adds a history entry, so Back returns to the earlier skin. */
   const chooseGallery = (skin: GallerySkin) => {
@@ -527,12 +541,13 @@ export function SkinStudio(props: {
   });
 
   const editing = mode.kind === "edit";
+  const browsing = !editing && !current && source === "gallery";
   const info = intro[props.entry];
 
   const libraryView = (layout: "rail" | "drawer", close?: React.ReactNode) => (
     <Tabs
       className="group/tabs"
-      orientation={layout === "rail" ? "vertical" : "horizontal"}
+      orientation="horizontal"
       value={source}
       onValueChange={(value: unknown) => {
         const next = findOption(["library", "gallery"], value);
@@ -575,18 +590,16 @@ export function SkinStudio(props: {
           onSelect={chooseGallery}
           selectedId={current?.galleryId}
           pendingId={imports.pendingGallery}
-          layout={layout}
+          layout={browsing && layout === "rail" ? "expanded" : layout}
         />
       </TabsContent>
     </Tabs>
   );
 
   return (
-    <div className="mx-auto flex w-full max-w-[1400px] flex-col gap-3 px-4 pt-4 pb-10 sm:pt-6">
-      <header className="flex flex-col gap-0.5">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {t(info.title)}
-        </h1>
+    <div className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 pt-5 pb-10 lg:px-6 lg:pt-8">
+      <header className="flex flex-col gap-1.5">
+        <h1 className="text-3xl font-bold tracking-tight">{t(info.title)}</h1>
         <p className="text-sm text-muted-foreground">
           {t(info.description)}{" "}
           <Link
@@ -604,41 +617,46 @@ export function SkinStudio(props: {
 
       <div
         className={cn(
-          "grid items-start gap-2 xl:gap-3",
-          // The options wait for a skin, so the center takes their space.
-          current || editing
-            ? "sm:grid-cols-[108px_minmax(0,1fr)_236px] md:grid-cols-[132px_minmax(0,1fr)_272px] lg:grid-cols-[184px_minmax(0,1fr)_320px]"
-            : "sm:grid-cols-[108px_minmax(0,1fr)] md:grid-cols-[132px_minmax(0,1fr)] lg:grid-cols-[184px_minmax(0,1fr)]",
+          "grid grid-cols-1 items-start gap-4",
+          editing
+            ? "sm:grid-cols-[minmax(0,1fr)_16rem] lg:grid-cols-[minmax(0,1fr)_21rem]"
+            : current
+              ? "lg:grid-cols-[14rem_minmax(0,1fr)_19rem] xl:grid-cols-[16rem_minmax(0,1fr)_21rem]"
+              : !browsing && "lg:grid-cols-[16rem_minmax(0,1fr)]",
         )}
       >
-        <div className="flex items-center gap-2 sm:hidden">
-          <Button
-            variant="outline"
-            disabled={editing}
-            aria-expanded={drawer}
-            onClick={() => {
-              setDrawer(true);
-            }}
-          >
-            <PanelLeft data-icon="inline-start" />
-            {t(source === "gallery" ? "common.gallery" : "common.library")}
-          </Button>
-          <span className="ml-auto">
-            <AddSkinMenu commands={commands} disabled={editing} />
-          </span>
-        </div>
+        {!editing && current && (
+          <div className="flex items-center gap-2 lg:hidden">
+            <Button
+              variant="outline"
+              aria-expanded={drawer}
+              onClick={() => {
+                setDrawer(true);
+              }}
+            >
+              <PanelLeft data-icon="inline-start" />
+              {t(source === "gallery" ? "common.gallery" : "common.library")}
+            </Button>
+            <span className="ml-auto">
+              <AddSkinMenu commands={commands} />
+            </span>
+          </div>
+        )}
 
-        <aside
-          aria-label={t("common.skinSources")}
-          inert={editing || undefined}
-          className={cn(
-            panel,
-            "hidden p-2.5 sm:sticky sm:top-20 sm:block sm:max-h-[calc(100dvh-6rem)] sm:overflow-y-auto sm:p-2.5",
-            editing && "opacity-45",
-          )}
-        >
-          {libraryView("rail")}
-        </aside>
+        {!editing && (
+          <aside
+            aria-label={t("common.skinSources")}
+            className={cn(
+              panel,
+              current && "hidden lg:block",
+              browsing
+                ? "order-last"
+                : "max-lg:order-last lg:sticky lg:top-20 lg:max-h-[calc(100dvh-6rem)] lg:overflow-y-auto",
+            )}
+          >
+            {libraryView("rail")}
+          </aside>
+        )}
 
         {mode.kind === "edit" ? (
           <StudioEditorPane
@@ -757,17 +775,65 @@ export function SkinStudio(props: {
                   }
                 />
               ) : (
-                <div className="flex h-[300px] rounded-lg border border-dashed sm:h-[360px]">
-                  <Empty>
-                    <EmptyHeader>
-                      <EmptyTitle>
-                        <h2 className="text-base font-semibold">
-                          {t("studio.noSkinSelected")}
-                        </h2>
-                      </EmptyTitle>
-                    </EmptyHeader>
-                    <div className="flex flex-wrap justify-center gap-2">
-                      {/* The native file picker changes nothing on the page. */}
+                <div
+                  className={cn(
+                    "flex items-center justify-center gap-4",
+                    !browsing &&
+                      "studio-start min-h-96 flex-col gap-0 rounded-xl border border-dashed sm:flex-row sm:gap-4",
+                  )}
+                >
+                  {!browsing && (
+                    <img
+                      src="/skinsrestorer-character.png"
+                      alt=""
+                      width={640}
+                      height={760}
+                      className="h-36 w-auto object-contain sm:h-72"
+                    />
+                  )}
+                  {!browsing && (
+                    <Empty className="max-w-lg">
+                      <EmptyHeader>
+                        <EmptyTitle>
+                          <h2 className="text-2xl font-semibold tracking-tight">
+                            {t("studio.noSkinSelected")}
+                          </h2>
+                        </EmptyTitle>
+                        <EmptyDescription>
+                          {t("studio.dropPng")}
+                        </EmptyDescription>
+                      </EmptyHeader>
+                      <div className="flex flex-wrap justify-center gap-2">
+                        {/* The native file picker changes nothing on the page. */}
+                        <Button onClick={commands.upload} data-no-dead-click>
+                          <Upload data-icon="inline-start" />
+                          {t("studio.uploadSkin")}
+                        </Button>
+                        <Button variant="outline" onClick={commands.create}>
+                          <Pencil data-icon="inline-start" />
+                          {t("common.createSkin")}
+                        </Button>
+                        <Button variant="outline" onClick={openGallery}>
+                          <Images data-icon="inline-start" />
+                          {t("common.browseGallery")}
+                        </Button>
+                        <Button variant="ghost" onClick={commands.openTexture}>
+                          <Link2 data-icon="inline-start" />
+                          {t("common.openTextureUrl")}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          onClick={commands.openSkinFile}
+                          data-no-dead-click
+                        >
+                          <FileArchive data-icon="inline-start" />
+                          {t("library.openSkinFile")}
+                        </Button>
+                      </div>
+                    </Empty>
+                  )}
+                  {browsing && (
+                    <div className="flex flex-wrap items-center justify-center gap-3">
                       <Button onClick={commands.upload} data-no-dead-click>
                         <Upload data-icon="inline-start" />
                         {t("studio.uploadSkin")}
@@ -776,22 +842,9 @@ export function SkinStudio(props: {
                         <Pencil data-icon="inline-start" />
                         {t("common.createSkin")}
                       </Button>
-                      <Button variant="outline" onClick={openGallery}>
-                        <Images data-icon="inline-start" />
-                        {t("common.browseGallery")}
-                      </Button>
-                      {props.entry === "generator" && (
-                        <Button
-                          variant="outline"
-                          onClick={commands.openSkinFile}
-                          data-no-dead-click
-                        >
-                          <FileArchive data-icon="inline-start" />
-                          {t("library.openSkinFile")}
-                        </Button>
-                      )}
+                      <AddSkinMenu commands={commands} />
                     </div>
-                  </Empty>
+                  )}
                 </div>
               )}
             </section>
@@ -873,7 +926,7 @@ export function SkinStudio(props: {
         onOpen={(reference) => {
           setTextureDialog(false);
           dropSkinReference();
-          importTexture(reference);
+          importTexture(reference, false, textureOpened);
         }}
       />
     </div>

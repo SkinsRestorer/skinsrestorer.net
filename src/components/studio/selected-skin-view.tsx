@@ -98,6 +98,7 @@ export function SelectedSkinView(props: {
       ) : (
         <Suspense fallback={<Skeleton className="h-[300px] sm:h-[360px]" />}>
           <SkinView
+            className="studio-start"
             skinUrl={props.previewUrl}
             capeUrl={props.capeUrl}
             variant={props.variant}
@@ -119,7 +120,6 @@ export function SelectedSkinView(props: {
       <div className="flex flex-wrap justify-center gap-2">
         <Button
           id={props.editButtonId}
-          variant="outline"
           disabled={!editable}
           focusableWhenDisabled
           title={editHint}
@@ -137,14 +137,14 @@ export function SelectedSkinView(props: {
         {props.onKeep && (
           <Button
             id={props.keepButtonId}
-            size="icon"
-            variant="ghost"
+            variant="outline"
             disabled={selection.status !== "ready"}
             aria-label={t("common.saveLibrary")}
             title={t("common.saveLibrary")}
             onClick={props.onKeep}
           >
-            <FolderPlus />
+            <FolderPlus data-icon="inline-start" />
+            <span className="max-sm:sr-only">{t("common.saveLibrary")}</span>
           </Button>
         )}
         {galleryLink && (

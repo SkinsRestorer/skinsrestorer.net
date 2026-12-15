@@ -33,7 +33,7 @@ export function DocsTable(props: ComponentProps<"table">) {
     <section
       ref={ref}
       aria-label={label}
-      className="relative my-6 prose-no-margin overflow-auto overscroll-x-contain"
+      className="docs-table relative my-6 prose-no-margin overflow-auto overscroll-x-contain"
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Keyboard users scroll wide tables.
       tabIndex={0}
     >

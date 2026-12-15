@@ -243,7 +243,7 @@ export function StudioLibrary(props: {
           "grid gap-2.5 ph-no-capture",
           props.layout === "drawer"
             ? "grid-cols-2"
-            : "grid-cols-1 lg:grid-cols-2",
+            : "grid-cols-3 sm:grid-cols-5 lg:grid-cols-2",
         )}
         aria-busy={state.status === "loading" || undefined}
       >

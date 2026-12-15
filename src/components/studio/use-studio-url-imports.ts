@@ -157,8 +157,7 @@ export function useStudioUrlImports(options: {
     }
   };
 
-  // Only a changed reference starts an import. Clearing it, or returning to
-  // an entry for the same skin, keeps the current selection.
+  // Back to the gallery closes its preview. A newer local selection survives.
   const { texture, skin } = search;
   const appliedReference = useRef<{
     texture?: string | undefined;
@@ -171,7 +170,11 @@ export function useStudioUrlImports(options: {
       if (texture !== before.texture) importTexture(texture, true);
     } else if (skin) {
       if (skin !== before.skin) openGallerySkin(skin);
-    } else if (urlImport.current) cancelImport();
+    } else {
+      if (urlImport.current) cancelImport();
+      if (before.skin && store.getSnapshot().selection?.origin === "gallery")
+        store.clear();
+    }
     // The URL owns these imports; newer choices cancel them.
     // oxlint-disable-next-line react-hooks/exhaustive-deps, react/exhaustive-effect-dependencies
   }, [texture, skin]);

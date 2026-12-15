@@ -87,7 +87,7 @@ export const Route = createRootRoute({
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { name: "application-name", content: "SkinsRestorer" },
       { name: "apple-mobile-web-app-title", content: "SkinsRestorer" },
-      { name: "msapplication-TileColor", content: "#7113EC" },
+      { name: "msapplication-TileColor", content: "#F8FAFC" },
       { property: "og:site_name", content: "SkinsRestorer" },
       { property: "og:type", content: "website" },
     ],
@@ -157,12 +157,12 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <meta
           name="theme-color"
           media="(prefers-color-scheme: light)"
-          content="#7113EC"
+          content="#F8FAFC"
         />
         <meta
           name="theme-color"
           media="(prefers-color-scheme: dark)"
-          content="#CBA6F7"
+          content="#10151E"
         />
       </head>
       <body

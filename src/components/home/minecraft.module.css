@@ -1,16 +1,14 @@
 /* Colors and text shadow follow the Minecraft Java chat. */
 
 .stage {
-  --night: #16141c;
-  background: var(--night);
+  background: url("./dusk.svg") center / cover;
+  height: clamp(17rem, 32vw, 24rem);
 }
 
-.backdrop {
-  background: radial-gradient(ellipse at 50% 35%, #3a2b5c, var(--night) 70%);
-}
-
-.ground {
-  background: linear-gradient(to top, var(--night), transparent);
+.character {
+  height: 85%;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 6px 0 rgb(0 0 0 / 20%));
 }
 
 .chat {
@@ -29,7 +27,7 @@
 }
 
 .darkGreen {
-  color: #00aa00;
+  color: #79ea94;
 }
 
 /* The face and hat layers of a 64x64 skin texture. */
@@ -45,22 +43,4 @@
     71.4286% 14.2857%,
     14.2857% 14.2857%;
   image-rendering: pixelated;
-}
-
-/* An inventory slot: flat gray with a dark top-left and light bottom-right edge. */
-.slot {
-  background: #8b8b8b;
-  border-style: solid;
-  border-width: 3px;
-  border-color: #373737 #ffffff #ffffff #373737;
-}
-
-:global(.dark) .slot {
-  background: #6f6f6f;
-  border-color: #2a2a2a #a8a8a8 #a8a8a8 #2a2a2a;
-}
-
-:global(a:hover) > .slot,
-:global(a:focus-visible) > .slot {
-  background: #a3a3a3;
 }

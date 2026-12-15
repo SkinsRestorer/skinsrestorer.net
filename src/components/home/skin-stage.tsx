@@ -3,20 +3,15 @@
 import type { MessageKey } from "@/lib/messages";
 
 import { Pause, Play } from "lucide-react";
-import {
-  AnimatePresence,
-  LazyMotion,
-  m,
-  useInView,
-  useReducedMotion,
-} from "motion/react";
+import { LazyMotion, m, useInView, useReducedMotion } from "motion/react";
 import { Effect } from "effect";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import styles from "./minecraft.module.css";
 import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
 import { useT } from "@/lib/i18n-react";
-import { required } from "@/lib/utils";
+import { Link } from "fumadocs-core/link";
+import { CopyCommand } from "./home-interactions";
 
 interface DemoCommand {
   command: string;
@@ -53,17 +48,7 @@ const demoCommands: readonly [DemoCommand, ...DemoCommand[]] = [
   },
 ];
 
-interface ChatEntry {
-  id: number;
-  command: DemoCommand;
-}
-
-const autoplayDelay = 4200;
-const typingSecondsPerCharacter = 0.045;
-
-function steppedEase(steps: number) {
-  return (progress: number) => Math.min(1, Math.ceil(progress * steps) / steps);
-}
+const autoplayDelay = 6000;
 
 // The animation features load after the page, so the first paint stays light.
 // Until then the elements render in their final state.
@@ -79,36 +64,22 @@ export function SkinStage() {
   const stageRef = useRef<HTMLDivElement>(null);
   const inView = useInView(stageRef, { margin: "80px" });
   const reduceMotion = useReducedMotion() ?? false;
-  const [entries, setEntries] = useState<ChatEntry[]>([
-    { id: 0, command: demoCommands[0] },
-  ]);
-  const [autoplay, setAutoplay] = useState(true);
+  const [latest, setLatest] = useState(demoCommands[0]);
+  const [cleared, setCleared] = useState(false);
+  const [autoplay, setAutoplay] = useState(false);
   const [announcement, setAnnouncement] = useState("");
 
-  const latest = required(entries.at(-1), "latest chat entry");
-  const lastSkinChange = entries.findLast(
-    (entry) => entry.command.skin !== "unchanged",
-  );
-  const cleared = lastSkinChange?.command.skin === "cleared";
-  // The first entry is rendered on the server in its final state, so only later commands animate.
-  const animateLatest = latest.id > 0 && !reduceMotion;
-  const typingDuration = animateLatest
-    ? latest.command.command.length * typingSecondsPerCharacter
-    : 0;
-
   function run(command: DemoCommand) {
-    setEntries((previous) => [
-      ...previous.slice(-2),
-      { id: (previous.at(-1)?.id ?? -1) + 1, command },
-    ]);
+    setLatest(command);
+    if (command.skin !== "unchanged") setCleared(command.skin === "cleared");
   }
 
-  const advance = useEffectEvent((from: ChatEntry) => {
-    const index = demoCommands.indexOf(from.command);
+  const advance = useEffectEvent((from: DemoCommand) => {
+    const index = demoCommands.indexOf(from);
     run(demoCommands[(index + 1) % demoCommands.length] ?? demoCommands[0]);
   });
 
-  // Every new entry, typed or automatic, restarts the wait for the next one.
+  // Each command restarts the wait for the next one.
   const autoplayTimer = useLatestEffect();
   useEffect((): (() => void) | undefined => {
     if (!autoplay || reduceMotion || !inView) return undefined;
@@ -128,63 +99,40 @@ export function SkinStage() {
 
   return (
     <LazyMotion features={loadMotionFeatures} strict>
-      <div className="flex flex-col gap-3">
+      <div className="flex min-w-0 flex-col gap-3 rounded-2xl border bg-card p-2 shadow-lg">
         <div
           ref={stageRef}
-          className={`${styles["stage"]} relative isolate aspect-square overflow-hidden rounded-lg border border-black/40 shadow-sm sm:aspect-5/4 lg:aspect-4/5`}
+          className={`${styles["stage"]} relative flex justify-center overflow-hidden rounded-xl`}
         >
-          <div
-            aria-hidden="true"
-            className={`${styles["backdrop"]} absolute inset-0 -z-10`}
+          <m.img
+            src="/skinsrestorer-character.png"
+            alt={t(
+              cleared
+                ? "home.minecraftCharacterWithoutSelectedSkin"
+                : "home.minecraftCharacterWearingSelectedSkin",
+            )}
+            width={640}
+            height={760}
+            className={`${styles["character"]} w-auto object-contain`}
+            fetchPriority="high"
+            animate={{ opacity: cleared ? 0.4 : 1, scale: cleared ? 0.94 : 1 }}
+            transition={{ duration: reduceMotion ? 0 : 0.25 }}
           />
-          <div
-            aria-hidden="true"
-            className={`${styles["ground"]} absolute inset-x-0 bottom-0 -z-10 h-1/4`}
-          />
-
-          <m.div
-            className="absolute inset-x-0 top-[6%] bottom-[30%] flex justify-center"
-            animate={{
-              opacity: cleared ? 0.55 : 1,
-              filter: cleared
-                ? "grayscale(1) brightness(0.35)"
-                : "grayscale(0) brightness(1)",
-            }}
-            transition={{
-              duration: reduceMotion ? 0 : 0.5,
-              delay: typingDuration,
-            }}
-          >
-            <m.div
-              key={cleared ? "cleared" : lastSkinChange?.id}
-              className="relative aspect-640/760 h-full"
-              initial={
-                animateLatest && !cleared
-                  ? { clipPath: "inset(0% 0% 100% 0%)" }
-                  : false
-              }
-              animate={{ clipPath: "inset(0% 0% 0% 0%)" }}
-              transition={{
-                duration: 0.7,
-                delay: typingDuration,
-                ease: steppedEase(10),
-              }}
-            >
-              <img
-                src="/skinsrestorer-character.png"
-                alt={
-                  cleared
-                    ? t("home.minecraftCharacterWithoutSelectedSkin")
-                    : t("home.minecraftCharacterWearingSelectedSkin")
+          {latest.skin === "unchanged" && (
+            <div className="absolute inset-0 flex items-center justify-center bg-background/40">
+              <Button
+                nativeButton={false}
+                onFocus={() => {
+                  setAutoplay(false);
+                }}
+                render={
+                  <Link href="/studio?source=gallery">
+                    {t("common.browseGallery")}
+                  </Link>
                 }
-                width={640}
-                height={760}
-                className="absolute inset-0 size-full object-contain [image-rendering:pixelated]"
-                fetchPriority="high"
               />
-            </m.div>
-          </m.div>
-
+            </div>
+          )}
           {/* WCAG 2.2.2: the demo moves for more than 5 seconds, so they need a pause control. */}
           <Button
             type="button"
@@ -206,113 +154,56 @@ export function SkinStage() {
           </Button>
 
           <div
-            className={`${styles["chat"]} absolute inset-x-3 bottom-3 flex flex-col gap-1.5 font-mono leading-snug`}
+            className={`${styles["chat"]} absolute inset-x-2 bottom-2 bg-black/75 px-2 py-1 font-mono`}
           >
-            <ol
-              aria-label={t("home.chat")}
-              className="flex flex-col items-start gap-0.5"
-            >
-              <AnimatePresence initial={false}>
-                {entries.map((entry, index) => (
-                  <m.li
-                    key={entry.id}
-                    layout={!reduceMotion}
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{
-                      opacity: index === entries.length - 1 ? 1 : 0.6,
-                      y: 0,
-                    }}
-                    exit={{ opacity: 0 }}
-                    transition={{
-                      duration: reduceMotion ? 0 : 0.2,
-                      delay: entry === latest ? typingDuration : 0,
-                    }}
-                    className="max-w-full bg-black/50 px-1.5 py-0.5 text-white"
-                  >
-                    {/* The plugin prefix leaves yellow open, so replies are yellow unless they set a color. */}
-                    <span className={styles["yellow"]}>
-                      [
-                      <span className={styles["darkGreen"]}>SkinsRestorer</span>
-                      ]{" "}
-                      <span className={entry.command.replyClassName}>
-                        {t(entry.command.reply)}
-                      </span>
-                    </span>
-                    {entry.command.showHead ? (
-                      <>
-                        {" "}
-                        <SkinHead />
-                      </>
-                    ) : null}
-                  </m.li>
-                ))}
-              </AnimatePresence>
-            </ol>
-            <p className="flex items-center bg-black/60 px-1.5 py-1 text-white">
-              <span className="sr-only">{`${t("home.chatInput")}: `}</span>
-              <m.span
-                key={latest.id}
-                initial={
-                  animateLatest ? { clipPath: "inset(0 100% 0 0)" } : false
-                }
-                animate={{ clipPath: "inset(0 0% 0 0)" }}
-                transition={{
-                  duration: typingDuration,
-                  ease: steppedEase(latest.command.command.length),
-                }}
-                className="whitespace-pre"
-              >
-                {latest.command.command}
-              </m.span>
-              <span
-                aria-hidden="true"
-                className={
-                  autoplay
-                    ? "ml-px animate-pulse motion-reduce:animate-none"
-                    : "ml-px"
-                }
-              >
-                _
-              </span>
-            </p>
+            <span className="sr-only">{t("home.chat")}</span>
+            <span className={styles["yellow"]}>
+              [<span className={styles["darkGreen"]}>SkinsRestorer</span>]{" "}
+              <span className={latest.replyClassName}>{t(latest.reply)}</span>
+            </span>{" "}
+            {latest.showHead && <SkinHead />}
           </div>
         </div>
-
-        <fieldset className="flex min-w-0 flex-wrap gap-2">
-          <legend className="sr-only">{t("home.commandsPreview")}</legend>
-          {demoCommands.map((item) => (
-            <Button
-              key={item.command}
-              type="button"
-              variant={latest.command === item ? "secondary" : "outline"}
-              size="sm"
-              aria-pressed={latest.command === item}
-              onClick={() => {
-                setAutoplay(false);
-                setAnnouncement(t(item.description));
-                run(item);
-              }}
-              className="flex-auto"
-            >
-              <code className="text-xs">{item.command}</code>
-            </Button>
-          ))}
-        </fieldset>
-        {/* Every description shares one grid cell, so the row keeps the height of the
+        <div className="flex flex-col gap-2 px-1 pb-1">
+          <fieldset className="flex min-w-0 flex-wrap gap-2">
+            <legend className="sr-only">{t("home.commandsPreview")}</legend>
+            {demoCommands.map((item) => (
+              <Button
+                key={item.command}
+                type="button"
+                variant={latest === item ? "default" : "outline"}
+                size="sm"
+                aria-pressed={latest === item}
+                onClick={() => {
+                  setAutoplay(false);
+                  setAnnouncement(t(item.description));
+                  run(item);
+                }}
+                className="flex-auto"
+              >
+                <code className="text-xs">{item.command}</code>
+              </Button>
+            ))}
+          </fieldset>
+          {/* Every description shares one grid cell, so the row keeps the height of the
             longest one in any locale and autoplay does not move the page below it. */}
-        <div className="grid text-sm text-muted-foreground">
-          {demoCommands.map((item) => (
-            <p
-              key={item.command}
-              className={
-                latest.command === item
-                  ? "[grid-area:1/1]"
-                  : "invisible [grid-area:1/1]"
-              }
-            >
-              {t(item.description)}
-            </p>
-          ))}
+          <div className="flex items-center gap-2">
+            <div className="grid flex-1 text-sm text-muted-foreground">
+              {demoCommands.map((item) => (
+                <p
+                  key={item.command}
+                  className={
+                    latest === item
+                      ? "[grid-area:1/1]"
+                      : "invisible [grid-area:1/1]"
+                  }
+                >
+                  {t(item.description)}
+                </p>
+              ))}
+            </div>
+            <CopyCommand key={latest.command} command={latest.command} />
+          </div>
         </div>
         {/* Stay mounted and polite so the first picked command is announced, but not autoplay steps. */}
         <p aria-live="polite" className="sr-only">

@@ -71,7 +71,7 @@ export function LanguageSuggestion() {
           {translate(target, "common.languageSuggestion")}
         </span>,
         {
-          position: "top-center",
+          position: "bottom-center",
           duration: 12_000,
           closeButton: true,
           action: {

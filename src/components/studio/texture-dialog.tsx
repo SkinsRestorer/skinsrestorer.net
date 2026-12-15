@@ -12,12 +12,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Field, FieldLabel } from "@/components/ui/field";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import {
   InputGroup,
   InputGroupAddon,
   InputGroupInput,
 } from "@/components/ui/input-group";
+import { parseTextureReference } from "@/lib/skin-texture";
 import { useT } from "@/lib/i18n-react";
 
 export function TextureDialog(props: {
@@ -53,9 +54,21 @@ export function TextureDialog(props: {
               {t("studio.texturesMinecraftNetOnly")}
             </DialogDescription>
           </DialogHeader>
-          <form.Field name="reference">
+          <form.Field
+            name="reference"
+            validators={{
+              onSubmit: ({ value }) => {
+                try {
+                  parseTextureReference(value);
+                  return undefined;
+                } catch (cause) {
+                  return t.error(cause);
+                }
+              },
+            }}
+          >
             {(field) => (
-              <Field>
+              <Field data-invalid={!field.state.meta.isValid}>
                 <FieldLabel htmlFor={id}>
                   {t("common.textureUrlHash")}
                 </FieldLabel>
@@ -65,6 +78,10 @@ export function TextureDialog(props: {
                   </InputGroupAddon>
                   <InputGroupInput
                     id={id}
+                    aria-invalid={!field.state.meta.isValid}
+                    aria-describedby={
+                      field.state.meta.isValid ? undefined : `${id}-error`
+                    }
                     value={field.state.value}
                     spellCheck={false}
                     autoComplete="off"
@@ -75,6 +92,9 @@ export function TextureDialog(props: {
                     onBlur={field.handleBlur}
                   />
                 </InputGroup>
+                <FieldError id={`${id}-error`}>
+                  {field.state.meta.errors[0]}
+                </FieldError>
               </Field>
             )}
           </form.Field>

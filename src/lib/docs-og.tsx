@@ -31,19 +31,21 @@ function renderDocsImage({ title, description }: DocsImageText) {
         width: "100%",
         height: "100%",
         padding: 64,
-        backgroundColor: "#0c0c0c",
+        backgroundColor: "#10151e",
         color: "white",
-        borderBottom: "18px solid #8839ef",
+        borderBottom: "18px solid #ffce46",
       }}
     >
       {/* Long front matter ends with an ellipsis instead of overflowing. */}
       <p style={{ fontSize: 72, fontWeight: 800, margin: 0, lineClamp: 2 }}>
         {title}
       </p>
-      <p style={{ fontSize: 40, color: "#ddd", marginTop: 24, lineClamp: 3 }}>
+      <p
+        style={{ fontSize: 40, color: "#adbbce", marginTop: 24, lineClamp: 3 }}
+      >
         {description}
       </p>
-      <p style={{ fontSize: 48, color: "#cba6f7", marginTop: "auto" }}>
+      <p style={{ fontSize: 48, color: "#ffce46", marginTop: "auto" }}>
         SkinsRestorer
       </p>
     </div>,

@@ -130,7 +130,7 @@ const checkProductionRoutes = Effect.fn("checkProductionRoutes")(function* (
   const page = (path: string) => request(path).pipe(Effect.flatMap(text));
 
   for (const [path, heading] of [
-    ["/", "Player skins for your Minecraft server"],
+    ["/", "Change skins with one command"],
     ["/studio", "Skin Studio"],
     ["/generator", "Custom skin generator"],
     ["/upload", "Upload a skin"],

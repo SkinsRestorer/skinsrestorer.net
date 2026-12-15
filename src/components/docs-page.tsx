@@ -5,6 +5,7 @@ import {
   DocsPage,
   DocsTitle,
 } from "fumadocs-ui/page";
+import { CalendarCheck, Layers, Tag } from "lucide-react";
 import { DateTime } from "effect";
 import { type KeyboardEvent, use } from "react";
 import { DocsLink, PageLinks } from "@/components/docs-link";
@@ -115,17 +116,35 @@ export function DocsPageContent(page: DocsPageData) {
         </Callout>
       )}
       <div className="flex flex-col gap-2">
-        <DocsTitle lang={page.contentLocale}>{page.title}</DocsTitle>
-        <DocsDescription lang={page.contentLocale} className="mb-2.5">
+        <DocsTitle
+          lang={page.contentLocale}
+          className="text-3xl font-bold tracking-tight text-balance sm:text-4xl"
+        >
+          {page.title}
+        </DocsTitle>
+        <DocsDescription
+          lang={page.contentLocale}
+          className="mb-2 text-base sm:text-lg"
+        >
           {page.description}
         </DocsDescription>
         {/* Page facts and actions share one row, so the article starts
             higher. The actions wrap below the facts on narrow screens. */}
-        <div className="flex flex-row flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b pb-6">
+        <div className="flex flex-row flex-wrap items-center justify-between gap-x-4 gap-y-3 border-b pb-4">
           <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-fd-muted-foreground">
-            <span>SkinsRestorer {page.version}</span>
-            <span lang={page.contentLocale}>{page.appliesTo}</span>
-            <span>
+            <span className="inline-flex items-center gap-1.5">
+              <Tag aria-hidden="true" className="size-3.5" />
+              SkinsRestorer {page.version}
+            </span>
+            <span
+              lang={page.contentLocale}
+              className="inline-flex items-center gap-1.5"
+            >
+              <Layers aria-hidden="true" className="size-3.5" />
+              {page.appliesTo}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <CalendarCheck aria-hidden="true" className="size-3.5" />
               {t("common.reviewed")}{" "}
               <time dateTime={page.reviewed}>
                 {formatReviewedDate(page.reviewed, locale)}
@@ -141,7 +160,7 @@ export function DocsPageContent(page: DocsPageData) {
           </div>
         </div>
       </div>
-      <DocsBody lang={page.contentLocale}>
+      <DocsBody className="docs-article" lang={page.contentLocale}>
         <PageLinks links={page.links}>
           <MdxContent components={mdxComponents} />
         </PageLinks>

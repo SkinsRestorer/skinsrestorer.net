@@ -24,7 +24,7 @@ const baseOptions: BaseLayoutProps = {
     title: (
       <>
         <Image src="/logo.png" width={32} height={32} alt="" priority />
-        <span className="font-medium">SkinsRestorer</span>
+        <span className="text-lg font-bold tracking-tight">SkinsRestorer</span>
       </>
     ),
     transparentMode: "top",

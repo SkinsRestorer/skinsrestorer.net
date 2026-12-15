@@ -39,7 +39,7 @@ export function StudioGallery(props: {
   onSelect: (skin: GallerySkin) => void;
   selectedId?: string | undefined;
   pendingId?: string | undefined;
-  layout: "rail" | "drawer";
+  layout: "rail" | "drawer" | "expanded";
 }) {
   const t = useT();
   const id = useId();
@@ -69,7 +69,7 @@ export function StudioGallery(props: {
             ref={search}
             id={id}
             type="search"
-            placeholder={t("gallery.search")}
+            placeholder={t("gallery.searchGallery")}
             maxLength={MAX_GALLERY_QUERY}
             value={props.query}
             onChange={(event) => {
@@ -103,9 +103,9 @@ export function StudioGallery(props: {
             aria-busy={state.status !== "ready" || undefined}
             className={cn(
               "grid gap-2.5",
-              props.layout === "drawer"
-                ? "grid-cols-2"
-                : "grid-cols-1 lg:grid-cols-2",
+              props.layout === "expanded"
+                ? "grid-cols-3 sm:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8"
+                : "grid-cols-2",
             )}
           >
             {state.status !== "ready" &&

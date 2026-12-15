@@ -1,77 +1,66 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "fumadocs-ui/css/catppuccin.css";
+@import "fumadocs-ui/css/shadcn.css";
 @import "fumadocs-ui/css/preset.css";
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
 
-/*
- * Light-mode fixes to Catppuccin. The docs and the app share these tokens.
- * Contrast is measured on the page (95%), card (92%), and accent (83%)
- * surfaces. Dark mode passes with Catppuccin's own values.
- */
-@theme {
-  /* Catppuccin's is 3.2:1 on accent. This is 6.6, 6.1, and 4.8:1. */
-  --color-fd-muted-foreground: hsl(233, 10%, 36%);
-  /*
-   * Mauve (58%) is 4.5:1 or less as text on cards, on accent, and on the
-   * active sidebar link's purple tint. 50% is 4.6:1 or more on all of them,
-   * and light text on it is 5.8:1.
-   */
-  --color-fd-primary: hsl(266, 85%, 50%);
-  /* Catppuccin's light ring is about 2:1. The primary is 6.2:1. */
-  --color-fd-ring: hsl(266, 85%, 50%);
-  /* Catppuccin's light text (35%) barely stands out from muted text. */
-  --color-fd-foreground: hsl(234, 16%, 20%);
-}
-
-/*
- * The app surfaces use the docs' Catppuccin tokens, so the docs, Studio,
- * pricing, and home pages share one surface system. Catppuccin's muted and
- * secondary equal the card color, so fills on cards (skeletons, slider
- * tracks, tab lists) use the accent step instead. The .dark tokens resolve
- * here because next-themes puts .dark on the same root element.
- */
+/* Fumadocs and the app share the same surfaces. Gold marks actions,
+   while text links need a darker ink on light backgrounds. */
 :root {
-  --background: var(--color-fd-background);
-  --foreground: var(--color-fd-foreground);
-  --card: var(--color-fd-card);
-  --card-foreground: var(--color-fd-foreground);
-  --popover: var(--color-fd-popover);
-  --popover-foreground: var(--color-fd-foreground);
-  --primary: var(--color-fd-primary);
-  --primary-foreground: var(--color-fd-primary-foreground);
-  --secondary: var(--color-fd-accent);
-  --secondary-foreground: var(--color-fd-foreground);
-  --muted: var(--color-fd-accent);
-  --muted-foreground: var(--color-fd-muted-foreground);
-  --accent: var(--color-fd-accent);
-  --accent-foreground: var(--color-fd-foreground);
-  --border: var(--color-fd-border);
-  /* Catppuccin red. Text is 4.8:1 on cards, white on it is 5.9:1. */
-  --destructive: hsl(347, 87%, 42%);
-  /* Input and checkbox edges are 3.3:1 on the page and 3.1:1 on cards. */
-  --input: hsl(223, 16%, 55%);
-  /*
-   * Components draw focus rings with ring-ring/50. This half-strength ring
-   * is 3.1:1 or more on the page and cards in both themes.
-   */
-  --ring: hsl(266, 85%, 24%);
+  --background: #f8fafc;
+  --foreground: #162131;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --primary: #804600;
+  --primary-foreground: #ffffff;
+  --gold: #ffce46;
+  --gold-foreground: #241a07;
+  --secondary: #e6ecf2;
+  --muted: #edf2f7;
+  --muted-foreground: #48596d;
+  --accent: #e1e9f1;
+  --border: #d7dfe8;
+  --destructive: #b6193c;
+  --input: #79899c;
+  --ring: #352006;
   --chart-2: oklch(0.6 0.118 184.704);
-  --radius: 0.625rem;
+  --radius: 0.5rem;
+  --card-foreground: var(--foreground);
+  --popover-foreground: var(--foreground);
+  --secondary-foreground: var(--foreground);
+  --accent-foreground: var(--foreground);
+  --sidebar: var(--card);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-border: var(--border);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--foreground);
+  --sidebar-ring: var(--ring);
+  --sidebar-primary-foreground: var(--primary-foreground);
 }
 
 .dark {
-  /* Text is 7:1 on the page, white on its 60% fill is 4.8:1. */
-  --destructive: hsl(343, 81%, 75%);
-  /* 3.1:1 on the page, 3.3:1 on cards. */
-  --input: hsl(237, 16%, 48%);
-  --ring: hsl(267, 84%, 88%);
+  --background: #10151e;
+  --foreground: #f2f6fb;
+  --card: #181f2b;
+  --popover: #1d2634;
+  --primary: var(--gold);
+  --primary-foreground: var(--gold-foreground);
+  --secondary: #283446;
+  --muted: #202b3b;
+  --muted-foreground: #adbbce;
+  --accent: #2c394b;
+  --border: #303e51;
+  --destructive: #ff96a8;
+  --input: #697d97;
+  --ring: #ffdf91;
   --chart-2: oklch(0.696 0.17 162.48);
 }
 
 @theme inline {
+  --color-gold: var(--gold);
+  --color-gold-foreground: var(--gold-foreground);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -158,4 +147,78 @@
  */
 @utility ph-no-capture {
   --ph-no-capture: 1;
+}
+
+.studio-start {
+  background-color: var(--muted);
+  background-image:
+    radial-gradient(
+      circle,
+      color-mix(in srgb, var(--primary) 18%, transparent) 1px,
+      transparent 1px
+    ),
+    radial-gradient(
+      ellipse at center,
+      color-mix(in srgb, var(--primary) 10%, transparent),
+      transparent 70%
+    );
+  background-size:
+    16px 16px,
+    cover;
+}
+
+/* Keep article text distinct from navigation and syntax highlighting. */
+.docs-article {
+  --tw-prose-body: color-mix(in srgb, var(--foreground) 88%, var(--background));
+  --tw-prose-headings: var(--foreground);
+  --tw-prose-links: var(--primary);
+}
+
+.docs-article :is(h2, h3) {
+  letter-spacing: -0.025em;
+}
+
+.docs-article :where(a:not([data-card])) {
+  text-underline-offset: 0.2em;
+}
+
+.docs-article figure:has(pre) {
+  background: var(--card);
+  border-color: var(--border);
+}
+
+.docs-table table {
+  width: 100%;
+  background: var(--card);
+}
+
+.docs-table th {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+
+.docs-table td {
+  vertical-align: top;
+}
+
+.docs-table tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--muted) 55%, var(--card));
+}
+
+/* Wrap long keys and URLs before they push the last column off screen.
+   Narrow screens can still scroll a table without crushing its columns. */
+.docs-table td code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--foreground);
+}
+.docs-table :is(td, th) {
+  min-width: 6rem;
+}
+
+.docs-table td:first-child:has(> code:only-child) {
+  min-width: 15rem;
 }

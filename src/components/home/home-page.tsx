@@ -18,7 +18,6 @@ import { Image } from "@/components/image";
 import { Button } from "@/components/ui/button";
 import { abortable } from "@/lib/latest-effect";
 import { getLatestRelease } from "@/lib/release-server";
-import styles from "./minecraft.module.css";
 import { CopyCommand, HomeFaq } from "./home-interactions";
 import { SkinStage } from "./skin-stage";
 import { useT } from "@/lib/i18n-react";
@@ -51,11 +50,10 @@ function LatestRelease() {
   // A failed read keeps the link to the newest release without a tag.
   const data = AsyncResult.isSuccess(result) ? result.value : null;
 
-  // The label stays the same and the tag fills a reserved slot, so the row does not shift.
   return (
     <a href={data?.html_url ?? latestReleaseLink} className={linkClassName}>
       {t("home.latestRelease")}
-      <span className="inline-block min-w-[8ch] font-mono text-xs text-muted-foreground tabular-nums">
+      <span className="inline-block font-mono text-xs text-muted-foreground tabular-nums">
         {data?.tag_name}
       </span>
       <ArrowUpRight aria-hidden="true" className="size-3.5" />
@@ -278,12 +276,13 @@ export default function IndexPage() {
       <section
         aria-labelledby="home-title"
         data-analytics-placement="home_hero"
-        className="mx-auto grid w-full max-w-6xl items-center gap-10 px-4 pt-10 pb-16 sm:px-6 md:pt-14 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:gap-14 lg:px-8 lg:pt-16 lg:pb-20"
+        className="mx-auto grid w-full max-w-6xl items-center gap-8 px-4 py-8 sm:px-6 md:grid-cols-2 lg:gap-14 lg:px-8 lg:py-14"
       >
         <div className="flex flex-col items-start gap-6">
+          <LatestRelease />
           <h1
             id="home-title"
-            className="text-5xl/tight font-semibold tracking-tight text-balance sm:text-6xl xl:text-7xl"
+            className="text-4xl font-bold tracking-tight text-balance sm:text-5xl lg:text-6xl xl:text-7xl"
           >
             {t("home.playerSkinsMinecraftServer")}
           </h1>
@@ -291,7 +290,6 @@ export default function IndexPage() {
             <p className="text-lg/relaxed">
               {t("home.skinsrestorerFreePluginServerModShowsReal")}
             </p>
-            <p className="text-sm">{t("home.worksWithPlatforms")}</p>
           </div>
           <div className="flex flex-wrap gap-3">
             <Button
@@ -318,7 +316,10 @@ export default function IndexPage() {
           </div>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-muted-foreground">
             <span>{t("home.openSourceGpl30")}</span>
-            <LatestRelease />
+            <Link href="/studio" className={linkClassName}>
+              <Palette className="size-4" aria-hidden="true" />
+              {t("home.openStudio")}
+            </Link>
           </div>
         </div>
         <SkinStage />
@@ -330,7 +331,7 @@ export default function IndexPage() {
         data-analytics-placement="home_installation"
         className="scroll-mt-20 border-y bg-muted/40"
       >
-        <div className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-16 sm:px-6 lg:px-8">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-12 sm:px-6 lg:px-8">
           <SectionHeading
             id="installation-title"
             title={t("home.installServer")}
@@ -356,12 +357,9 @@ export default function IndexPage() {
             {t("home.pickSoftwareServerRunsEachGuideCovers")}
           </SectionHeading>
 
-          <div className="grid gap-px overflow-hidden rounded-lg border bg-border md:grid-cols-3">
+          <div className="grid gap-6 md:grid-cols-3">
             {platformGroups.map((group) => (
-              <article
-                key={group.title}
-                className="flex flex-col gap-5 bg-background p-6"
-              >
+              <article key={group.title} className="flex flex-col gap-4">
                 <ul
                   aria-label={t("home.platformSoftware", {
                     platform: t(group.title),
@@ -374,9 +372,7 @@ export default function IndexPage() {
                         href={software.href}
                         className="flex min-w-16 flex-col items-center gap-2 text-xs font-medium"
                       >
-                        <span
-                          className={`${styles["slot"]} flex size-14 items-center justify-center`}
-                        >
+                        <span className="flex size-14 items-center justify-center rounded-xl border bg-card shadow-sm transition-transform motion-safe:hover:-translate-y-1">
                           <Image
                             src={software.image}
                             alt=""
@@ -427,7 +423,7 @@ export default function IndexPage() {
       <section
         aria-labelledby="commands-title"
         data-analytics-placement="home_commands"
-        className="mx-auto flex w-full max-w-6xl flex-col gap-10 px-4 py-16 sm:px-6 lg:px-8"
+        className="mx-auto flex w-full max-w-6xl flex-col gap-8 px-4 py-12 sm:px-6 lg:px-8"
       >
         <SectionHeading
           id="commands-title"
