@@ -80,7 +80,9 @@ effectTest("full storage stays readable, and blocked storage is reported", () =>
   Effect.gen(function* () {
     const full = memoryStorage();
     yield* storeDraft(full, createTemplate("slim"), 5);
+    let writes = 0;
     full.setItem = () => {
+      writes++;
       // oxlint-disable-next-line effect-native/no-throw -- Storage.setItem reports a full quota by throwing, and this fake follows that DOM contract.
       throw new DOMException(
         "The quota has been exceeded.",
@@ -102,6 +104,7 @@ effectTest("full storage stays readable, and blocked storage is reported", () =>
     );
     const storage = yield* Effect.fromNullishOr(browserStorage());
     assert.equal((yield* readDraft(storage)).status, "found");
+    assert.equal(writes, 0);
     scope.localStorage = blockedStorage;
     assert.equal(browserStorage(), undefined);
   }),

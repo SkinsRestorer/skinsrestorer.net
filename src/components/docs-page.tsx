@@ -16,6 +16,7 @@ import { docsClient } from "@/lib/docs-collection";
 import type { ResolvedLink } from "@/lib/docs-links";
 import type { Locale } from "@/lib/i18n";
 import { useLocale, useT } from "@/lib/i18n-react";
+import { required } from "@/lib/utils";
 import { getMDXComponents } from "@/mdx-components";
 
 export interface FooterLink {
@@ -79,10 +80,10 @@ function closeTocPopoverOnEscape(event: KeyboardEvent<HTMLDivElement>) {
  * module, so other pages do not download it.
  */
 export function DocsPageContent(page: DocsPageData) {
-  const content = docsClient.getPage(page.path);
-  // A render error reaches the route's React error boundary, which shows the error page.
-  // oxlint-disable-next-line effect-native/no-throw -- React reports render failures only through a thrown error.
-  if (!content) throw new Error(`Missing docs content for ${page.path}`);
+  const content = required(
+    docsClient.getPage(page.path),
+    `docs content for ${page.path}`,
+  );
   const { toc } = use(content.load());
   const MdxContent = content.body;
   const t = useT();

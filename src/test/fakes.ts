@@ -53,7 +53,7 @@ export function memoryStorage(
 }
 
 function blocked(): never {
-  // oxlint-disable-next-line effect-native/no-throw -- Fakes the Web Storage API, which throws a SecurityError when the browser blocks storage.
+  // oxlint-disable-next-line effect-native/no-throw -- Both Web Storage and IndexedDB throw a synchronous SecurityError when access is blocked.
   throw new DOMException("The operation is insecure.", "SecurityError");
 }
 
@@ -63,6 +63,8 @@ export const blockedStorage: KeyValueStorage = {
   setItem: blocked,
   removeItem: blocked,
 };
+
+export const blockedIndexedDb: Pick<IDBFactory, "open"> = { open: blocked };
 
 interface FetchCall {
   url: string;

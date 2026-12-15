@@ -34,8 +34,8 @@ import {
   type SkinContent,
 } from "./skin-library";
 import type { SkinVariant } from "./skin";
-import { memoryStorage, mockFetch } from "@/test/fakes";
-import { blockedIndexedDb, legacyDraftJson } from "@/test/skins";
+import { blockedIndexedDb, memoryStorage, mockFetch } from "@/test/fakes";
+import { legacyDraftJson } from "@/test/skins";
 import { readTestBody, effectTest } from "@/tests/effect-test";
 import { toJson } from "@/test/json";
 

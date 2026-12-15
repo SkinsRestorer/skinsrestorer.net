@@ -28,7 +28,7 @@ import {
   type StoredSkin,
 } from "./skin-library";
 import { readTestBody, effectTest, toPromise } from "@/tests/effect-test";
-import { blockedIndexedDb } from "@/test/skins";
+import { blockedIndexedDb } from "@/test/fakes";
 
 /** Open a library client that closes when the test ends. */
 const tab = (factory: IDBFactory) =>

@@ -27,11 +27,3 @@ export function legacyDraftJson(
     ),
   );
 }
-
-/** An IndexedDB factory that the browser blocks, as in some private windows. */
-export const blockedIndexedDb: Pick<IDBFactory, "open"> = {
-  open: () => {
-    // oxlint-disable-next-line effect-native/no-throw -- IDBFactory.open reports a blocked database by throwing, and this fake follows that DOM contract.
-    throw new DOMException("blocked", "SecurityError");
-  },
-};
