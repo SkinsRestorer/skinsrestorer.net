@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { after, afterEach, before } from "node:test";
+import { afterEach } from "bun:test";
+import { after, before } from "node:test";
 import { readDocsTree } from "./docs-tree";
 import { untilAborted } from "@/test/fakes";
 import { toJson } from "@/test/json";

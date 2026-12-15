@@ -12,7 +12,6 @@ import { after, before } from "node:test";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { Effect } from "effect";
-import { toPromise } from "@/tests/effect-test";
 import { sleep } from "./fakes";
 
 export function registerDom() {
@@ -62,17 +61,14 @@ export function click(element: HTMLElement) {
 }
 
 /** Wait `millis` of real time and apply the React updates that came in. */
-export function settle(millis = 1) {
-  return act(() => sleep(millis));
-}
+export const settle = (millis = 1) =>
+  Effect.promise(() => act(() => sleep(millis)));
 
 /** Settle in 10 ms steps until `check` holds, for at most one second. */
-export function waitUntil(check: () => boolean, message?: () => string) {
-  return toPromise(
-    Effect.gen(function* () {
-      for (let attempt = 0; attempt < 100 && !check(); attempt++)
-        yield* Effect.promise(() => settle(10));
-      assert.ok(check(), message?.() ?? "The condition never held");
-    }),
-  );
-}
+export const waitUntil = Effect.fn("waitUntil")(function* (
+  check: () => boolean,
+  message?: () => string,
+) {
+  for (let attempt = 0; attempt < 100 && !check(); attempt++) yield* settle(10);
+  assert.ok(check(), message?.() ?? "The condition never held");
+});

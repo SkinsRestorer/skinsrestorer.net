@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
 import { Deferred, Effect, Exit } from "effect";
 import { act, useEffect } from "react";
 import { render, registerDom, settle } from "@/test/dom";
-import { toPromise } from "@/tests/effect-test";
+import { effectTest, toPromise } from "@/tests/effect-test";
 import { abortable } from "../latest-effect";
 import { useLatestEffect } from "./use-latest-effect";
 
@@ -55,47 +54,53 @@ function request(observed: string[]) {
   return { job, response, aborted: () => signal?.aborted };
 }
 
-test("a newer request aborts the older one and only the newer one publishes", async () => {
-  const view = render(<Probe onReady={keep} />);
-  const observed: string[] = [];
-  const older = request(observed);
-  const newer = request(observed);
-  act(() => {
-    latest?.run(older.job);
-  });
-  act(() => {
-    latest?.run(newer.job);
-  });
-  assert.equal(older.aborted(), true);
+effectTest(
+  "a newer request aborts the older one and only the newer one publishes",
+  () =>
+    Effect.gen(function* () {
+      const view = render(<Probe onReady={keep} />);
+      const observed: string[] = [];
+      const older = request(observed);
+      const newer = request(observed);
+      act(() => {
+        latest?.run(older.job);
+      });
+      act(() => {
+        latest?.run(newer.job);
+      });
+      assert.equal(older.aborted(), true);
 
-  older.response.resolve("older");
-  await settle();
-  assert.deepEqual(observed, []);
-  newer.response.resolve("newer");
-  await settle();
-  assert.deepEqual(observed, ["newer"]);
-  assert.equal(newer.aborted(), false);
-  view.unmount();
-});
+      older.response.resolve("older");
+      yield* settle();
+      assert.deepEqual(observed, []);
+      newer.response.resolve("newer");
+      yield* settle();
+      assert.deepEqual(observed, ["newer"]);
+      assert.equal(newer.aborted(), false);
+      view.unmount();
+    }),
+);
 
-test("cancel and unmount abort the running request", async () => {
-  const view = render(<Probe onReady={keep} />);
-  const observed: string[] = [];
-  const cancelled = request(observed);
-  act(() => {
-    latest?.run(cancelled.job);
-    latest?.cancel();
-  });
-  assert.equal(cancelled.aborted(), true);
+effectTest("cancel and unmount abort the running request", () =>
+  Effect.gen(function* () {
+    const view = render(<Probe onReady={keep} />);
+    const observed: string[] = [];
+    const cancelled = request(observed);
+    act(() => {
+      latest?.run(cancelled.job);
+      latest?.cancel();
+    });
+    assert.equal(cancelled.aborted(), true);
 
-  const unmounted = request(observed);
-  act(() => {
-    latest?.run(unmounted.job);
-  });
-  view.unmount();
-  await settle();
-  assert.equal(unmounted.aborted(), true);
-  unmounted.response.resolve("late");
-  await settle();
-  assert.deepEqual(observed, []);
-});
+    const unmounted = request(observed);
+    act(() => {
+      latest?.run(unmounted.job);
+    });
+    view.unmount();
+    yield* settle();
+    assert.equal(unmounted.aborted(), true);
+    unmounted.response.resolve("late");
+    yield* settle();
+    assert.deepEqual(observed, []);
+  }),
+);

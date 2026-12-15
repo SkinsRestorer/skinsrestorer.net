@@ -2,11 +2,5 @@
   "scripts/site.test.ts#async-function": 2,
   "scripts/site.test.ts#runtime-execution": 2,
   "scripts/studio-seo.test.ts#async-function": 2,
-  "scripts/studio-seo.test.ts#runtime-execution": 1,
-  "src/components/feedback.dom.test.tsx#async-function": 4,
-  "src/components/locale-link.test.tsx#async-function": 11,
-  "src/components/studio/studio-command-options.dom.test.tsx#async-function": 1,
-  "src/lib/hooks/use-download-skin.dom.test.tsx#async-function": 2,
-  "src/lib/hooks/use-latest-effect.dom.test.tsx#async-function": 2,
-  "src/lib/hooks/use-skin-library.dom.test.tsx#async-function": 2
+  "scripts/studio-seo.test.ts#runtime-execution": 1
 }

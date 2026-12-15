@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { before, test } from "node:test";
+import { before } from "node:test";
+import { Effect } from "effect";
+import { effectTest } from "@/tests/effect-test";
 import { IDBFactory } from "fake-indexeddb";
 import { act, useEffect } from "react";
 import { message } from "@/lib/messages";
@@ -33,33 +35,37 @@ const show = (state: LibraryState) => {
 const until = (done: () => boolean) =>
   waitUntil(done, () => `library state stayed ${toJson(shown)}`);
 
-test("a change in another tab reads the listing again", async () => {
-  const view = render(<Probe onState={show} />);
-  await until(() => shown.status === "ready");
-  const first = shown;
+effectTest("a change in another tab reads the listing again", () =>
+  Effect.gen(function* () {
+    const view = render(<Probe onState={show} />);
+    yield* until(() => shown.status === "ready");
+    const first = shown;
 
-  const otherTab = new BroadcastChannel(LIBRARY_CHANNEL);
-  act(() => {
-    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel has no target origin.
-    otherTab.postMessage({ type: "changed" });
-  });
-  await until(() => shown !== first && shown.status === "ready");
-  otherTab.close();
-  view.unmount();
-});
+    const otherTab = new BroadcastChannel(LIBRARY_CHANNEL);
+    act(() => {
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel has no target origin.
+      otherTab.postMessage({ type: "changed" });
+    });
+    yield* until(() => shown !== first && shown.status === "ready");
+    otherTab.close();
+    view.unmount();
+  }),
+);
 
-test("a database closed by a newer page asks for a reload", async () => {
-  const view = render(<Probe onState={show} />);
-  await until(() => shown.status === "ready");
+effectTest("a database closed by a newer page asks for a reload", () =>
+  Effect.gen(function* () {
+    const view = render(<Probe onState={show} />);
+    yield* until(() => shown.status === "ready");
 
-  // Another tab opens a newer database version, so this page must close.
-  const upgrade = factory.open(LIBRARY_DB, 2);
-  await until(() => shown.status === "unavailable");
-  assert.deepEqual(shown, {
-    status: "unavailable",
-    message: message("library.anotherTabUpdatedSkinsReloadPage"),
-    reload: true,
-  });
-  view.unmount();
-  upgrade.result.close();
-});
+    // Another tab opens a newer database version, so this page must close.
+    const upgrade = factory.open(LIBRARY_DB, 2);
+    yield* until(() => shown.status === "unavailable");
+    assert.deepEqual(shown, {
+      status: "unavailable",
+      message: message("library.anotherTabUpdatedSkinsReloadPage"),
+      reload: true,
+    });
+    view.unmount();
+    upgrade.result.close();
+  }),
+);

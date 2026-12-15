@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach } from "node:test";
+import { afterEach } from "bun:test";
 import { Effect, Fiber, Result } from "effect";
 import { effectTest } from "@/tests/effect-test";
 import { TestClock } from "effect/testing";

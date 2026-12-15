@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { afterEach, beforeEach } from "bun:test";
+import { test } from "node:test";
 import { act } from "react";
 import { analytics } from "@/lib/analytics";
 import type { ConsentChoice } from "@/lib/analytics-consent";
 import { click, render, registerDom } from "@/test/dom";
 import { Feedback } from "./feedback";
 import { fromJson, toJson } from "@/test/json";
+import { Effect } from "effect";
+import { effectTest, toPromise } from "@/tests/effect-test";
 
 registerDom();
 
@@ -72,12 +75,24 @@ function type(field: HTMLTextAreaElement, value: string) {
   });
 }
 
-async function submit(container: HTMLElement) {
-  await act(async () => {
-    button(container, "Submit").click();
-    await Promise.resolve();
-  });
+/** Submit the form and apply the updates after the send settles. */
+function submit(container: HTMLElement) {
+  return Effect.promise(() =>
+    act(() => {
+      button(container, "Submit").click();
+      return toPromise(Effect.void);
+    }),
+  );
 }
+
+/** The feedback form, unmounted when the test ends. */
+const mountedFeedback = Effect.acquireRelease(
+  Effect.sync(renderFeedback),
+  (view) =>
+    Effect.sync(() => {
+      view.unmount();
+    }),
+);
 
 test("the rating buttons form a group named by the question", () => {
   const view = renderFeedback();
@@ -102,9 +117,9 @@ test("the rating buttons form a group named by the question", () => {
   }
 });
 
-test("a rating with a message is sent, remembered, and thanked", async () => {
-  const view = renderFeedback();
-  try {
+effectTest("a rating with a message is sent, remembered, and thanked", () =>
+  Effect.gen(function* () {
+    const view = yield* mountedFeedback;
     click(button(view.container, "Yes"));
     const field = view.container.querySelector("textarea");
     assert.ok(field);
@@ -115,7 +130,7 @@ test("a rating with a message is sent, remembered, and thanked", async () => {
     );
 
     type(field, "  The Paper steps worked.  ");
-    await submit(view.container);
+    yield* submit(view.container);
 
     assert.deepEqual(sent, [
       {
@@ -138,20 +153,18 @@ test("a rating with a message is sent, remembered, and thanked", async () => {
       opinion: "good",
       message: "The Paper steps worked.",
     });
-  } finally {
-    view.unmount();
-  }
-});
+  }),
+);
 
-test("a failed send keeps the message so the visitor can try again", async () => {
-  accepted = false;
-  const view = renderFeedback();
-  try {
+effectTest("a failed send keeps the message so the visitor can try again", () =>
+  Effect.gen(function* () {
+    accepted = false;
+    const view = yield* mountedFeedback;
     click(button(view.container, "No"));
     const field = view.container.querySelector("textarea");
     assert.ok(field);
     type(field, "Step 3 is wrong");
-    await submit(view.container);
+    yield* submit(view.container);
 
     assert.ok(
       view.container.textContent.includes(
@@ -162,13 +175,11 @@ test("a failed send keeps the message so the visitor can try again", async () =>
     assert.equal(localStorage.getItem(storageKey), null);
 
     accepted = true;
-    await submit(view.container);
+    yield* submit(view.container);
     assert.equal(sent.length, 2);
     assert.equal(view.container.querySelector("textarea"), null);
-  } finally {
-    view.unmount();
-  }
-});
+  }),
+);
 
 test("a negative rating points to Discord and a GitHub report", () => {
   const view = renderFeedback();

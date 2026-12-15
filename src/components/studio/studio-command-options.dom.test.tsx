@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, test } from "node:test";
+import { afterEach, beforeEach } from "bun:test";
+import { test } from "node:test";
+import { Effect } from "effect";
+import { effectTest } from "@/tests/effect-test";
 import { act } from "react";
 import type { SelectedSkin } from "@/lib/skin-selection";
 import type { StudioPurpose } from "@/lib/studio";
@@ -105,21 +108,27 @@ test("an invalid skin name offers a one-click fix that returns focus to the name
   view.unmount();
 });
 
-test("a failed upload returns focus to Generate without sending it again", async () => {
-  const view = render(<Harness file={skinFile()} intent="skin-url" />);
-  const generate = button(view.container, "Generate /skin url");
-  click(generate);
-  assert.ok(generate.disabled);
-  // The disabled button loses focus while the upload is pending.
-  generate.blur();
+effectTest(
+  "a failed upload returns focus to Generate without sending it again",
+  () =>
+    Effect.gen(function* () {
+      const view = render(<Harness file={skinFile()} intent="skin-url" />);
+      const generate = button(view.container, "Generate /skin url");
+      click(generate);
+      assert.ok(generate.disabled);
+      // The disabled button loses focus while the upload is pending.
+      generate.blur();
 
-  // The button comes back once the submit ends, after the failure shows.
-  await waitUntil(() => !generate.disabled);
-  assert.ok(view.container.textContent.includes("The skin was not uploaded"));
-  assert.equal(document.activeElement, generate);
-  const uploads = fetchMock.calls.filter(
-    (call) => call.init?.method === "POST",
-  );
-  assert.equal(uploads.length, 1);
-  view.unmount();
-});
+      // The button comes back once the submit ends, after the failure shows.
+      yield* waitUntil(() => !generate.disabled);
+      assert.ok(
+        view.container.textContent.includes("The skin was not uploaded"),
+      );
+      assert.equal(document.activeElement, generate);
+      const uploads = fetchMock.calls.filter(
+        (call) => call.init?.method === "POST",
+      );
+      assert.equal(uploads.length, 1);
+      view.unmount();
+    }),
+);

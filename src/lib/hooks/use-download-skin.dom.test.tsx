@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
-import { Array as Arr, Order } from "effect";
+import { afterEach } from "bun:test";
+import { Array as Arr, Effect, Order } from "effect";
+import { effectTest } from "@/tests/effect-test";
 import { act, useEffect } from "react";
 import { render, registerDom, settle } from "@/test/dom";
 import { skinFileName } from "../skin-library";
@@ -60,36 +61,44 @@ afterEach(() => {
   restore();
 });
 
-test("a download saves the PNG under its file name and releases the URL afterwards", async () => {
-  const browser = fakeBrowser();
-  const view = render(<Probe onReady={keep} />);
-  const png = new Blob(["png"], { type: "image/png" });
-  act(() => {
-    latest?.(png, "Lobby skin");
-  });
-  assert.deepEqual(browser.created, [png]);
-  assert.deepEqual(browser.clicks, [
-    { href: "blob:skin-1", download: skinFileName("Lobby skin") },
-  ]);
-  // The URL stays valid until the browser has started the download.
-  assert.deepEqual(browser.revoked, []);
-  await settle(10);
-  assert.deepEqual(browser.revoked, ["blob:skin-1"]);
-  view.unmount();
-});
+effectTest(
+  "a download saves the PNG under its file name and releases the URL afterwards",
+  () =>
+    Effect.gen(function* () {
+      const browser = fakeBrowser();
+      const view = render(<Probe onReady={keep} />);
+      const png = new Blob(["png"], { type: "image/png" });
+      act(() => {
+        latest?.(png, "Lobby skin");
+      });
+      assert.deepEqual(browser.created, [png]);
+      assert.deepEqual(browser.clicks, [
+        { href: "blob:skin-1", download: skinFileName("Lobby skin") },
+      ]);
+      // The URL stays valid until the browser has started the download.
+      assert.deepEqual(browser.revoked, []);
+      yield* settle(10);
+      assert.deepEqual(browser.revoked, ["blob:skin-1"]);
+      view.unmount();
+    }),
+);
 
-test("downloads finish and release their URLs after the component unmounts", async () => {
-  const browser = fakeBrowser();
-  const view = render(<Probe onReady={keep} />);
-  act(() => {
-    latest?.(new Blob(["a"]), "First");
-    latest?.(new Blob(["b"]), "Second");
-  });
-  view.unmount();
-  await settle(10);
-  assert.equal(browser.clicks.length, 2);
-  assert.deepEqual(Arr.sort(browser.revoked, Order.String), [
-    "blob:skin-1",
-    "blob:skin-2",
-  ]);
-});
+effectTest(
+  "downloads finish and release their URLs after the component unmounts",
+  () =>
+    Effect.gen(function* () {
+      const browser = fakeBrowser();
+      const view = render(<Probe onReady={keep} />);
+      act(() => {
+        latest?.(new Blob(["a"]), "First");
+        latest?.(new Blob(["b"]), "Second");
+      });
+      view.unmount();
+      yield* settle(10);
+      assert.equal(browser.clicks.length, 2);
+      assert.deepEqual(Arr.sort(browser.revoked, Order.String), [
+        "blob:skin-1",
+        "blob:skin-2",
+      ]);
+    }),
+);
