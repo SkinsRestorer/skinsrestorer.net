@@ -547,6 +547,62 @@
           {
             "property": "toSpliced",
             "message": "Chrome 109 lacks toSpliced. Use slice instead."
+          },
+          // Effect code runs at the runtime boundary only. The Effect lint pass uses the same list.
+          {
+            "object": "Effect",
+            "property": "runPromise",
+            "message": "Compose effects and run once at the runtime boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runPromiseExit",
+            "message": "Keep runtime execution at the application boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runPromiseWith",
+            "message": "Keep runtime execution at the application boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runSync",
+            "message": "Keep runtime execution at the application boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runFork",
+            "message": "Keep runtime execution at the application boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runSyncExit",
+            "message": "Keep runtime execution at the application boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runCallback",
+            "message": "Keep runtime execution at the application boundary."
+          },
+          {
+            "object": "Effect",
+            "property": "runForkWith"
+          },
+          {
+            "object": "Effect",
+            "property": "runSyncWith"
+          },
+          {
+            "object": "Effect",
+            "property": "runPromiseExitWith"
+          },
+          {
+            "object": "Effect",
+            "property": "runSyncExitWith"
+          },
+          {
+            "object": "Effect",
+            "property": "runCallbackWith"
           }
         ]
       }

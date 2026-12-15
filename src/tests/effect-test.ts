@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, onTestFinished, test } from "bun:test";
 
-import { Cause, Context, Effect, Exit, Layer, Scope } from "effect";
+import { Cause, Context, Effect, Exit, Fiber, Layer, Ref, Scope } from "effect";
 import { TestClock, TestConsole } from "effect/testing";
 
 type TestServices = TestClock.TestClock | TestConsole.TestConsole;
@@ -44,7 +44,17 @@ function toError(cause: Cause.Cause<unknown>): Error {
   return new Error(Cause.pretty(cause), { cause });
 }
 
-async function run<A, E, RS, ES, ROut, LE, T extends boolean>(
+/**
+ * Runs `effect` as a promise. Bun awaits the promises of test bodies and hooks, so every
+ * Effect test and shared layer leaves Effect here. Fakes of Promise-based APIs, such as
+ * fetch, streams and event callbacks, use it too. A failure rejects with the original error.
+ */
+export function toPromise<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
+  // oxlint-disable-next-line eslint/no-restricted-properties -- bun:test awaits a Promise from each test body and hook. This is the one place where Effect tests and Promise-returning fakes run.
+  return Effect.runPromise(effect);
+}
+
+function run<A, E, RS, ES, ROut, LE, T extends boolean>(
   services: Services<RS, ES>,
   self: () => Effect.Effect<A, E, Requirements<RS, ROut, T>>,
   options: EffectTestOptions<ROut, LE, RS, T>,
@@ -61,22 +71,34 @@ async function run<A, E, RS, ES, ROut, LE, T extends boolean>(
       Effect.provideContext(Context.merge(shared, local)),
     );
   }).pipe(Effect.scoped);
-  const controller = new AbortController();
-  const exit = Effect.runPromiseExit(
-    // The body type only allows services that the scope, the shared layer and the test layers provide.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion, effecttsgo/unsafe-effect-type-assertion -- TypeScript cannot reduce the excluded generic services to never.
-    program as Effect.Effect<A, E | ES | LE>,
-    { signal: controller.signal },
+  return toPromise(
+    Effect.gen(function* () {
+      const fiber = yield* Effect.forkDetach(
+        // The body type only allows services that the scope, the shared layer and the test layers provide.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion, effecttsgo/unsafe-effect-type-assertion -- TypeScript cannot reduce the excluded generic services to never.
+        program as Effect.Effect<A, E | ES | LE>,
+        { startImmediately: true },
+      );
+      const ended = yield* Ref.make(false);
+      // Bun stops waiting for a test that timed out. Interrupt it and wait for its finalizers.
+      yield* Effect.sync(() => {
+        onTestFinished(() =>
+          toPromise(
+            ended.pipe(
+              Ref.set(true),
+              Effect.andThen(fiber.pipe(Fiber.interrupt)),
+            ),
+          ),
+        );
+      });
+      const exit = yield* Fiber.await(fiber);
+      // After a timeout Bun already failed the test, so the interruption is not reported again.
+      const timedOut = yield* Ref.get(ended);
+      return yield* Exit.isFailure(exit) && !timedOut
+        ? exit.cause.pipe(toError, Effect.die)
+        : Effect.void;
+    }),
   );
-  // Bun stops waiting for a test that timed out. Interrupt it and wait for its finalizers.
-  onTestFinished(async () => {
-    controller.abort();
-    await exit;
-  });
-  const result = await exit;
-  // After a timeout Bun already failed the test, so the interruption is not reported again.
-  if (Exit.isFailure(result) && !controller.signal.aborted)
-    throw toError(result.cause);
 }
 
 /** Runs an Effect test body in a scope. Bun's timeout or the test end interrupts it. */
@@ -91,15 +113,6 @@ export function runEffectTest<
   options: EffectTestOptions<ROut, LE, never, T> = {},
 ): Promise<void> {
   return run(noServices, self, options);
-}
-
-/**
- * Runs `effect` as a promise. Fakes of Web APIs, such as fetch, streams and
- * event callbacks, must return promises, and plain async tests await them. A
- * failure rejects with the original error.
- */
-export function toPromise<A, E>(effect: Effect.Effect<A, E>): Promise<A> {
-  return Effect.runPromise(effect);
 }
 
 function register<RS, ES, Args extends readonly unknown[]>(
@@ -164,13 +177,20 @@ export function effectDescribe<RS, E>(
     let services: Services<RS, E> = Effect.die(
       new Error(`The layer of "${name}" is not built.`),
     );
-    beforeAll(async () => {
-      services = await layer.pipe(
-        Layer.buildWithScope(scope),
-        Effect.runPromiseExit,
-      );
-    });
-    afterAll(() => Effect.runPromise(Scope.close(scope, Exit.void)));
+    beforeAll(() =>
+      toPromise(
+        layer.pipe(
+          Layer.buildWithScope(scope),
+          Effect.exit,
+          Effect.tap((exit) =>
+            Effect.sync(() => {
+              services = exit;
+            }),
+          ),
+        ),
+      ),
+    );
+    afterAll(() => toPromise(Scope.close(scope, Exit.void)));
     body(make(Effect.suspend(() => services)));
   });
 }

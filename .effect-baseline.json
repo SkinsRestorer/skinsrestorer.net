@@ -31,9 +31,5 @@
   "src/lib/skin-gallery.test.ts#global-json": 1,
   "src/lib/skin-library.test.ts#global-json": 1,
   "src/lib/skin-texture.test.ts#async-function": 1,
-  "src/lib/studio.test.ts#global-json": 2,
-  "src/tests/effect-test.test.ts#async-function": 5,
-  "src/tests/effect-test.test.ts#node-builtin-import": 1,
-  "src/tests/effect-test.ts#async-function": 3,
-  "src/tests/effect-test.ts#runtime-execution": 4
+  "src/lib/studio.test.ts#global-json": 2
 }
