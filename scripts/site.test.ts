@@ -11,15 +11,16 @@ import { staticFunctionMiddleware } from "@tanstack/start-static-server-function
 import { fromJSON, type SerovalJSON } from "seroval";
 import { requestSite } from "./lib/site-request";
 import { docsMetadataFunctionId } from "./static-docs";
-import { Config, Effect, Option, Record } from "effect";
+import { Cause, Config, Effect, Exit, Option, Record } from "effect";
 import { toolFilesLayer, walkFiles } from "./lib/runtime";
-import { effectTest } from "@/tests/effect-test";
+import { effectTest, toPromise } from "@/tests/effect-test";
 
 // Run against `bun run preview` with `bun run test:site` after building.
-const baseUrl = Config.String("SITE_TEST_URL").pipe(
-  Config.option,
-  Effect.runSync,
-  Option.getOrUndefined,
+const baseUrl = await toPromise(
+  Config.String("SITE_TEST_URL").pipe(
+    Config.option,
+    Effect.map(Option.getOrUndefined),
+  ),
 );
 
 function isSerovalJson(value: unknown): value is SerovalJSON {
@@ -51,60 +52,82 @@ function setNodeEnv(value: string | undefined) {
  * Ask TanStack's own static middleware client which cache file a production
  * browser requests, instead of copying its private cache-key formula.
  */
-async function staticDocsMetadataPath(data: string[]) {
+const staticDocsMetadataPath = Effect.fn("staticDocsMetadataPath")(function* (
+  data: string[],
+) {
   const client = staticFunctionMiddleware.options.client;
   assert.ok(client, "Static function middleware has no client handler");
   const globals = globalThis as { document?: unknown };
+  const environment = yield* Config.String("NODE_ENV").pipe(
+    Config.option,
+    Effect.map(Option.getOrUndefined),
+  );
   const saved = {
     fetch: globalThis.fetch,
     document: globals.document,
-    environment: Config.String("NODE_ENV").pipe(
-      Config.option,
-      Effect.runSync,
-      Option.getOrUndefined,
-    ),
+    environment,
   };
   // Stop at the request. Decoding the response needs the Start runtime.
   const stop = new Error("Captured static cache request");
   let captured: string | undefined;
-  globalThis.fetch = Object.assign(
-    (input: string | URL | Request) => {
-      captured = input instanceof Request ? input.url : String(input);
-      return Promise.reject(stop);
-    },
-    { preconnect: saved.fetch.preconnect },
-  );
-  // The client reads the static cache only in a production browser.
-  globals.document = {};
-  setNodeEnv("production");
-  try {
-    // The route validator types this data, but the shared middleware type
-    // does not see it, so call the client handler untyped.
-    await Reflect.apply(client, undefined, [
-      {
-        data,
-        context: {},
-        serverFnMeta: { id: docsMetadataFunctionId },
-        next: () => {
-          throw new Error("Static middleware skipped the cache");
+  const exit = yield* Effect.acquireUseRelease(
+    Effect.sync(() => {
+      globalThis.fetch = Object.assign(
+        (input: string | URL | Request) => {
+          captured = input instanceof Request ? input.url : String(input);
+          return Promise.reject(stop);
         },
-      },
-    ]);
-  } catch (error) {
-    if (error === stop && captured) return captured;
-    throw error;
-  } finally {
-    globalThis.fetch = saved.fetch;
-    globals.document = saved.document;
-    setNodeEnv(saved.environment);
-  }
-  throw new Error("Static middleware did not request the cache");
-}
+        { preconnect: saved.fetch.preconnect },
+      );
+      // The client reads the static cache only in a production browser.
+      globals.document = {};
+      setNodeEnv("production");
+    }),
+    () =>
+      // The route validator types this data, but the shared middleware type
+      // does not see it, so call the client handler untyped.
+      Effect.promise(() => {
+        const result: unknown = Reflect.apply(client, undefined, [
+          {
+            data,
+            context: {},
+            serverFnMeta: { id: docsMetadataFunctionId },
+            next: () => {
+              throw new Error("Static middleware skipped the cache");
+            },
+          },
+        ]);
+        return Promise.resolve(result);
+      }).pipe(Effect.exit),
+    () =>
+      Effect.sync(() => {
+        globalThis.fetch = saved.fetch;
+        globals.document = saved.document;
+        setNodeEnv(saved.environment);
+      }),
+  );
+  if (Exit.isSuccess(exit))
+    return yield* Effect.die(
+      new Error("Static middleware did not request the cache"),
+    );
+  const error = Cause.squash(exit.cause);
+  if (error === stop && captured) return captured;
+  return yield* Effect.die(error);
+});
+
+const text = (response: Response) => Effect.promise(() => response.text());
+const json = (response: Response) =>
+  Effect.promise((): Promise<unknown> => response.json());
 
 /** Check the site at `siteUrl` against the `docFiles` docs pages in the source tree. */
-async function checkProductionRoutes(siteUrl: string, docFiles: number) {
+const checkProductionRoutes = Effect.fn("checkProductionRoutes")(function* (
+  siteUrl: string,
+  docFiles: number,
+) {
   const request = (path: string, options?: Parameters<typeof requestSite>[1]) =>
-    requestSite(new URL(path, siteUrl), options);
+    Effect.promise(() => requestSite(new URL(path, siteUrl), options));
+  /** The body of the page at `path`. */
+  const page = (path: string) => request(path).pipe(Effect.flatMap(text));
 
   for (const [path, heading] of [
     ["/", "Player skins for your Minecraft server"],
@@ -118,7 +141,7 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
     ["/docs", "SkinsRestorer documentation"],
     ["/docs/installation", "Install SkinsRestorer"],
   ] as const) {
-    const response = await request(path);
+    const response = yield* request(path);
     assert.equal(response.status, 200, path);
     assert.equal(
       response.headers.get("x-content-type-options"),
@@ -138,7 +161,7 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
       /text\/html/u,
       path,
     );
-    const html = await response.text();
+    const html = yield* text(response);
     const title = /<h1\b[^>]*>([\s\S]*?)<\/h1>/u
       .exec(html)?.[1]
       ?.replaceAll(/<[^>]+>/gu, "")
@@ -157,9 +180,9 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
     ["es", "Subir skin"],
     ["pt-BR", "Enviar skin"],
   ] as const) {
-    const response = await request(`/${locale}/upload?skin=example`);
+    const response = yield* request(`/${locale}/upload?skin=example`);
     assert.equal(response.status, 200);
-    const html = await response.text();
+    const html = yield* text(response);
     assert.ok(html.includes(`<html lang="${locale}"`));
     assert.ok(html.includes(heading));
     assert.ok(
@@ -171,18 +194,14 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
       assert.ok(html.includes(`hrefLang="${language}"`));
     }
     assert.ok(!/rel="canonical"[^>]+skin=/u.test(html));
-    const translated = await (
-      await request(`/${locale}/docs/installation`)
-    ).text();
+    const translated = yield* page(`/${locale}/docs/installation`);
     assert.ok(
       translated.includes(
         `rel="canonical" href="https://skinsrestorer.net/${locale}/docs/installation"`,
       ),
     );
     assert.ok(translated.includes('id="before-you-start"'));
-    const fallback = await (
-      await request(`/${locale}/docs/development`)
-    ).text();
+    const fallback = yield* page(`/${locale}/docs/development`);
     assert.ok(
       fallback.includes(
         'rel="canonical" href="https://skinsrestorer.net/docs/development"',
@@ -190,14 +209,14 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
     );
     assert.ok(fallback.includes('lang="en"'));
     assert.ok(!fallback.includes(`hrefLang="${locale}"`));
-    const markdown = await request(`/${locale}/docs/installation.mdx`);
+    const markdown = yield* request(`/${locale}/docs/installation.mdx`);
     assert.equal(markdown.status, 200);
     assert.equal(markdown.headers.get("content-language"), locale);
     assert.equal(
       markdown.headers.get("link"),
       `<https://skinsrestorer.net/${locale}/docs/installation>; rel="canonical"`,
     );
-    const fallbackMarkdown = await request(`/${locale}/docs/development.mdx`);
+    const fallbackMarkdown = yield* request(`/${locale}/docs/development.mdx`);
     assert.equal(fallbackMarkdown.headers.get("content-language"), "en");
     assert.equal(
       fallbackMarkdown.headers.get("link"),
@@ -205,7 +224,7 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
     );
   }
 
-  const docs = await (await request("/docs/installation")).text();
+  const docs = yield* page("/docs/installation");
   assert.ok(docs.includes("<title>Install SkinsRestorer</title>"));
   assert.ok(
     docs.includes("https://skinsrestorer.net/docs-og/installation/image.png"),
@@ -213,7 +232,7 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
   assert.ok(docs.includes("discord:component-embed"));
 
   for (const path of ["/docs.mdx", "/docs/installation.mdx"]) {
-    const response = await request(path);
+    const response = yield* request(path);
     assert.equal(response.status, 200, path);
     assert.match(
       response.headers.get("content-type") ?? "",
@@ -226,36 +245,33 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
       path,
     );
     // Copied Markdown links absolutely, so it works outside the site.
-    assert.match(
-      await response.text(),
-      /^# .+\nURL: https:\/\/skinsrestorer\.net\/docs/u,
-    );
-    const head = await request(path, { method: "HEAD" });
+    const markdown = yield* text(response);
+    assert.match(markdown, /^# .+\nURL: https:\/\/skinsrestorer\.net\/docs/u);
+    const head = yield* request(path, { method: "HEAD" });
     assert.equal(head.status, 200, `HEAD ${path}`);
-    assert.equal(await head.text(), "");
+    const headBody = yield* text(head);
+    assert.equal(headBody, "");
   }
 
-  const index = await (await request("/llms.txt")).text();
+  const index = yield* page("/llms.txt");
   assert.ok(index.includes("/docs/installation"));
   assert.ok(index.includes("(https://skinsrestorer.net/studio)"));
-  const fullResponse = await request("/llms-full.txt");
+  const fullResponse = yield* request("/llms-full.txt");
   assert.equal(
     fullResponse.headers.get("cache-control"),
     "public, max-age=3600",
   );
-  const full = await fullResponse.text();
+  const full = yield* text(fullResponse);
   assert.ok(full.includes("# Install SkinsRestorer"));
   assert.ok(full.includes("Reviewed:"));
-  assert.match(
-    await (await request("/robots.txt")).text(),
-    /Sitemap: https:\/\/skinsrestorer.net\/sitemap.xml/u,
-  );
-  const sitemapResponse = await request("/sitemap.xml");
+  const robots = yield* page("/robots.txt");
+  assert.match(robots, /Sitemap: https:\/\/skinsrestorer.net\/sitemap.xml/u);
+  const sitemapResponse = yield* request("/sitemap.xml");
   assert.equal(
     sitemapResponse.headers.get("cache-control"),
     "public, max-age=3600",
   );
-  const sitemap = await sitemapResponse.text();
+  const sitemap = yield* text(sitemapResponse);
   // One URL per site page and per docs file in its own locale, so adding
   // a translation does not need a test change.
   assert.equal(
@@ -274,9 +290,9 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
   );
   assert.ok(!sitemap.includes(".mdx</loc>"));
 
-  const search = await request(docsSearchUrl("en"));
+  const search = yield* request(docsSearchUrl("en"));
   assert.ok(search.headers.has("etag"));
-  const searchIndex: unknown = await search.json();
+  const searchIndex = yield* json(search);
   assert.ok(
     typeof searchIndex === "object" &&
       searchIndex !== null &&
@@ -292,7 +308,10 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
     "en",
     new URL(docsSearchUrl("en"), siteUrl).href,
   );
-  const results = await client.search("skin");
+  // Search clients may answer synchronously or with a promise.
+  const results = yield* Effect.promise(() =>
+    Promise.resolve(client.search("skin")),
+  );
   const resultPages = new Set(
     results.map((result) => result.url.split("#")[0]),
   );
@@ -308,7 +327,9 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
       locale,
       new URL(docsSearchUrl(locale), siteUrl).href,
     );
-    const matches = await localizedClient.search(query);
+    const matches = yield* Effect.promise(() =>
+      Promise.resolve(localizedClient.search(query)),
+    );
     assert.ok(matches.length > 0, `Search must find ${locale} pages`);
     assert.ok(
       matches.every((match) => match.url.startsWith(`/${locale}/docs`)),
@@ -318,12 +339,11 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
   assert.equal(search.headers.get("x-frame-options"), "SAMEORIGIN");
 
   for (const slugs of [[], ["installation"]]) {
-    const response = await request(
-      await staticDocsMetadataPath(["en", ...slugs]),
-    );
+    const metadataPath = yield* staticDocsMetadataPath(["en", ...slugs]);
+    const response = yield* request(metadataPath);
     assert.equal(response.status, 200);
     assert.ok(response.headers.has("etag"));
-    const payload: unknown = await response.json();
+    const payload = yield* json(response);
     assert.ok(isSerovalJson(payload));
     const metadata = fromJSON<{
       result: { url: string; title: string; pageTree?: unknown };
@@ -336,22 +356,23 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
     // The navigation tree has its own file per locale.
     assert.equal(metadata.pageTree, undefined);
   }
-  const tree = await request(docsTreeUrl("ru"));
+  const tree = yield* request(docsTreeUrl("ru"));
   assert.equal(tree.status, 200);
-  const treeText = await tree.clone().text();
-  await tree.json();
+  const treeText = yield* text(tree.clone());
+  yield* json(tree);
   assert.ok(treeText.includes("/ru/docs"));
 
-  const embed = await request("/discord-embed/installation");
+  const embed = yield* request("/discord-embed/installation");
   assert.equal(embed.status, 200);
   assert.match(embed.headers.get("content-type") ?? "", /application\/json/u);
-  const embedText = await embed.clone().text();
-  await embed.json();
+  const embedText = yield* text(embed.clone());
+  yield* json(embed);
   assert.ok(embedText.includes("Install SkinsRestorer"));
-  const image = await request("/docs-og/installation/image.png");
+  const image = yield* request("/docs-og/installation/image.png");
   assert.equal(image.status, 200);
   assert.equal(image.headers.get("content-type"), "image/png");
-  const png = new DataView(await image.arrayBuffer());
+  const bytes = yield* Effect.promise(() => image.arrayBuffer());
+  const png = new DataView(bytes);
   assert.equal(png.getUint32(16), 1200);
   assert.equal(png.getUint32(20), 630);
 
@@ -363,7 +384,7 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
     ["/docs/features/skin-url.mdx", 308, "/docs/features/skin-upload.mdx"],
     ["/llms.mdx/installation", 308, "/docs/installation.mdx"],
   ] as const) {
-    const response = await request(path, { redirect: "manual" });
+    const response = yield* request(path, { redirect: "manual" });
     assert.equal(response.status, status, path);
     assert.equal(
       response.headers.get("location"),
@@ -381,11 +402,11 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
     "/discord-embed/not-a-page",
     "/docs-og/not-a-page/image.png",
   ]) {
-    const response = await request(path);
+    const response = yield* request(path);
     assert.equal(response.status, 404, path);
-    await response.body?.cancel();
+    yield* Effect.promise(() => response.body?.cancel() ?? Promise.resolve());
   }
-}
+});
 
 (baseUrl === undefined ? effectTest.skip : effectTest)(
   "production routes preserve pages, metadata, and public endpoints",
@@ -395,9 +416,7 @@ async function checkProductionRoutes(siteUrl: string, docFiles: number) {
       const docFiles = (yield* walkFiles("content/docs")).filter((file) =>
         file.endsWith(".mdx"),
       ).length;
-      yield* Effect.promise(() =>
-        checkProductionRoutes(baseUrl ?? "", docFiles),
-      );
+      yield* checkProductionRoutes(baseUrl ?? "", docFiles);
     }),
   { layer: toolFilesLayer, timeout: 30_000 },
 );
