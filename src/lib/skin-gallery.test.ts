@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Effect, Exit, Fiber, Latch } from "effect";
-import { type HttpFetch, provideFetch, untilAborted } from "@/test/fakes";
+import {
+  fakeFetchLayer,
+  type HttpFetch,
+  untilAborted,
+  withFetch,
+} from "@/test/fakes";
 import {
   GALLERY_URL,
   galleryPermalink,
@@ -129,7 +134,7 @@ test("gallery links preserve locale and fixed purpose without private library ID
 });
 
 const load = (fetch: HttpFetch) =>
-  loadGalleryEffect().pipe(provideFetch({ fetch }));
+  loadGalleryEffect().pipe(withFetch({ fetch }));
 const run = (fetch: HttpFetch) => Effect.exit(load(fetch));
 
 effectTest(
@@ -174,29 +179,33 @@ effectTest(
         assert.match(String(failed.cause), /The gallery could not be loaded/u);
       }
     }),
+  { layer: fakeFetchLayer },
 );
 
-effectTest("cancelling catalog loading aborts the request", () =>
-  Effect.gen(function* () {
-    const started = yield* Latch.make();
-    let aborted = false;
-    const pending = yield* Effect.forkChild(
-      load((_url, init) => {
-        const request = untilAborted(
-          required(init?.signal, "request signal"),
-          () => {
-            aborted = true;
-          },
-        );
-        started.openUnsafe();
-        return request;
-      }),
-      { startImmediately: true },
-    );
-    yield* started.await;
-    yield* Fiber.interrupt(pending);
-    const exit = yield* Fiber.await(pending);
-    assert.ok(Exit.isFailure(exit));
-    assert.equal(aborted, true);
-  }),
+effectTest(
+  "cancelling catalog loading aborts the request",
+  () =>
+    Effect.gen(function* () {
+      const started = yield* Latch.make();
+      let aborted = false;
+      const pending = yield* Effect.forkChild(
+        load((_url, init) => {
+          const request = untilAborted(
+            required(init?.signal, "request signal"),
+            () => {
+              aborted = true;
+            },
+          );
+          started.openUnsafe();
+          return request;
+        }),
+        { startImmediately: true },
+      );
+      yield* started.await;
+      yield* Fiber.interrupt(pending);
+      const exit = yield* Fiber.await(pending);
+      assert.ok(Exit.isFailure(exit));
+      assert.equal(aborted, true);
+    }),
+  { layer: fakeFetchLayer },
 );

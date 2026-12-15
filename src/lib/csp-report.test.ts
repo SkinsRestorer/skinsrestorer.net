@@ -9,7 +9,7 @@ import {
   readBoundedText,
   sanitizeCspReport,
 } from "./csp-report";
-import { provideFetch } from "@/test/fakes";
+import { fakeFetchLayer, withFetch } from "@/test/fakes";
 import { fromJson, toJson } from "@/test/json";
 
 const hash = "a3f6c2b1d4e5f60718293a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c4d";
@@ -150,7 +150,7 @@ effectTest(
     Effect.gen(function* () {
       const requests: { url: string; init: RequestInit | undefined }[] = [];
       yield* forwardCspReport("{}", "application/csp-report").pipe(
-        provideFetch({
+        withFetch({
           fetch: (input, init) => {
             requests.push({
               url: input instanceof Request ? input.url : input.toString(),
@@ -176,6 +176,7 @@ effectTest(
         "application/csp-report",
       );
     }),
+  { layer: fakeFetchLayer },
 );
 
 const status = (body: string, contentType = "application/csp-report") =>
@@ -187,7 +188,7 @@ const status = (body: string, contentType = "application/csp-report") =>
     }),
   ).pipe(
     Effect.map((response) => response.status),
-    provideFetch({
+    withFetch({
       fetch: () => Promise.resolve(new Response(null, { status: 200 })),
     }),
   );
@@ -205,4 +206,5 @@ effectTest(
       const reportStatus = yield* status('{"csp-report":{}}');
       assert.equal(reportStatus, 204);
     }),
+  { layer: fakeFetchLayer },
 );

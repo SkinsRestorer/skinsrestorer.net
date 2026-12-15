@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Effect, Exit, Fiber, Latch } from "effect";
 import type { HttpClient } from "effect/http";
-import { type HttpFetch, never, provideFetch } from "@/test/fakes";
+import { fakeFetchLayer, type HttpFetch, never, withFetch } from "@/test/fakes";
 import { toPromise, effectTest } from "@/tests/effect-test";
 import { createTemplate, exportSkinPng } from "./skin-document";
 import { encodePng } from "./png";
@@ -50,7 +50,7 @@ const nextTask = Effect.sleep(1);
 const run = <A, E>(
   program: Effect.Effect<A, E, HttpClient.HttpClient>,
   fetch: HttpFetch,
-) => program.pipe(provideFetch({ fetch }), Effect.exit);
+) => program.pipe(withFetch({ fetch }), Effect.exit);
 
 effectTest(
   "a texture downloads without credentials or redirects and opens locally",
@@ -79,6 +79,7 @@ effectTest(
       assert.equal(request.init?.redirect, "error");
       assert.equal(request.init.credentials, "omit");
     }),
+  { layer: fakeFetchLayer },
 );
 
 effectTest(
@@ -101,91 +102,101 @@ effectTest(
       assert.ok(Exit.isFailure(missing));
       assert.match(String(missing.cause), /No texture exists/u);
     }),
+  { layer: fakeFetchLayer },
 );
 
-effectTest("cancelling a texture read aborts the request", () =>
-  Effect.gen(function* () {
-    let signal: AbortSignal | null | undefined;
-    const ready = yield* Latch.make();
-    const pending = yield* Effect.forkChild(
-      loadTextureEffect(hash).pipe(
-        provideFetch({
-          fetch: (_url, init) => {
-            signal = init?.signal;
-            ready.openUnsafe();
-            return never();
-          },
-        }),
-      ),
-      { startImmediately: true },
-    );
-    yield* ready.await;
-    yield* Fiber.interrupt(pending);
-    const exit = yield* Fiber.await(pending);
-    assert.ok(Exit.isFailure(exit));
-    assert.equal(signal?.aborted, true);
-  }),
-);
-
-effectTest("previews return the downloaded PNG after a header check", () =>
-  Effect.gen(function* () {
-    const png = yield* exportSkinPng(createTemplate("classic").pixels);
-    const exit = yield* run(loadTexturePreviewEffect(hash), () =>
-      Promise.resolve(new Response(png)),
-    );
-    assert.ok(Exit.isSuccess(exit));
-    assert.equal(exit.value.type, "image/png");
-    const buffer = yield* Effect.promise(() => exit.value.arrayBuffer());
-    assert.deepEqual(new Uint8Array(buffer), png);
-    for (const body of [
-      new TextEncoder().encode("<html>not a png</html>"),
-      yield* encodePng(new Uint8ClampedArray(16 * 16 * 4), 16, 16),
-    ]) {
-      const rejected = yield* run(loadTexturePreviewEffect(hash), () =>
-        Promise.resolve(new Response(body)),
-      );
-      assert.ok(Exit.isFailure(rejected));
-    }
-  }),
-);
-
-effectTest("preview downloads run at most six at a time", () =>
-  Effect.gen(function* () {
-    const png = yield* exportSkinPng(createTemplate("classic").pixels);
-    let active = 0;
-    let peak = 0;
-    const release: Latch.Latch[] = [];
-    const fetch: HttpFetch = () =>
-      toPromise(
-        Effect.gen(function* () {
-          active++;
-          peak = Math.max(peak, active);
-          const gate = yield* Latch.make();
-          release.push(gate);
-          yield* gate.await;
-          active--;
-          return new Response(png);
-        }),
-      );
-    const pending = yield* Effect.forkChild(
-      Effect.all(
-        Array.from({ length: 10 }, () =>
-          run(loadTexturePreviewEffect(hash), fetch),
+effectTest(
+  "cancelling a texture read aborts the request",
+  () =>
+    Effect.gen(function* () {
+      let signal: AbortSignal | null | undefined;
+      const ready = yield* Latch.make();
+      const pending = yield* Effect.forkChild(
+        loadTextureEffect(hash).pipe(
+          withFetch({
+            fetch: (_url, init) => {
+              signal = init?.signal;
+              ready.openUnsafe();
+              return never();
+            },
+          }),
         ),
-        { concurrency: "unbounded" },
-      ),
-      { startImmediately: true },
-    );
-    while (release.length < 6) yield* nextTask;
-    yield* Effect.sleep(10);
-    assert.equal(peak, 6);
-    // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- the released loads decrement `active` between iterations.
-    while (release.length > 0 || active > 0) {
-      for (const gate of release.splice(0)) gate.openUnsafe();
-      yield* nextTask;
-    }
-    const exits = yield* Fiber.join(pending);
-    assert.ok(exits.every((exit) => Exit.isSuccess(exit)));
-    assert.equal(peak, 6);
-  }),
+        { startImmediately: true },
+      );
+      yield* ready.await;
+      yield* Fiber.interrupt(pending);
+      const exit = yield* Fiber.await(pending);
+      assert.ok(Exit.isFailure(exit));
+      assert.equal(signal?.aborted, true);
+    }),
+  { layer: fakeFetchLayer },
+);
+
+effectTest(
+  "previews return the downloaded PNG after a header check",
+  () =>
+    Effect.gen(function* () {
+      const png = yield* exportSkinPng(createTemplate("classic").pixels);
+      const exit = yield* run(loadTexturePreviewEffect(hash), () =>
+        Promise.resolve(new Response(png)),
+      );
+      assert.ok(Exit.isSuccess(exit));
+      assert.equal(exit.value.type, "image/png");
+      const buffer = yield* Effect.promise(() => exit.value.arrayBuffer());
+      assert.deepEqual(new Uint8Array(buffer), png);
+      for (const body of [
+        new TextEncoder().encode("<html>not a png</html>"),
+        yield* encodePng(new Uint8ClampedArray(16 * 16 * 4), 16, 16),
+      ]) {
+        const rejected = yield* run(loadTexturePreviewEffect(hash), () =>
+          Promise.resolve(new Response(body)),
+        );
+        assert.ok(Exit.isFailure(rejected));
+      }
+    }),
+  { layer: fakeFetchLayer },
+);
+
+effectTest(
+  "preview downloads run at most six at a time",
+  () =>
+    Effect.gen(function* () {
+      const png = yield* exportSkinPng(createTemplate("classic").pixels);
+      let active = 0;
+      let peak = 0;
+      const release: Latch.Latch[] = [];
+      const fetch: HttpFetch = () =>
+        toPromise(
+          Effect.gen(function* () {
+            active++;
+            peak = Math.max(peak, active);
+            const gate = yield* Latch.make();
+            release.push(gate);
+            yield* gate.await;
+            active--;
+            return new Response(png);
+          }),
+        );
+      const pending = yield* Effect.forkChild(
+        Effect.all(
+          Array.from({ length: 10 }, () =>
+            run(loadTexturePreviewEffect(hash), fetch),
+          ),
+          { concurrency: "unbounded" },
+        ),
+        { startImmediately: true },
+      );
+      while (release.length < 6) yield* nextTask;
+      yield* Effect.sleep(10);
+      assert.equal(peak, 6);
+      // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- the released loads decrement `active` between iterations.
+      while (release.length > 0 || active > 0) {
+        for (const gate of release.splice(0)) gate.openUnsafe();
+        yield* nextTask;
+      }
+      const exits = yield* Fiber.join(pending);
+      assert.ok(exits.every((exit) => Exit.isSuccess(exit)));
+      assert.equal(peak, 6);
+    }),
+  { layer: fakeFetchLayer },
 );

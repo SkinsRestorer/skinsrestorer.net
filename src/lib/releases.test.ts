@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { Effect } from "effect";
 import { effectTest } from "@/tests/effect-test";
 import { TestClock } from "effect/testing";
-import { type HttpFetch, provideFetch } from "@/test/fakes";
+import { fakeFetchLayer, type HttpFetch, withFetch } from "@/test/fakes";
 import {
   cacheLatestRelease,
   latestReleaseEffect,
@@ -12,42 +12,48 @@ import { required } from "./utils";
 import type { SharedCache } from "./worker-cache";
 
 const run = (fetcher: HttpFetch) =>
-  latestReleaseEffect.pipe(provideFetch({ fetch: fetcher }));
+  latestReleaseEffect.pipe(withFetch({ fetch: fetcher }));
 
-effectTest("release reads decode GitHub data and return a safe fallback", () =>
-  Effect.gen(function* () {
-    const result = yield* run(() =>
-      Promise.resolve(
-        Response.json({
-          html_url:
-            "https://github.com/SkinsRestorer/SkinsRestorer/releases/tag/15.12.6",
-          tag_name: "15.12.6",
-        }),
-      ),
-    );
-    assert.equal(result?.tag_name, "15.12.6");
-    const unavailable = yield* run(() =>
-      Promise.resolve(
-        Response.json({ message: "Unavailable" }, { status: 503 }),
-      ),
-    );
-    assert.equal(unavailable, null);
-    const offline = yield* run(() => Promise.reject(new Error("offline")));
-    assert.equal(offline, null);
-  }),
+effectTest(
+  "release reads decode GitHub data and return a safe fallback",
+  () =>
+    Effect.gen(function* () {
+      const result = yield* run(() =>
+        Promise.resolve(
+          Response.json({
+            html_url:
+              "https://github.com/SkinsRestorer/SkinsRestorer/releases/tag/15.12.6",
+            tag_name: "15.12.6",
+          }),
+        ),
+      );
+      assert.equal(result?.tag_name, "15.12.6");
+      const unavailable = yield* run(() =>
+        Promise.resolve(
+          Response.json({ message: "Unavailable" }, { status: 503 }),
+        ),
+      );
+      assert.equal(unavailable, null);
+      const offline = yield* run(() => Promise.reject(new Error("offline")));
+      assert.equal(offline, null);
+    }),
+  { layer: fakeFetchLayer },
 );
 
-effectTest("release reads identify the site to the GitHub API", () =>
-  Effect.gen(function* () {
-    const requests: Headers[] = [];
-    yield* run((_url, init) => {
-      requests.push(new Headers(init?.headers));
-      return Promise.resolve(Response.json({}, { status: 403 }));
-    });
-    const headers = required(requests[0], "release request");
-    assert.equal(headers.get("User-Agent"), "skinsrestorer.net");
-    assert.equal(headers.get("Accept"), "application/vnd.github+json");
-  }),
+effectTest(
+  "release reads identify the site to the GitHub API",
+  () =>
+    Effect.gen(function* () {
+      const requests: Headers[] = [];
+      yield* run((_url, init) => {
+        requests.push(new Headers(init?.headers));
+        return Promise.resolve(Response.json({}, { status: 403 }));
+      });
+      const headers = required(requests[0], "release request");
+      assert.equal(headers.get("User-Agent"), "skinsrestorer.net");
+      assert.equal(headers.get("Accept"), "application/vnd.github+json");
+    }),
+  { layer: fakeFetchLayer },
 );
 
 effectTest(
@@ -70,7 +76,7 @@ effectTest(
         assert.equal(refreshed?.tag_name, "release-2");
         assert.equal(requests, 2);
       }).pipe(
-        provideFetch({
+        withFetch({
           fetch: () =>
             Promise.resolve(
               Response.json({
@@ -82,50 +88,53 @@ effectTest(
         }),
       );
     }),
-  { testServices: true },
+  { layer: fakeFetchLayer, testServices: true },
 );
 
-effectTest("release reads share GitHub results through the Workers cache", () =>
-  Effect.gen(function* () {
-    const stored = new Map<string, Response>();
-    const cache: SharedCache = {
-      match: (key) => Promise.resolve(stored.get(key)?.clone()),
-      put: (key, response) => {
-        stored.set(key, response);
-        return Promise.resolve();
-      },
-    };
-    const responses = [
-      Response.json({ message: "Unavailable" }, { status: 503 }),
-      Response.json({ html_url: "https://example.test", tag_name: "1.0.0" }),
-    ];
-    let requests = 0;
-    const read = () =>
-      sharedLatestReleaseEffect(cache).pipe(
-        Effect.map(({ release }) => release),
-        provideFetch({
-          fetch: () => {
-            requests++;
-            return Promise.resolve(required(responses.shift(), "response"));
-          },
-        }),
+effectTest(
+  "release reads share GitHub results through the Workers cache",
+  () =>
+    Effect.gen(function* () {
+      const stored = new Map<string, Response>();
+      const cache: SharedCache = {
+        match: (key) => Promise.resolve(stored.get(key)?.clone()),
+        put: (key, response) => {
+          stored.set(key, response);
+          return Promise.resolve();
+        },
+      };
+      const responses = [
+        Response.json({ message: "Unavailable" }, { status: 503 }),
+        Response.json({ html_url: "https://example.test", tag_name: "1.0.0" }),
+      ];
+      let requests = 0;
+      const read = () =>
+        sharedLatestReleaseEffect(cache).pipe(
+          Effect.map(({ release }) => release),
+          withFetch({
+            fetch: () => {
+              requests++;
+              return Promise.resolve(required(responses.shift(), "response"));
+            },
+          }),
+        );
+      // A failed read is not stored, so the next isolate asks GitHub again.
+      const release2 = yield* read();
+      assert.equal(release2, null);
+      assert.equal(stored.size, 0);
+      const release3 = yield* read();
+      assert.equal(release3?.tag_name, "1.0.0");
+      assert.equal(
+        required(stored.values().next().value, "stored").headers.get(
+          "Cache-Control",
+        ),
+        "public, max-age=120",
       );
-    // A failed read is not stored, so the next isolate asks GitHub again.
-    const release2 = yield* read();
-    assert.equal(release2, null);
-    assert.equal(stored.size, 0);
-    const release3 = yield* read();
-    assert.equal(release3?.tag_name, "1.0.0");
-    assert.equal(
-      required(stored.values().next().value, "stored").headers.get(
-        "Cache-Control",
-      ),
-      "public, max-age=120",
-    );
-    const release4 = yield* read();
-    assert.equal(release4?.tag_name, "1.0.0");
-    assert.equal(requests, 2);
-  }),
+      const release4 = yield* read();
+      assert.equal(release4?.tag_name, "1.0.0");
+      assert.equal(requests, 2);
+    }),
+  { layer: fakeFetchLayer },
 );
 
 effectTest(
@@ -146,7 +155,7 @@ effectTest(
       for (const cache of caches) {
         let requests = 0;
         const { release } = yield* sharedLatestReleaseEffect(cache).pipe(
-          provideFetch({
+          withFetch({
             fetch: () => {
               requests++;
               return Promise.resolve(
@@ -162,6 +171,7 @@ effectTest(
         assert.equal(requests, 1);
       }
     }),
+  { layer: fakeFetchLayer },
 );
 
 effectTest(
@@ -192,7 +202,7 @@ effectTest(
         assert.equal(fromGitHub?.tag_name, "github");
         assert.equal(requests, 1);
       }).pipe(
-        provideFetch({
+        withFetch({
           fetch: () => {
             requests++;
             return Promise.resolve(
@@ -205,5 +215,5 @@ effectTest(
         }),
       );
     }),
-  { testServices: true },
+  { layer: fakeFetchLayer, testServices: true },
 );

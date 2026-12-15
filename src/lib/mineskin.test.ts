@@ -11,7 +11,7 @@ import {
   uploadMineSkinFileEffect,
 } from "./mineskin";
 import { required } from "./utils";
-import { mockFetch, never, provideFetch } from "@/test/fakes";
+import { fakeFetchLayer, mockFetch, never, withFetch } from "@/test/fakes";
 
 const uploadMineSkinFile = (options: MineSkinUploadOptions) =>
   runHttpEffect(uploadMineSkinFileEffect(options));
@@ -56,7 +56,7 @@ function uploadInVirtualTime(
     }
     return yield* Fiber.join(fiber);
   }).pipe(
-    provideFetch({
+    withFetch({
       fetch: (input, init) => {
         calls.push({
           url: input instanceof Request ? input.url : input.toString(),
@@ -109,7 +109,7 @@ effectTest(
         );
       }
     }),
-  { testServices: true },
+  { layer: fakeFetchLayer, testServices: true },
 );
 
 effectTest(
@@ -145,7 +145,7 @@ effectTest(
         );
       }
     }),
-  { testServices: true },
+  { layer: fakeFetchLayer, testServices: true },
 );
 
 effectTest(
@@ -184,7 +184,7 @@ effectTest(
         );
       }
     }),
-  { testServices: true },
+  { layer: fakeFetchLayer, testServices: true },
 );
 
 effectTest(
@@ -360,7 +360,7 @@ effectTest(
         yield* TestClock.adjust(10_000);
         assert.equal(calls, 2);
       }).pipe(
-        provideFetch({
+        withFetch({
           fetch: () => {
             calls++;
             return Promise.resolve(
@@ -370,7 +370,7 @@ effectTest(
         }),
       );
     }),
-  { testServices: true },
+  { layer: fakeFetchLayer, testServices: true },
 );
 
 effectTest(
@@ -429,7 +429,7 @@ effectTest(
         yield* TestClock.adjust(30_000);
         return yield* Fiber.join(upload);
       }).pipe(
-        provideFetch({
+        withFetch({
           fetch: () => {
             calls++;
             return never();
@@ -441,7 +441,7 @@ effectTest(
       assert.match(outcome.failure.message, /may still create the skin/u);
       assert.equal(calls, 1);
     }),
-  { testServices: true },
+  { layer: fakeFetchLayer, testServices: true },
 );
 
 effectTest(
@@ -459,7 +459,7 @@ effectTest(
         yield* TestClock.adjust(1);
         return yield* Fiber.join(upload);
       }).pipe(
-        provideFetch({
+        withFetch({
           fetch: (_url, init) => {
             methods.push(init?.method);
             return Promise.resolve(
@@ -473,7 +473,7 @@ effectTest(
       assert.equal(methods.filter((method) => method === "POST").length, 1);
       assert.ok(methods.length > 2);
     }),
-  { testServices: true },
+  { layer: fakeFetchLayer, testServices: true },
 );
 
 effectTest(
@@ -526,7 +526,7 @@ effectTest(
         yield* TestClock.adjust(4000);
         return yield* Fiber.join(upload);
       }).pipe(
-        provideFetch({
+        withFetch({
           fetch: (_url, init) => {
             methods.push(init?.method);
             return required(responses.shift(), "response")();
@@ -536,7 +536,7 @@ effectTest(
       assert.deepEqual(result.skin, skin);
       assert.deepEqual(methods, ["POST", "GET", "GET", "GET", "GET"]);
     }),
-  { testServices: true },
+  { layer: fakeFetchLayer, testServices: true },
 );
 
 effectTest(
@@ -560,7 +560,7 @@ effectTest(
           yield* TestClock.adjust(60_000);
           return yield* Fiber.join(upload);
         }).pipe(
-          provideFetch({
+          withFetch({
             fetch: (_url, init) => {
               methods.push(init?.method);
               return Promise.resolve(
@@ -579,5 +579,5 @@ effectTest(
         assert.equal(methods.length, 1 + expectedReads);
       }
     }),
-  { testServices: true },
+  { layer: fakeFetchLayer, testServices: true },
 );

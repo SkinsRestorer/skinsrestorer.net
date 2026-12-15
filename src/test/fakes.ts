@@ -4,7 +4,7 @@
  */
 import { fetchClientLayer } from "@/lib/effect-http";
 import type { KeyValueStorage } from "@/lib/skin-draft";
-import { Effect, Record as Rec } from "effect";
+import { Context, Effect, Layer, Record as Rec } from "effect";
 import { toPromise } from "@/tests/effect-test";
 
 /** A request or step that never settles. */
@@ -99,15 +99,54 @@ export type HttpFetch = (
   init?: RequestInit,
 ) => Promise<Response>;
 
+/** Swaps the transport of the test `HttpClient` and returns the previous one. */
+class FakeFetch extends Context.Service<
+  FakeFetch,
+  { readonly swap: (fetch: HttpFetch) => Effect.Effect<HttpFetch> }
+>()("skinsrestorer.net/test/fakes/FakeFetch") {}
+
+const noFetch: HttpFetch = () =>
+  Promise.reject(new Error("Wrap the program in withFetch to send requests."));
+
 /**
- * Provide the app's `HttpClient` with `fetch` as its transport, so a test sees
- * the URL and fetch options of each request.
+ * The app's `HttpClient` over a fake transport. Pass it as the `layer` option
+ * of `effectTest`, then choose the transport of each program with `withFetch`.
  */
-export function provideFetch({ fetch }: { readonly fetch: HttpFetch }) {
-  const layer = fetchClientLayer(
-    Object.assign(fetch, { preconnect: globalThis.fetch.preconnect }),
-  );
+export const fakeFetchLayer = Layer.unwrap(
+  Effect.sync(() => {
+    let current = noFetch;
+    const transport = Object.assign(
+      (input: string | URL | Request, init?: RequestInit) =>
+        current(input, init),
+      { preconnect: globalThis.fetch.preconnect },
+    );
+    return Layer.merge(
+      fetchClientLayer(transport),
+      Layer.succeed(FakeFetch, {
+        swap: (fetch) =>
+          Effect.sync(() => {
+            const previous = current;
+            current = fetch;
+            return previous;
+          }),
+      }),
+    );
+  }),
+);
+
+/**
+ * Send the requests of `program` through `fetch`, so a test sees the URL and
+ * fetch options of each request. The previous transport returns when the
+ * program ends. Tests that use it need `fakeFetchLayer`.
+ */
+export function withFetch({ fetch }: { readonly fetch: HttpFetch }) {
   return <A, E, R>(program: Effect.Effect<A, E, R>) =>
-    // oxlint-disable-next-line effecttsgo/strict-effect-provide -- Tests swap the fake fetch per program, sometimes several times in one test, so the layer cannot come from the test entry point.
-    Effect.provide(program, layer);
+    Effect.gen(function* () {
+      const fakeFetch = yield* FakeFetch;
+      return yield* Effect.acquireUseRelease(
+        fakeFetch.swap(fetch),
+        () => program,
+        (previous) => fakeFetch.swap(previous),
+      );
+    });
 }

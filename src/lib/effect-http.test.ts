@@ -3,14 +3,14 @@ import { Deferred, Effect, Exit, Fiber, Latch, Result, Schema } from "effect";
 import { effectTest, toPromise } from "@/tests/effect-test";
 import { TestClock } from "effect/testing";
 import type { HttpClient } from "effect/http";
-import { type HttpFetch, never, provideFetch } from "@/test/fakes";
+import { fakeFetchLayer, type HttpFetch, never, withFetch } from "@/test/fakes";
 import { readHttpJson, readHttpText } from "./effect-http";
 
 const url = "https://service.example/result";
 const provide = <A, E, R>(
   program: Effect.Effect<A, E, R | HttpClient.HttpClient>,
   fetcher: HttpFetch,
-) => program.pipe(provideFetch({ fetch: fetcher }));
+) => program.pipe(withFetch({ fetch: fetcher }));
 
 effectTest(
   "HTTP deadline aborts pending headers without waiting for the transport",
@@ -38,7 +38,7 @@ effectTest(
       );
       assert.equal(signal?.aborted, true);
     }),
-  { testServices: true },
+  { layer: fakeFetchLayer, testServices: true },
 );
 
 effectTest(
@@ -72,37 +72,40 @@ effectTest(
       assert.equal(cancelled, 1);
       assert.equal(body.locked, false);
     }),
-  { testServices: true },
+  { layer: fakeFetchLayer, testServices: true },
 );
 
-effectTest("late responses from a cancelled transport are discarded", () =>
-  Effect.gen(function* () {
-    const response = yield* Deferred.make<Response>();
-    const ready = yield* Latch.make();
-    const cancelled = yield* Latch.make();
-    const transport: HttpFetch = () => {
-      ready.openUnsafe();
-      return response.pipe(Deferred.await, toPromise);
-    };
-    const pending = yield* Effect.forkChild(
-      provide(readHttpText(url), transport),
-    );
-    yield* ready.await;
-    yield* Fiber.interrupt(pending);
-    Deferred.doneUnsafe(
-      response,
-      Exit.succeed(
-        new Response(
-          new ReadableStream({
-            cancel() {
-              cancelled.openUnsafe();
-            },
-          }),
+effectTest(
+  "late responses from a cancelled transport are discarded",
+  () =>
+    Effect.gen(function* () {
+      const response = yield* Deferred.make<Response>();
+      const ready = yield* Latch.make();
+      const cancelled = yield* Latch.make();
+      const transport: HttpFetch = () => {
+        ready.openUnsafe();
+        return response.pipe(Deferred.await, toPromise);
+      };
+      const pending = yield* Effect.forkChild(
+        provide(readHttpText(url), transport),
+      );
+      yield* ready.await;
+      yield* Fiber.interrupt(pending);
+      Deferred.doneUnsafe(
+        response,
+        Exit.succeed(
+          new Response(
+            new ReadableStream({
+              cancel() {
+                cancelled.openUnsafe();
+              },
+            }),
+          ),
         ),
-      ),
-    );
-    yield* cancelled.await;
-  }),
+      );
+      yield* cancelled.await;
+    }),
+  { layer: fakeFetchLayer },
 );
 
 effectTest(
@@ -145,54 +148,61 @@ effectTest(
         },
       );
     }),
+  { layer: fakeFetchLayer },
 );
 
-effectTest("malformed JSON keeps its distinct localized HTTP error", () =>
-  Effect.gen(function* () {
-    const { reason, messageKey } = yield* Effect.flip(
-      provide(readHttpJson(url, Schema.Struct({ id: Schema.String })), () =>
-        Promise.resolve(new Response("{")),
-      ),
-    );
-    assert.deepEqual(
-      { reason, messageKey },
-      {
-        reason: "response",
-        messageKey: "errors.serviceReturnedInvalidJson",
-      },
-    );
-  }),
+effectTest(
+  "malformed JSON keeps its distinct localized HTTP error",
+  () =>
+    Effect.gen(function* () {
+      const { reason, messageKey } = yield* Effect.flip(
+        provide(readHttpJson(url, Schema.Struct({ id: Schema.String })), () =>
+          Promise.resolve(new Response("{")),
+        ),
+      );
+      assert.deepEqual(
+        { reason, messageKey },
+        {
+          reason: "response",
+          messageKey: "errors.serviceReturnedInvalidJson",
+        },
+      );
+    }),
+  { layer: fakeFetchLayer },
 );
 
-effectTest("HTTP cancellation waits for response reader cleanup", () =>
-  Effect.gen(function* () {
-    const started = yield* Latch.make();
-    const closing = yield* Latch.make();
-    const closed = yield* Latch.make();
-    const body = new ReadableStream<Uint8Array>(
-      {
-        pull() {
-          started.openUnsafe();
+effectTest(
+  "HTTP cancellation waits for response reader cleanup",
+  () =>
+    Effect.gen(function* () {
+      const started = yield* Latch.make();
+      const closing = yield* Latch.make();
+      const closed = yield* Latch.make();
+      const body = new ReadableStream<Uint8Array>(
+        {
+          pull() {
+            started.openUnsafe();
+          },
+          cancel() {
+            closing.openUnsafe();
+            return toPromise(closed.await);
+          },
         },
-        cancel() {
-          closing.openUnsafe();
-          return toPromise(closed.await);
-        },
-      },
-      { highWaterMark: 0 },
-    );
-    const respond = () => Promise.resolve(new Response(body));
-    const pending = yield* Effect.forkChild(
-      provide(readHttpText(url), respond),
-    );
-    yield* started.await;
-    const stopping = yield* pending.pipe(Fiber.interrupt, Effect.forkChild);
-    yield* closing.await;
-    assert.equal(pending.pollUnsafe(), undefined);
-    yield* closed.open;
-    yield* Fiber.join(stopping);
-    assert.equal(body.locked, false);
-  }),
+        { highWaterMark: 0 },
+      );
+      const respond = () => Promise.resolve(new Response(body));
+      const pending = yield* Effect.forkChild(
+        provide(readHttpText(url), respond),
+      );
+      yield* started.await;
+      const stopping = yield* pending.pipe(Fiber.interrupt, Effect.forkChild);
+      yield* closing.await;
+      assert.equal(pending.pollUnsafe(), undefined);
+      yield* closed.open;
+      yield* Fiber.join(stopping);
+      assert.equal(body.locked, false);
+    }),
+  { layer: fakeFetchLayer },
 );
 
 effectTest(
@@ -225,6 +235,7 @@ effectTest(
       assert.deepEqual(events, ["cancel"]);
       assert.equal(transportSignal?.aborted, false);
     }),
+  { layer: fakeFetchLayer },
 );
 
 effectTest(
@@ -275,6 +286,7 @@ effectTest(
       assert.equal(wrapperText, "skin");
       assert.equal(transportSignal?.aborted, false);
     }),
+  { layer: fakeFetchLayer },
 );
 
 effectTest(
@@ -335,31 +347,34 @@ effectTest(
         ),
       );
     }),
-  { testServices: true },
+  { layer: fakeFetchLayer, testServices: true },
 );
 
-effectTest("non-JSON error pages report the HTTP status", () =>
-  Effect.gen(function* () {
-    const { reason, status, messageKey, message } = yield* Effect.flip(
-      provide(readHttpJson(url, Schema.Struct({ id: Schema.String })), () =>
-        Promise.resolve(
-          new Response("<html>Bad gateway</html>", {
-            status: 502,
-            headers: { "content-type": "text/html" },
-          }),
+effectTest(
+  "non-JSON error pages report the HTTP status",
+  () =>
+    Effect.gen(function* () {
+      const { reason, status, messageKey, message } = yield* Effect.flip(
+        provide(readHttpJson(url, Schema.Struct({ id: Schema.String })), () =>
+          Promise.resolve(
+            new Response("<html>Bad gateway</html>", {
+              status: 502,
+              headers: { "content-type": "text/html" },
+            }),
+          ),
         ),
-      ),
-    );
-    assert.deepEqual(
-      { reason, status, messageKey, message },
-      {
-        reason: "response",
-        status: 502,
-        messageKey: "errors.serviceStatus",
-        message: "The service answered with status 502.",
-      },
-    );
-  }),
+      );
+      assert.deepEqual(
+        { reason, status, messageKey, message },
+        {
+          reason: "response",
+          status: 502,
+          messageKey: "errors.serviceStatus",
+          message: "The service answered with status 502.",
+        },
+      );
+    }),
+  { layer: fakeFetchLayer },
 );
 
 effectTest(
@@ -384,7 +399,7 @@ effectTest(
         "timeout",
       );
     }),
-  { testServices: true },
+  { layer: fakeFetchLayer, testServices: true },
 );
 
 effectTest(
@@ -398,4 +413,5 @@ effectTest(
       });
       assert.deepEqual([...(headers?.keys() ?? [])], []);
     }),
+  { layer: fakeFetchLayer },
 );
