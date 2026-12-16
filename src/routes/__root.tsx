@@ -132,7 +132,11 @@ function RootDocument({ children }: { children: React.ReactNode }) {
     [locale, router],
   );
   return (
-    <html lang={locale} suppressHydrationWarning>
+    <html
+      lang={locale}
+      translate={pageReady ? undefined : "no"}
+      suppressHydrationWarning
+    >
       <head>
         <HeadContent />
         {/*

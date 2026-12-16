@@ -4,3 +4,11 @@
 export const POSTHOG_HOST = "https://t.skinsrestorer.net";
 // The PostHog app, which the PostHog toolbar contacts for site staff.
 export const POSTHOG_UI_HOST = "https://eu.posthog.com";
+
+// A production build can also run on localhost or a preview domain.
+export function isProductionOrigin(origin: string) {
+  return (
+    origin === "https://skinsrestorer.net" ||
+    origin === "https://www.skinsrestorer.net"
+  );
+}

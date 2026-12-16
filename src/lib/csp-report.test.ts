@@ -208,3 +208,43 @@ effectTest(
     }),
   { layer: fakeFetchLayer },
 );
+
+effectTest(
+  "local and preview reports never reach production analytics",
+  () =>
+    Effect.gen(function* () {
+      for (const origin of [
+        "http://localhost:3000",
+        "https://preview.skinsrestorer.net",
+        "https://skinsrestorer.net.example.org",
+        "https://skinsrestorer.net",
+      ]) {
+        let count = 0;
+        const response = yield* handleCspReport(
+          new Request(`${origin}/api/csp-report`, {
+            method: "POST",
+            headers: { "Content-Type": "application/csp-report" },
+            body: '{"csp-report":{"document-uri":"https://skinsrestorer.net/studio"}}',
+          }),
+        ).pipe(
+          withFetch({
+            fetch: () => {
+              count++;
+              return Promise.resolve(new Response(null, { status: 200 }));
+            },
+          }),
+        );
+        assert.equal(response.status, 204);
+        assert.equal(count, origin === "https://skinsrestorer.net" ? 1 : 0);
+      }
+    }),
+  { layer: fakeFetchLayer },
+);
+
+test("deep untrusted reports are bounded before serialization", () => {
+  const body = `{"csp-report":{"extra":${"[".repeat(
+    10_000,
+  )}"private"${"]".repeat(10_000)}}}`;
+  const report = sanitizeCspReport(body);
+  assert.ok(report && !report.includes("private"));
+});

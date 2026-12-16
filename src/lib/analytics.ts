@@ -11,7 +11,11 @@ import {
 } from "./analytics-consent";
 import { HttpError, runHttpEffect } from "./effect-http";
 import { browserStorage } from "./i18n";
-import { POSTHOG_HOST, POSTHOG_UI_HOST } from "./posthog-hosts";
+import {
+  isProductionOrigin,
+  POSTHOG_HOST,
+  POSTHOG_UI_HOST,
+} from "./posthog-hosts";
 
 /** The PostHog chunk did not load. */
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
@@ -79,7 +83,7 @@ function postHogConfig(): Partial<PostHogConfig> {
     capture_performance: { web_vitals_attribution: true },
     debug: import.meta.env.DEV,
     // Texture links identify a skin; keep them out of events and replays.
-    before_send: (event) => event && redactEditorParams(event),
+    before_send: (event) => redactEditorParams(event),
   };
 }
 
@@ -324,8 +328,13 @@ function startAhrefs() {
 
 const browser = typeof window !== "undefined";
 
+const production =
+  browser &&
+  import.meta.env.PROD &&
+  isProductionOrigin(globalThis.location.origin);
+
 export const analytics = createAnalytics({
-  token: import.meta.env["VITE_POSTHOG_KEY"],
+  token: production ? import.meta.env["VITE_POSTHOG_KEY"] : undefined,
   storage: () => (browser ? browserStorage() : undefined),
   // The option is a Promise, so tests can pass a fake client.
   loadPostHog: () =>
@@ -344,5 +353,5 @@ if (browser) {
       analytics.syncStoredConsent();
   });
   analytics.startIfAnswered();
-  startAhrefs();
+  if (production) startAhrefs();
 }

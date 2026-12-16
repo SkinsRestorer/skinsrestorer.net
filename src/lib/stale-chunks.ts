@@ -3,9 +3,8 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { Result } from "effect";
 
 /**
- * Each deploy replaces the hashed JavaScript files, so a tab opened before a
- * deploy can fail to load a lazy chunk, such as the 3D view. Load the new
- * build instead of showing an error.
+ * A tab older than the retained builds can fail to load a lazy chunk, such
+ * as the 3D view. Load the new build instead of showing an error.
  */
 const reloadKey = "skinsrestorer:stale-chunk-reload";
 

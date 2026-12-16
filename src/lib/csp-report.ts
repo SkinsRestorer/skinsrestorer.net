@@ -1,7 +1,7 @@
 import { Effect, Option, Record as Rec, Schema } from "effect";
 import { HttpBody, HttpClientRequest } from "effect/http";
 import { readHttpBytes } from "./effect-http";
-import { POSTHOG_HOST } from "./posthog-hosts";
+import { isProductionOrigin, POSTHOG_HOST } from "./posthog-hosts";
 
 // The public project token that the browser bundle also sends events with.
 // Vite inlines it at build time, in the worker as in the browser.
@@ -41,13 +41,16 @@ function stripUrl(value: string): string {
   );
 }
 
-function sanitize(value: unknown): unknown {
+function sanitize(value: unknown, depth = 0): unknown {
+  // CSP reports are shallow. Bound untrusted JSON before walking or re-encoding it.
+  if (depth > 16) return null;
   if (typeof value === "string") return stripUrl(value);
-  if (Array.isArray(value)) return value.map((item) => sanitize(item));
+  if (Array.isArray(value))
+    return value.map((item) => sanitize(item, depth + 1));
   if (!isRecord(value)) return value;
   const result: Record<string, unknown> = {};
   for (const [key, field] of Rec.toEntries(value)) {
-    if (!droppedFields.has(key)) result[key] = sanitize(field);
+    if (!droppedFields.has(key)) result[key] = sanitize(field, depth + 1);
   }
   return result;
 }
@@ -153,6 +156,7 @@ export const handleCspReport = Effect.fn("CspReport.handle")(function* (
   if (body === undefined) return new Response(null, { status: 413 });
   const report = sanitizeCspReport(body);
   if (!report) return new Response(null, { status: 400 });
-  yield* forwardCspReport(report, contentType);
+  if (isProductionOrigin(new URL(request.url).origin))
+    yield* forwardCspReport(report, contentType);
   return new Response(null, { status: 204 });
 });

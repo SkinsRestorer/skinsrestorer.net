@@ -10,12 +10,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
-function redactValue(value: unknown): unknown {
-  if (typeof value === "string") return redactEditorParams(value);
-  if (isRecord(value)) redactEditorParams(value);
-  return value;
-}
-
 /**
  * Remove editor texture hashes and Mojang texture URLs from every string in
  * an analytics event, including page URLs inside session replay data. Objects and arrays change in place.
@@ -27,13 +21,18 @@ export function redactEditorParams(value: string | object): string | object {
     return value
       .replaceAll(textureParam, "$1redacted")
       .replaceAll(texturePath, "$1redacted");
-  if (Array.isArray(value)) {
-    const items: unknown[] = value;
-    for (let i = 0; i < items.length; i++) items[i] = redactValue(items[i]);
-    return items;
-  }
-  if (isRecord(value)) {
-    for (const key of Rec.keys(value)) value[key] = redactValue(value[key]);
+  // Session replay can contain very deep trees and shared or cyclic objects.
+  const pending = [value];
+  const seen = new WeakSet<object>();
+  while (pending.length > 0) {
+    const current = pending.pop();
+    if (!isRecord(current) || seen.has(current)) continue;
+    seen.add(current);
+    for (const key of Rec.keys(current)) {
+      const field = current[key];
+      if (typeof field === "string") current[key] = redactEditorParams(field);
+      else if (isRecord(field)) pending.push(field);
+    }
   }
   return value;
 }

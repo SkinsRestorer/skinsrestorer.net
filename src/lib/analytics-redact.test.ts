@@ -48,3 +48,13 @@ test("texture values in the fragment are removed", () => {
   );
   assert.equal(redactEditorParams("/docs#textures"), "/docs#textures");
 });
+
+test("deep replay trees and cycles cannot exhaust the redactor's stack", () => {
+  const node = { href: "/upload?texture=abc123" };
+  let root: object = node;
+  for (let i = 0; i < 20_000; i++) root = [root];
+  const event: { root: object; self?: object } = { root };
+  event.self = event;
+  assert.equal(redactEditorParams(event), event);
+  assert.equal(node.href, "/upload?texture=redacted");
+});

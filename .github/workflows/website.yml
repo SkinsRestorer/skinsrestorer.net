@@ -70,7 +70,11 @@ jobs:
       - name: Run build
         env:
           POSTHOG_PERSONAL_API_KEY: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && secrets.POSTHOG_PERSONAL_API_KEY || '' }}
-        run: bun run build
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push && "$GITHUB_REF" == refs/heads/main ]]; then
+            : "${POSTHOG_PERSONAL_API_KEY:?Production builds must upload client source maps}"
+          fi
+          bun run build
 
       - name: Validate Cloudflare deployment package
         run: bun run deploy:check
@@ -100,6 +104,9 @@ jobs:
 
     runs-on: ubuntu-26.04
     environment: production
+    permissions:
+      actions: read
+      contents: read
     steps:
       - name: "Checkout repository"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -125,6 +132,54 @@ jobs:
         with:
           name: cloudflare-output
           path: .cloudflare/output
+
+      # Open tabs still import the editor from their original build. Keep
+      # each build separate so retained files cannot renew their own lifetime.
+      - name: Retain recent lazy chunks for open tabs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets=v1/workers/default/assets/_build
+          target=".cloudflare/output/$assets"
+          carry="$RUNNER_TEMP/chunks"
+          previous="$RUNNER_TEMP/previous"
+          copy_chunks() {
+            mkdir -p "$2"
+            find "$1" -maxdepth 1 -type f \
+              \( -name '*.js' -o -name '*.css' -o -name '*.woff2' -o -name '*.wasm' \) \
+              -exec cp --update=none -t "$2" -- {} +
+          }
+
+          copy_chunks "$target" "$carry/$GITHUB_RUN_ID"
+          since=$(date -u -d '2 days ago' '+%FT%TZ')
+          runs=$(gh run list --workflow website.yml --branch main --event push --status success \
+            --created ">=$since" --limit 32 --json databaseId --jq '.[].databaseId')
+          if [[ -n "$runs" ]]; then
+            latest=${runs%%$'\n'*}
+            gh run download "$latest" --name recent-chunks --dir "$previous" ||
+              echo "::notice::Building the chunk archive from deployment packages."
+          fi
+          for run in $runs; do
+            source="$previous/$run"
+            if [[ ! -d "$source" ]]; then
+              # First rollout, missing archive or previously skipped deployment.
+              if ! gh run download "$run" --name cloudflare-output --dir "$RUNNER_TEMP/build-$run"; then
+                echo "::warning::Build $run unavailable for open tabs."
+                continue
+              fi
+              source="$RUNNER_TEMP/build-$run/$assets"
+            fi
+            copy_chunks "$source" "$carry/$run"
+            copy_chunks "$carry/$run" "$target"
+          done
+
+      - name: Save static chunks for the next deployment
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: recent-chunks
+          path: ${{ runner.temp }}/chunks
+          if-no-files-found: error
+          retention-days: 2
 
       - name: Deploy production to Cloudflare
         env:

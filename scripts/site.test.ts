@@ -182,6 +182,8 @@ const checkProductionRoutes = Effect.fn("checkProductionRoutes")(function* (
     assert.equal(response.status, 200);
     const html = yield* text(response);
     assert.ok(html.includes(`<html lang="${locale}"`));
+    assert.match(html, /<html [^>]*translate="no"/u);
+    assert.match(html, /<body [^>]*translate="no"/u);
     assert.ok(html.includes(heading));
     assert.ok(
       html.includes(
