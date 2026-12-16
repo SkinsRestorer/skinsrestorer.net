@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Record } from "effect";
+import { Effect, Record } from "effect";
+import { isRedirect, isNotFound } from "@tanstack/react-router";
+import { effectTest } from "@/tests/effect-test";
+import { runHttpEffect } from "./effect-http";
 
 // Pin the configured links so the tests do not depend on the checked-in .env.
 // The module reads them from import.meta.env once, when it loads. Bun backs
@@ -192,3 +195,49 @@ test("redirects to other sites drop the query and hash", () => {
     "http://skinsrestorer.net/pricing",
   );
 });
+
+effectTest(
+  "parent guards preserve router signals at the runtime boundary",
+  () =>
+    Effect.gen(function* () {
+      const { preparePage, checkPageLocale } = yield* Effect.promise(
+        () => import("./route-guards"),
+      );
+      const location = {
+        pathname: "/en/docs",
+        searchStr: "?q=skin",
+        hash: "help",
+      };
+      yield* Effect.promise(() =>
+        assert.rejects(
+          runHttpEffect(checkPageLocale("en", location)),
+          (signal: unknown) =>
+            isRedirect(signal) &&
+            signal.status === 308 &&
+            signal.headers.get("Location") === "/docs?q=skin#help",
+        ),
+      );
+      yield* Effect.promise(() =>
+        assert.rejects(
+          runHttpEffect(
+            checkPageLocale("zz", { ...location, pathname: "/zz/docs" }),
+          ),
+          (signal: unknown) => isNotFound(signal),
+        ),
+      );
+      yield* Effect.promise(() =>
+        assert.rejects(
+          runHttpEffect(
+            preparePage({
+              pathname: "/es/editor",
+              href: "/es/editor?skin=abc",
+            }),
+          ),
+          (signal: unknown) =>
+            isRedirect(signal) &&
+            signal.status === 308 &&
+            signal.headers.get("Location") === "/es/studio?skin=abc",
+        ),
+      );
+    }),
+);

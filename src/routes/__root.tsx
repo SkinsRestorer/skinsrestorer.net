@@ -6,7 +6,6 @@ import {
   HeadContent,
   Outlet,
   Scripts,
-  redirect,
   useRouter,
   useRouterState,
   isNotFound,
@@ -37,9 +36,10 @@ import { useLocale, useShownLocale, useT } from "@/lib/i18n-react";
 import { LocaleProvider } from "@/lib/locale-provider";
 import { fumadocsMessages } from "@/lib/messages/fumadocs";
 import { runHttpEffect } from "@/lib/effect-http";
-import { hasMessages, loadMessages, translate } from "@/lib/messages";
-import { siteTitleKey, siteUrl } from "@/lib/seo";
-import { getSiteRedirect, redirectLocation } from "@/lib/site-redirects";
+import { translate } from "@/lib/messages";
+import { siteTitleKey } from "@/lib/seo";
+import { getSiteRedirect } from "@/lib/site-redirects";
+import { preparePage } from "@/lib/route-guards";
 import { analytics } from "@/lib/analytics";
 import { trackOutboundLinks } from "@/lib/outbound-links";
 import { guardTranslatedDom } from "@/lib/translated-dom";
@@ -61,24 +61,7 @@ const LocalizedSearchDialog = lazy(
 );
 
 export const Route = createRootRoute({
-  beforeLoad: ({ location }) => {
-    const target = getSiteRedirect(location.pathname);
-    if (target) {
-      redirect({
-        throw: true,
-        href: redirectLocation(
-          target.destination,
-          new URL(location.href, siteUrl),
-        ),
-        statusCode: target.status,
-      });
-    }
-    // Pages render in one language, so its catalog loads before they do.
-    const { locale } = splitLocalePath(location.pathname);
-    return hasMessages(locale)
-      ? undefined
-      : runHttpEffect(loadMessages(locale));
-  },
+  beforeLoad: ({ location }) => runHttpEffect(preparePage(location)),
   head: ({ matches }) => ({
     meta: [
       // oxlint-disable-next-line unicorn/text-encoding-identifier-case -- Keep the existing lowercase HTML encoding label.

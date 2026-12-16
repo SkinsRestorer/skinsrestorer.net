@@ -1,21 +1,9 @@
-import {
-  createFileRoute,
-  notFound,
-  Outlet,
-  redirect,
-} from "@tanstack/react-router";
-import { isLocale, splitLocalePath } from "@/lib/i18n";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
+import { runHttpEffect } from "@/lib/effect-http";
+import { checkPageLocale } from "@/lib/route-guards";
 
 export const Route = createFileRoute("/{-$lang}")({
-  beforeLoad: ({ params, location }) => {
-    if (params.lang && !isLocale(params.lang)) notFound({ throw: true });
-    if (params.lang === "en") {
-      redirect({
-        throw: true,
-        href: `${splitLocalePath(location.pathname).path}${location.searchStr}${location.hash ? `#${location.hash}` : ""}`,
-        statusCode: 308,
-      });
-    }
-  },
+  beforeLoad: ({ params, location }) =>
+    runHttpEffect(checkPageLocale(params.lang, location)),
   component: Outlet,
 });
