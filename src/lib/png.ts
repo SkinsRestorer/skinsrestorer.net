@@ -59,7 +59,7 @@ const transform = Effect.fn("Png.transform")(function* (
         catch: () => new PngError("png.dataDamaged"),
       }),
     ),
-    Effect.ignore,
+    Effect.catch(() => Effect.logDebug("PNG stream cleanup failed")),
     Effect.forkChild,
   );
   let size = 0;
@@ -83,7 +83,10 @@ const transform = Effect.fn("Png.transform")(function* (
         : Effect.tryPromise({
             try: () => reader.cancel(),
             catch: () => new PngError("png.dataDamaged"),
-          }).pipe(Effect.ignore, Effect.andThen(Fiber.await(written))),
+          }).pipe(
+            Effect.catch(() => Effect.logDebug("PNG stream cleanup failed")),
+            Effect.andThen(Fiber.await(written)),
+          ),
     ),
   );
   const out = new Uint8Array(size);

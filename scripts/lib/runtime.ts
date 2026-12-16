@@ -200,7 +200,9 @@ const runToolMain = Runtime.makeRunMain(({ fiber }) => {
   const handlers = interruptSignals.map((signal) => {
     const handler = () => {
       if (received) {
-        process.exit(signalExitCodes[signal]);
+        for (const remove of handlers) remove();
+        process.kill(process.pid, signal);
+        return;
       }
       received = signal;
       fiber.interruptUnsafe();

@@ -63,9 +63,15 @@ export function useShownLocale(locale: Locale): Locale {
  * load from here may fail quietly.
  */
 const loadMessagesAtom = Atom.keepAlive(
-  appRuntime.fn((locale: Locale) => loadMessages(locale).pipe(Effect.ignore), {
-    concurrent: true,
-  }),
+  appRuntime.fn(
+    (locale: Locale) =>
+      loadMessages(locale).pipe(
+        Effect.catch(() => Effect.logDebug("I18n react failed")),
+      ),
+    {
+      concurrent: true,
+    },
+  ),
 );
 
 /** Start loading a catalog. `subscribeMessages` reports when it arrives. */

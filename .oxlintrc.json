@@ -52,6 +52,9 @@
     }
   },
   "rules": {
+    "unicorn/no-process-exit": "error",
+    "promise/no-multiple-resolved": "error",
+    "promise/no-nesting": "error",
     "effect-native/require-disable-reason": "error",
     "effect-native/no-fallible-promise": "error",
     "unicorn/no-useless-switch-case": "error",
@@ -78,7 +81,7 @@
     "eslint/no-negated-condition": "off",
     "unicorn/no-negated-condition": "off",
     // Duplicates typescript/require-await, which is type-aware and scoped per file.
-    "eslint/require-await": "off",
+    "eslint/require-await": "error",
     // Conflicts with the prefer-nullish-coalescing ignorePrimitives setup.
     "typescript/strict-boolean-expressions": "off",
     "react/react-in-jsx-scope": "off",
@@ -173,7 +176,7 @@
         "null": "ignore"
       }
     ],
-    "eslint/no-await-in-loop": "off",
+    "eslint/no-await-in-loop": "error",
     // Effect tags and TanStack Router splat params and history state keys.
     "eslint/no-underscore-dangle": [
       "error",

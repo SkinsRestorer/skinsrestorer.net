@@ -343,7 +343,9 @@ effectTest(
           Effect.tryPromise({
             try: () => wrapperBody?.cancel() ?? Promise.resolve(),
             catch: () => "cancel failed",
-          }).pipe(Effect.ignore),
+          }).pipe(
+            Effect.catch(() => Effect.logDebug("Effect http.test failed")),
+          ),
         ),
       );
     }),

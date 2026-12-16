@@ -46,7 +46,9 @@ export const Route = createFileRoute("/discord-embed/$")({
               ],
             });
             if (!component) return new Response(null, { status: 404 });
-            return new Response(serializeDiscordEmbed(component), {
+            const payload = serializeDiscordEmbed(component);
+            if (!payload) return new Response(null, { status: 500 });
+            return new Response(payload, {
               headers: {
                 "Content-Type": "application/json",
                 "Cache-Control": "public, max-age=300",

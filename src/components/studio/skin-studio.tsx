@@ -109,7 +109,9 @@ const StudioEditor = lazy(() => import("./studio-editor"));
 function usePrefetchSkinView() {
   const load = useLatestEffect();
   useEffect(() => {
-    const prefetch = abortable(loadSkinView).pipe(Effect.ignore);
+    const prefetch = abortable(loadSkinView).pipe(
+      Effect.catch(() => Effect.logDebug("Skin studio failed")),
+    );
     if (typeof globalThis.requestIdleCallback === "function") {
       const id = globalThis.requestIdleCallback(
         () => {

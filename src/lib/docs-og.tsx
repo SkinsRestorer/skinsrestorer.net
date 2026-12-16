@@ -118,7 +118,7 @@ export const generateDocsImage = Effect.fn("DocsImage.generate")(function* (
           }),
         ),
       catch: String,
-    }).pipe(Effect.ignore);
+    }).pipe(Effect.catch(() => Effect.logDebug("Docs og failed")));
   return new Response(body, {
     headers: {
       "Content-Type": "image/png",

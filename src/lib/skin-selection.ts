@@ -388,7 +388,9 @@ export class SkinSelectionStore {
       this.writes.run(
         library
           .run(withLibrary((store) => store.touch(id)))
-          .pipe(Effect.ignore),
+          .pipe(
+            Effect.catch(() => Effect.logDebug("Skin history update failed")),
+          ),
       );
   }
 

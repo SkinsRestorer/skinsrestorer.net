@@ -83,7 +83,7 @@ function run<A, E, RS, ES, ROut, LE, T extends boolean>(
   }).pipe(Effect.scoped);
   return toPromise(
     Effect.gen(function* () {
-      const fiber = yield* Effect.forkDetach(
+      const fiber = yield* Effect.forkChild(
         // The body type only allows services that the scope, the shared layer and the test layers provide.
         // oxlint-disable-next-line typescript/no-unsafe-type-assertion, effecttsgo/unsafe-effect-type-assertion -- TypeScript cannot reduce the excluded generic services to never.
         program as Effect.Effect<A, E | ES | LE>,

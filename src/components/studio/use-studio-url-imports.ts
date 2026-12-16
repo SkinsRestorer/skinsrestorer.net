@@ -103,7 +103,7 @@ export function useStudioUrlImports(options: {
             toast.error(t.error(cause));
           }),
         ),
-        Effect.ignore,
+        Effect.catch(() => Effect.logDebug("Skin import failed")),
       ),
     );
   };

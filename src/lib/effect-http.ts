@@ -139,7 +139,7 @@ export const readHttpBytes = Effect.fn("Http.readBytes")(function* (
         const settled = Effect.tryPromise({
           try: () => pending,
           catch: transportError,
-        }).pipe(Effect.ignore);
+        }).pipe(Effect.catch(() => Effect.logDebug("HTTP cleanup failed")));
         yield* settled.pipe(
           Effect.timeoutOrElse({
             // A long request deadline must not hold up cleanup as long.
@@ -209,7 +209,7 @@ const releaseLateResponse = (pending: Promise<Response>) =>
         ? Effect.tryPromise({ try: () => body.cancel(), catch: transportError })
         : Effect.void,
     ),
-    Effect.ignore,
+    Effect.catch(() => Effect.logDebug("HTTP cleanup failed")),
   );
 
 /**

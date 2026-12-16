@@ -21,7 +21,7 @@ export function getRouter() {
     hydrate: () =>
       runHttpEffect(
         loadMessages(splitLocalePath(globalThis.location.pathname).locale).pipe(
-          Effect.ignore,
+          Effect.catch(() => Effect.logDebug("Route preload failed")),
         ),
       ),
   });

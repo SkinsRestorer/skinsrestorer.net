@@ -349,7 +349,7 @@ export class EditorSession {
     const free = Deferred.makeUnsafe<undefined>();
     this.background.run(
       abortable(() => locks.request(`${SESSION_LOCK}${id}`, () => held)).pipe(
-        Effect.ignore,
+        Effect.catch(() => Effect.logDebug("Session cleanup failed")),
         Effect.ensuring(Deferred.succeed(free, undefined)),
       ),
     );
@@ -914,7 +914,9 @@ export class EditorSession {
           this.enqueue(
             library
               .run(withLibrary((l) => l.deleteSession(sessionId)))
-              .pipe(Effect.ignore),
+              .pipe(
+                Effect.catch(() => Effect.logDebug("Session cleanup failed")),
+              ),
           ),
         )
       : Effect.void;

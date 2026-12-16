@@ -43,7 +43,14 @@ effectTest(
       const { join } = yield* Path.Path;
       const directory = yield* Effect.acquireRelease(
         files.makeTemp("static-images-"),
-        (path) => Effect.orDie(files.remove(path)),
+        (path) =>
+          files
+            .remove(path)
+            .pipe(
+              Effect.catch((error) =>
+                Effect.sync(() => assert.fail(error.message)),
+              ),
+            ),
       );
       const publicDirectory = join(directory, "public");
       const metadataFile = join(directory, "images.json");

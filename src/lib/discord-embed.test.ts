@@ -34,6 +34,7 @@ effectTest(
       });
       assert.ok(embed);
       const json = serializeDiscordEmbed(embed);
+      assert.ok(json);
       assert.ok(!json.includes("<"));
       const payload = yield* decodePayload(json);
       assert.match(
@@ -51,10 +52,9 @@ effectTest(
         images: [`https://example.com/${"x".repeat(1900)}`],
       });
       assert.ok(card);
-      assert.ok(
-        new TextEncoder().encode(serializeDiscordEmbed(card)).byteLength <=
-          3000,
-      );
+      const large = serializeDiscordEmbed(card);
+      assert.ok(large);
+      assert.ok(new TextEncoder().encode(large).byteLength <= 3000);
     }),
 );
 

@@ -167,7 +167,7 @@ export function SkinThumbnail(props: {
           Effect.sync(() => {
             image.close();
           }),
-      ).pipe(Effect.ignore),
+      ).pipe(Effect.catch(() => Effect.logDebug("Skin thumbnail failed"))),
     );
     return decode.cancel;
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- `source` names the PNG content, so a re-read Blob with the same hash does not redraw.

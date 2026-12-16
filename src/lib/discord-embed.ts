@@ -45,8 +45,7 @@ function publicUrl(value: string, maximum = 512): string | undefined {
 }
 
 export function serializeDiscordEmbed(component: APIContainerComponent) {
-  // A component holds only strings, numbers, and arrays, so it always encodes.
-  return Option.getOrThrow(encodeJson({ component })).replaceAll(
+  return Option.getOrUndefined(encodeJson({ component }))?.replaceAll(
     "<",
     String.raw`\u003c`,
   );
@@ -106,11 +105,9 @@ export function createDiscordEmbed(
         },
       ],
     };
-    if (
-      new TextEncoder().encode(serializeDiscordEmbed(component)).byteLength <=
-      3000
-    )
-      return component;
+    const payload = serializeDiscordEmbed(component);
+    if (!payload) return undefined;
+    if (new TextEncoder().encode(payload).byteLength <= 3000) return component;
     if (images.length > 0) images.pop();
     else if (links.length > 1) links.pop();
     else if (description.length > 0)

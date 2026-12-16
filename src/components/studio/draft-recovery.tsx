@@ -100,8 +100,7 @@ export function DraftRecovery(props: {
     setPending(draft.id);
     run(
       action.pipe(
-        Effect.tapError((error) => fail(rejectionCause(error))),
-        Effect.ignore,
+        Effect.catch((error) => fail(rejectionCause(error))),
         Effect.ensuring(
           Effect.sync(() => {
             setPending(undefined);
@@ -158,11 +157,7 @@ export function DraftRecovery(props: {
               action: {
                 label: notify("common.undo"),
                 onClick: () => {
-                  run(
-                    session
-                      .restoreDraft(draft)
-                      .pipe(Effect.tapError(fail), Effect.ignore),
-                  );
+                  run(session.restoreDraft(draft).pipe(Effect.catch(fail)));
                 },
               },
             });

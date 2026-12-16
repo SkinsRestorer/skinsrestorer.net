@@ -108,7 +108,7 @@ export const readBoundedText = Effect.fn("CspReport.readBoundedText")(
         yield* Effect.tryPromise({
           try: () => reader.cancel(),
           catch: (cause) => CspReportReadError.make({ cause }),
-        }).pipe(Effect.ignore);
+        }).pipe(Effect.catch(() => Effect.logDebug("Csp report failed")));
         return undefined;
       }
       text += decoder.decode(value, { stream: true });
@@ -133,7 +133,10 @@ export function forwardCspReport(body: string, contentType: string) {
       { body: HttpBody.text(body, contentType) },
     ),
     { timeoutMs: 5000, maxBytes: 16 * 1024 },
-  ).pipe(Effect.asVoid, Effect.ignore);
+  ).pipe(
+    Effect.asVoid,
+    Effect.catch(() => Effect.logDebug("Csp report failed")),
+  );
 }
 
 /**

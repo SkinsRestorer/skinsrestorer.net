@@ -23,12 +23,17 @@ const readChildText = Effect.fn("readChildText")(function* (directory: string) {
   return yield* files.readText(path.join(directory, "ready")).pipe(
     Effect.filterOrFail(
       (text) => text !== "",
-      () => new Error("The ready file is still empty"),
+      () =>
+        ToolError.make({
+          operation: "read ready file",
+          cause: "The ready file is still empty",
+        }),
     ),
     Effect.retry(Schedule.spaced(20)),
     Effect.timeout(childStartLimit),
-    Effect.mapError(() => new Error("Child did not start")),
-    Effect.orDie,
+    Effect.mapError((cause) =>
+      ToolError.make({ operation: "Child did not start", cause }),
+    ),
   );
 });
 
@@ -157,7 +162,8 @@ const runToolScript = Effect.fn("runToolScript")(function* (
   mode: string,
   onStart: (
     handle: ChildProcessSpawner.ChildProcessHandle,
-  ) => Effect.Effect<void, never, ToolFiles | Path.Path> = () => Effect.void,
+  ) => Effect.Effect<void, ToolError, ToolFiles | Path.Path> = () =>
+    Effect.void,
 ) {
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
@@ -208,7 +214,9 @@ effectTest(
           (handle) =>
             readChildText(directory).pipe(
               Effect.andThen(handle.kill({ killSignal: "SIGINT" })),
-              Effect.orDie,
+              Effect.mapError((cause) =>
+                ToolError.make({ operation: "interrupt child", cause }),
+              ),
             ),
         );
         assert.deepEqual([interrupted.code, interrupted.stdout], [130, ""]);

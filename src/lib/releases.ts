@@ -101,7 +101,9 @@ export const sharedLatestReleaseEffect = (
             ),
           ),
         catch: (cause) => ReleaseCacheError.make({ cause }),
-      }).pipe(Effect.ignore);
+      }).pipe(
+        Effect.catch(() => Effect.logDebug("Release cache write failed")),
+      );
     return { release, ageMs: 0 };
   });
 
