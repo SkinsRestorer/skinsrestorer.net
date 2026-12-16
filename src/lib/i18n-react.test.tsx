@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createRichTranslator, formatRich } from "./i18n-react";
 
 const html = (node: ReactNode) => renderToStaticMarkup(<div>{node}</div>);
-const docs = <a href="/docs">placeholder</a>;
+const docs = (children: ReactNode) => <a href="/docs">{children}</a>;
 
 function Ago({ minutes }: { minutes: number }) {
   return <time>{minutes} minutes ago</time>;
@@ -26,7 +26,7 @@ test("nested tags and placeholders render inside their wrappers", () => {
   assert.equal(
     html(
       formatRich("Use <b>the <docs>docs</docs> and {command}</b> now", {
-        b: <strong />,
+        b: (children) => <strong>{children}</strong>,
         docs,
         command: <code>/skin url</code>,
       }),

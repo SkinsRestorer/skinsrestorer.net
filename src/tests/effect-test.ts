@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { afterAll, beforeAll, describe, onTestFinished, test } from "bun:test";
 
 import {
@@ -216,3 +217,13 @@ export const readTestBody = <A>(read: () => Promise<A>) =>
     try: read,
     catch: (cause) => TestBodyReadError.make({ cause }),
   });
+
+// A completed fiber immediately notifies a new observer. Do not advance virtual time.
+export function assertPending<A, E>(fiber: Fiber.Fiber<A, E>) {
+  let completed = false;
+  const detach = fiber.addObserver(() => {
+    completed = true;
+  });
+  detach();
+  assert.equal(completed, false, "expected the fiber to still be pending");
+}

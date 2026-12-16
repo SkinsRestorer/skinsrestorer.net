@@ -14,6 +14,7 @@ import {
   useAnalyticsConsent,
 } from "@/lib/hooks/use-analytics-consent";
 import { useT } from "@/lib/i18n-react";
+import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 function CookieConsentBanner() {
@@ -94,12 +95,7 @@ function CookieConsentBanner() {
           <p className="text-muted-foreground">
             {t("consent.weUseAnalyticsCookiesSeeWhichPages")}{" "}
             {t.rich("consent.allowAnalyticsDetails", {
-              policy: (
-                <Link
-                  href="/cookie-policy"
-                  className="text-foreground underline underline-offset-2"
-                />
-              ),
+              policy: renderPolicy,
             })}
           </p>
           {dismissible ? (
@@ -161,3 +157,12 @@ function CookieSettingsButton({ className }: { className?: string }) {
 }
 
 export { CookieConsentBanner, CookieSettingsButton };
+
+const renderPolicy = (children: ReactNode) => (
+  <Link
+    href="/cookie-policy"
+    className="text-foreground underline underline-offset-2"
+  >
+    {children}
+  </Link>
+);

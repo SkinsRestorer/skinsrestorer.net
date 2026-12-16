@@ -9,7 +9,7 @@ import {
   Result,
   Schema,
 } from "effect";
-import { effectTest, toPromise } from "@/tests/effect-test";
+import { assertPending, effectTest, toPromise } from "@/tests/effect-test";
 import { TestClock } from "effect/testing";
 import type { HttpClient } from "effect/http";
 import { fakeFetchLayer, type HttpFetch, never, withFetch } from "@/test/fakes";
@@ -208,7 +208,7 @@ effectTest(
       yield* started.await;
       const stopping = yield* pending.pipe(Fiber.interrupt, Effect.forkChild);
       yield* closing.await;
-      assert.equal(pending.pollUnsafe(), undefined);
+      assertPending(pending);
       yield* closed.open;
       yield* Fiber.join(stopping);
       assert.equal(body.locked, false);
@@ -404,7 +404,7 @@ effectTest(
             Effect.forkChild,
           );
           yield* TestClock.adjust(89_999);
-          assert.equal(pending.pollUnsafe(), undefined);
+          assertPending(pending);
           yield* TestClock.adjust(1);
           return yield* Fiber.join(pending);
         }),

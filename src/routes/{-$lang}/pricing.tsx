@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/card";
 import { DonationWidget } from "@/components/donation-widget";
 import { useLocale, useT } from "@/lib/i18n-react";
+import type { ReactNode } from "react";
 import type { Locale } from "@/lib/i18n";
 
 const freePlanFeatures = [
@@ -163,16 +164,10 @@ function PricingPage() {
           </h2>
           <p className="text-sm text-muted-foreground">
             {t.rich("pricing.supporterPerksDiscord", {
-              discord: (
-                // oxlint-disable-next-line jsx-a11y/anchor-has-content, jsx-a11y/control-has-associated-label -- t.rich fills in the link text.
-                <a
-                  href="/discord"
-                  className="underline underline-offset-2 hover:text-foreground"
-                />
-              ),
+              discord: renderDiscord,
             })}{" "}
             {t.rich("pricing.onlyMembershipGrantsPerks", {
-              strong: <strong />,
+              strong: renderStrong,
             })}
           </p>
         </div>
@@ -265,3 +260,14 @@ export const Route = createFileRoute("/{-$lang}/pricing")({
     </HomeLayout>
   ),
 });
+
+const renderStrong = (children: ReactNode) => <strong>{children}</strong>;
+
+const renderDiscord = (children: ReactNode) => (
+  <a
+    href="/discord"
+    className="underline underline-offset-2 hover:text-foreground"
+  >
+    {children}
+  </a>
+);

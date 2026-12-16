@@ -203,9 +203,16 @@ function useFaqItems() {
     {
       question: t("home.skinsrestorerFree"),
       answer: t.rich("home.faqFreeAnswer", {
-        // oxlint-disable-next-line jsx-a11y/anchor-has-content, jsx-a11y/control-has-associated-label -- t.rich fills in the link text.
-        github: <a className={inlineLinkClassName} href={githubLink} />,
-        plans: <Link className={inlineLinkClassName} href="/pricing" />,
+        github: (children) => (
+          <a className={inlineLinkClassName} href={githubLink}>
+            {children}
+          </a>
+        ),
+        plans: (children) => (
+          <Link className={inlineLinkClassName} href="/pricing">
+            {children}
+          </Link>
+        ),
       }),
     },
     {
@@ -219,22 +226,37 @@ function useFaqItems() {
     {
       question: t("home.howDoIUseSkinPngFile"),
       answer: t.rich("home.faqSkinFileAnswer", {
-        upload: <Link className={inlineLinkClassName} href="/upload" />,
+        upload: (children) => (
+          <Link className={inlineLinkClassName} href="/upload">
+            {children}
+          </Link>
+        ),
         command: <code>/skin url</code>,
-        generator: <Link className={inlineLinkClassName} href="/generator" />,
+        generator: (children) => (
+          <Link className={inlineLinkClassName} href="/generator">
+            {children}
+          </Link>
+        ),
       }),
     },
     {
       question: t("home.whereDoIGetHelpReportBug"),
       answer: t.rich("home.faqHelpAnswer", {
-        guides: (
-          <Link className={inlineLinkClassName} href="/docs/troubleshooting" />
+        guides: (children) => (
+          <Link className={inlineLinkClassName} href="/docs/troubleshooting">
+            {children}
+          </Link>
         ),
-        // oxlint-disable-next-line jsx-a11y/anchor-has-content, jsx-a11y/control-has-associated-label -- t.rich fills in the link text.
-        discord: <a className={inlineLinkClassName} href={discordLink} />,
-        issues: (
-          // oxlint-disable-next-line jsx-a11y/anchor-has-content, jsx-a11y/control-has-associated-label -- t.rich fills in the link text.
-          <a className={inlineLinkClassName} href={`${githubLink}/issues`} />
+
+        discord: (children) => (
+          <a className={inlineLinkClassName} href={discordLink}>
+            {children}
+          </a>
+        ),
+        issues: (children) => (
+          <a className={inlineLinkClassName} href={`${githubLink}/issues`}>
+            {children}
+          </a>
         ),
       }),
     },
@@ -507,7 +529,7 @@ export default function IndexPage() {
         <div className="mx-auto grid w-full max-w-6xl gap-8 px-4 py-16 sm:px-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)] lg:items-start lg:px-8">
           <SectionHeading id="faq-title" title={t("home.questions")}>
             {t.rich("home.faqIntro", {
-              docs: <Link href="/docs" className={inlineLinkClassName} />,
+              docs: renderDocs,
             })}
           </SectionHeading>
           <HomeFaq items={faqItems} />
@@ -602,3 +624,9 @@ export default function IndexPage() {
     </div>
   );
 }
+
+const renderDocs = (children: ReactNode) => (
+  <Link href="/docs" className={inlineLinkClassName}>
+    {children}
+  </Link>
+);

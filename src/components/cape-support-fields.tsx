@@ -77,15 +77,7 @@ export function MineSkinKeyField(props: {
             <p>{t("capes.needApiKeyAllMineskinPlansExcept")}</p>
             <p>
               {t.rich("capes.mineskinCoupon", {
-                link: (
-                  // oxlint-disable-next-line jsx-a11y/anchor-has-content, jsx-a11y/control-has-associated-label -- t.rich fills in the link text.
-                  <a
-                    href="https://mineskin.org/apikey"
-                    className="font-medium text-foreground underline"
-                    target="_blank"
-                    rel="noreferrer"
-                  />
-                ),
+                link: renderLink,
                 code: (
                   <span className="font-mono font-semibold">
                     SKINSRESTORER10
@@ -329,3 +321,14 @@ function CapePreview({ texture }: { texture: string }) {
     />
   );
 }
+
+const renderLink = (children: ReactNode) => (
+  <a
+    href="https://mineskin.org/apikey"
+    className="font-medium text-foreground underline"
+    target="_blank"
+    rel="noreferrer"
+  >
+    {children}
+  </a>
+);

@@ -1,10 +1,8 @@
 import { useAsRef } from "@/hooks/use-as-ref";
 import {
-  cloneElement,
   createContext,
   createElement,
   Fragment,
-  isValidElement,
   useContext,
   useEffect,
   useMemo,
@@ -24,7 +22,11 @@ import {
   type MessageValues,
   type Message,
 } from "./messages";
-import type { RichMessageKey, RichMessageValues } from "./rich-messages";
+import type {
+  RichMessageKey,
+  RichMessageValues,
+  RichWrapper,
+} from "./rich-messages";
 import { useAtomSet } from "@effect/atom-react";
 import { Effect, Record as Rec } from "effect";
 import { Atom } from "effect/reactivity";
@@ -80,10 +82,9 @@ export function useLoadMessages() {
 }
 
 /**
- * Values for a rich message. A `<tag>text</tag>` takes an element, which
- * gets the tag's text as its children. A `{name}` placeholder takes any node.
+ * Values for a rich message. A `<tag>text</tag>` takes a function that wraps the translated text. A `{name}` placeholder takes any node.
  */
-export type RichValues = Readonly<Record<string, ReactNode>>;
+export type RichValues = Readonly<Record<string, ReactNode | RichWrapper>>;
 
 type RichNode =
   | string
@@ -136,13 +137,13 @@ function renderRich(nodes: readonly RichNode[], values: RichValues): ReactNode {
       const value = Rec.has(values, node.placeholder)
         ? values[node.placeholder]
         : undefined;
-      return value === undefined ? `{${node.placeholder}}` : value;
+      return value === undefined || typeof value === "function"
+        ? `{${node.placeholder}}`
+        : value;
     }
     const chunks = renderRich(node.children, values);
     const wrapper = Rec.has(values, node.tag) ? values[node.tag] : undefined;
-    return isValidElement(wrapper)
-      ? cloneElement(wrapper, undefined, chunks)
-      : chunks;
+    return typeof wrapper === "function" ? wrapper(chunks) : chunks;
   });
   if (rendered.length === 1) return rendered[0];
   // Spread children are positional, so they need no keys.

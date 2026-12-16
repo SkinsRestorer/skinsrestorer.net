@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach } from "bun:test";
 import { Effect, Fiber, Result } from "effect";
-import { readTestBody, effectTest } from "@/tests/effect-test";
+import { assertPending, readTestBody, effectTest } from "@/tests/effect-test";
 import { TestClock } from "effect/testing";
 import { runHttpEffect } from "./effect-http";
 import {
@@ -54,12 +54,14 @@ function uploadInVirtualTime(
   const calls: { url: string; init: RequestInit | undefined }[] = [];
   const upload = Effect.gen(function* () {
     const fiber = yield* Effect.forkChild(uploadMineSkinFileEffect(options));
-    while (!fiber.pollUnsafe()) {
+    const driveClock = yield* Effect.gen(function* () {
       // Let the pending response arrive on the next real timer turn.
       yield* TestClock.withLive(Effect.sleep(1));
       yield* TestClock.adjust(1000);
-    }
-    return yield* Fiber.join(fiber);
+    }).pipe(Effect.forever, Effect.forkChild);
+    return yield* Fiber.join(fiber).pipe(
+      Effect.ensuring(Fiber.interrupt(driveClock)),
+    );
   }).pipe(
     withFetch({
       fetch: (input, init) => {
@@ -432,7 +434,7 @@ effectTest(
         }).pipe(Effect.result, Effect.forkChild);
         // Small reads time out after 10 seconds. A generating upload does not.
         yield* TestClock.adjust(60_000);
-        assert.equal(upload.pollUnsafe(), undefined);
+        assertPending(upload);
         yield* TestClock.adjust(30_000);
         return yield* Fiber.join(upload);
       }).pipe(
@@ -462,7 +464,7 @@ effectTest(
           variant: "classic",
         }).pipe(Effect.result, Effect.forkChild);
         yield* TestClock.adjust(119_999);
-        assert.equal(upload.pollUnsafe(), undefined);
+        assertPending(upload);
         yield* TestClock.adjust(1);
         return yield* Fiber.join(upload);
       }).pipe(

@@ -7,6 +7,7 @@ import {
 import { Effect, Option, Result, Schema } from "effect";
 import { ThumbsDown, ThumbsUp } from "lucide-react";
 import {
+  type ReactNode,
   type SubmitEvent,
   useEffect,
   useId,
@@ -282,8 +283,7 @@ export function Feedback({
           <div className="flex flex-col gap-1 text-sm text-fd-muted-foreground">
             <p>
               {t.rich("feedback.cannotReplyAskDiscord", {
-                // oxlint-disable-next-line jsx-a11y/anchor-has-content, jsx-a11y/control-has-associated-label -- t.rich fills in the link text.
-                discord: <a className={linkClassName} href="/discord" />,
+                discord: renderDiscord,
               })}
             </p>
             <p>
@@ -302,3 +302,9 @@ export function Feedback({
     </Collapsible>
   );
 }
+
+const renderDiscord = (children: ReactNode) => (
+  <a className={linkClassName} href="/discord">
+    {children}
+  </a>
+);

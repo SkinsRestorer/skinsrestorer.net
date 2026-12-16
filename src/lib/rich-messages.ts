@@ -21,7 +21,13 @@ export const richMessages = {
 
 export type RichMessageKey = keyof typeof richMessages;
 
-/** Exactly one value for each tag and placeholder of the message. */
-export type RichMessageValues<K extends RichMessageKey> = Readonly<
-  Record<(typeof richMessages)[K][number], ReactNode>
->;
+export type RichWrapper = (children: ReactNode) => ReactNode;
+
+type Placeholder = "name" | "time" | "command" | "code";
+
+/** Call tag renderers with translated children. Insert placeholders unchanged. */
+export type RichMessageValues<K extends RichMessageKey> = {
+  readonly [P in (typeof richMessages)[K][number]]: P extends Placeholder
+    ? ReactNode
+    : RichWrapper;
+};

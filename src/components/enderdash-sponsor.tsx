@@ -1,4 +1,5 @@
 import { useT } from "@/lib/i18n-react";
+import type { ReactNode } from "react";
 import { Image } from "@/components/image";
 import { cn } from "@/lib/utils";
 
@@ -39,16 +40,23 @@ export function EnderDashSponsor({
       />
       <p>
         {t.rich("common.sponsoredByEnderDash", {
-          link: (
-            // oxlint-disable-next-line jsx-a11y/anchor-has-content, jsx-a11y/control-has-associated-label -- t.rich fills in the link text.
-            <a
-              href={href}
-              rel="sponsored"
-              className="font-medium text-foreground underline underline-offset-4"
-            />
-          ),
+          link: renderLink(href),
         })}
       </p>
     </aside>
   );
+}
+
+function renderLink(href: string) {
+  return function sponsoredLink(children: ReactNode) {
+    return (
+      <a
+        href={href}
+        rel="sponsored"
+        className="font-medium text-foreground underline underline-offset-4"
+      >
+        {children}
+      </a>
+    );
+  };
 }

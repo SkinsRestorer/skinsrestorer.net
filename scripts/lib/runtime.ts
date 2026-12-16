@@ -197,32 +197,42 @@ export const failExitCode = Effect.sync(() => {
  * immediately. The exit code reports the first signal once the program's
  * finalizers have finished.
  */
-const runToolMain = Runtime.makeRunMain(({ fiber }) => {
+function runToolMain<E>(program: Effect.Effect<void, E>) {
   let received: InterruptSignal | undefined;
-  const handlers = interruptSignals.map((signal) => {
-    const handler = () => {
-      if (received) {
-        for (const remove of handlers) remove();
-        process.kill(process.pid, signal);
-        return;
-      }
-      received = signal;
-      fiber.interruptUnsafe();
+  const handlers: (() => void)[] = [];
+  const interrupted = Effect.callback<never>((resume) => {
+    const subscribe = (signal: InterruptSignal) => {
+      const handler = () => {
+        if (received) {
+          for (const remove of handlers) remove();
+          process.kill(process.pid, signal);
+          return;
+        }
+        received = signal;
+        resume(Effect.interrupt);
+      };
+      process.on(signal, handler);
+      handlers.push(() => {
+        process.off(signal, handler);
+      });
     };
-    process.on(signal, handler);
-    return () => {
-      process.off(signal, handler);
-    };
+    for (const signal of interruptSignals) subscribe(signal);
   });
-  fiber.addObserver((exit) => {
-    for (const remove of handlers) remove();
-    if (Exit.isSuccess(exit)) return;
-    process.exitCode =
-      received && Cause.hasInterruptsOnly(exit.cause)
-        ? signalExitCodes[received]
-        : 1;
+  const start = Runtime.makeRunMain(({ fiber }) => {
+    fiber.addObserver((exit) => {
+      for (const remove of handlers) remove();
+      if (Exit.isSuccess(exit)) return;
+      process.exitCode =
+        received && Cause.hasInterruptsOnly(exit.cause)
+          ? signalExitCodes[received]
+          : 1;
+    });
   });
-});
+  const main = program.pipe(Effect.raceFirst(interrupted));
+  start(main, {
+    disableErrorReporting: true,
+  });
+}
 
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -250,6 +260,5 @@ export function runTool<A, E>(
       ),
       Effect.provide([toolFilesLayer, httpClientLayer, Digest.layerWebCrypto]),
     ),
-    { disableErrorReporting: true },
   );
 }
