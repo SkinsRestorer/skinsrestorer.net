@@ -1,10 +1,16 @@
 import type { SortedResult } from "fumadocs-core/search";
 import type { SearchClient } from "fumadocs-core/search/client";
 import { staticClient } from "fumadocs-core/search/client/orama-static";
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { create, type Language } from "zbsearch";
 import { runHttpEffect } from "./effect-http";
 import { isLocale, type Locale } from "./i18n";
+
+const TaggedFailure = Schema.TaggedError;
+class DocsSearchError extends TaggedFailure<
+  DocsSearchError,
+  { readonly brand: unique symbol }
+>()("DocsSearchError", { message: Schema.String, cause: Schema.Unknown }) {}
 
 export const searchLanguages: Record<Locale, Language> = {
   en: "english",
@@ -102,6 +108,7 @@ export function createDocsSearchClient(
     });
   let client = connect(from);
   let attempt = 0;
+  let loaded = false;
   /**
    * Fumadocs caches the database promise per URL, including a failed
    * download. After a failure, the next search loads from a new URL, so
@@ -109,7 +116,7 @@ export function createDocsSearchClient(
    */
   const reconnect = (failed: SearchClient) =>
     Effect.sync(() => {
-      if (client !== failed) return;
+      if (loaded || client !== failed) return;
       attempt += 1;
       client = connect(
         `${from}${from.includes("?") ? "&" : "?"}retry=${attempt}`,
@@ -117,9 +124,18 @@ export function createDocsSearchClient(
     });
   const search = Effect.fn("DocsSearch.search")(function* (query: string) {
     const current = client;
-    const results = yield* Effect.promise(() =>
-      Promise.resolve(current.search(query)),
-    ).pipe(Effect.onError(() => reconnect(current)));
+    const results = yield* Effect.tryPromise({
+      try: () => Promise.resolve(current.search(query)),
+      catch: (cause) =>
+        DocsSearchError.make({
+          cause,
+          message:
+            cause instanceof Error ? cause.message : "Docs search failed",
+        }),
+    }).pipe(Effect.tapError(() => reconnect(current)));
+    // A successful query proves the cached database promise has resolved.
+    // Later query errors cannot be fixed by downloading that database again.
+    if (client === current) loaded = true;
     return rankDocsResults(results, query);
   });
   return {

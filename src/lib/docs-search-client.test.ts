@@ -96,7 +96,10 @@ effectTest("search loads the database again after a failed download", () =>
     );
     const client = createDocsSearchClient("en", from);
     yield* Effect.promise(() =>
-      assert.rejects(() => search(client, "install")),
+      assert.rejects(
+        () => search(client, "install"),
+        /failed to fetch exported search indexes/u,
+      ),
     );
     const results = yield* Effect.promise(() => search(client, "install"));
     assert.ok(results.some((result) => result.url === "/docs/installation"));
