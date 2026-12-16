@@ -82,6 +82,7 @@ import {
 import { useLocale, useT } from "@/lib/i18n-react";
 import { cn, findOption } from "@/lib/utils";
 import { DraftRecovery } from "./draft-recovery";
+import { StudioChunkBoundary } from "./studio-chunk-boundary";
 import { loadSkinView } from "./load-skin-view";
 import { SelectedSkinView } from "./selected-skin-view";
 import { StudioCommandOptions } from "./studio-command-options";
@@ -99,18 +100,27 @@ import { useStudioUrlImports } from "./use-studio-url-imports";
 
 // The editor brings in three.js. Load it after hydration so the upload
 // form works sooner.
-const StudioEditor = lazy(() => import("./studio-editor"));
+const loadEditor = () => import("./studio-editor");
+const StudioEditor = lazy(loadEditor);
 
 /**
- * Fetch the 3D view once the page is idle, so it is ready when someone
+ * Fetch the 3D view and editor once the page is idle, so it is ready when someone
  * picks a skin without competing with the first render. A failed prefetch
  * is retried when the view renders.
  */
-function usePrefetchSkinView() {
+function usePrefetchStudio() {
   const load = useLatestEffect();
   useEffect(() => {
-    const prefetch = abortable(loadSkinView).pipe(
-      Effect.catch(() => Effect.logDebug("Skin studio failed")),
+    const prefetch = Effect.all(
+      [
+        abortable(loadSkinView).pipe(
+          Effect.catch(() => Effect.logDebug("Skin preview preload failed")),
+        ),
+        abortable(loadEditor).pipe(
+          Effect.catch(() => Effect.logDebug("Editor preload failed")),
+        ),
+      ],
+      { concurrency: 2, discard: true },
     );
     if (typeof globalThis.requestIdleCallback === "function") {
       const id = globalThis.requestIdleCallback(
@@ -217,15 +227,17 @@ const StudioEditorPane = memo(function StudioEditorPane(props: {
   onExit: () => void;
 }) {
   return (
-    <Suspense fallback={<Skeleton className="h-[480px]" />}>
-      <StudioEditor
-        store={props.store}
-        session={props.session}
-        isNew={props.isNew}
-        onSaved={props.onSaved}
-        onExit={props.onExit}
-      />
-    </Suspense>
+    <StudioChunkBoundary onExit={props.onExit}>
+      <Suspense fallback={<Skeleton className="h-[480px]" />}>
+        <StudioEditor
+          store={props.store}
+          session={props.session}
+          isNew={props.isNew}
+          onSaved={props.onSaved}
+          onExit={props.onExit}
+        />
+      </Suspense>
+    </StudioChunkBoundary>
   );
 });
 
@@ -250,7 +262,7 @@ export function SkinStudio(props: {
   const { store, state } = selection;
   const library = useSkinLibrary();
   const editor = useEditorSession();
-  usePrefetchSkinView();
+  usePrefetchStudio();
   const [drawer, setDrawer] = useState(false);
   const [textureDialog, setTextureDialog] = useState(false);
   const [dragging, setDragging] = useState(false);

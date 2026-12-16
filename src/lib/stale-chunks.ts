@@ -38,7 +38,7 @@ interface StaleChunkEnvironment {
 export function createStaleChunkHandler(environment: StaleChunkEnvironment) {
   let reloadOnNavigate = false;
   return {
-    onPreloadError(event: Pick<Event, "preventDefault">) {
+    onPreloadError() {
       if (!environment.isNavigating()) {
         reloadOnNavigate = true;
         return;
@@ -53,7 +53,8 @@ export function createStaleChunkHandler(environment: StaleChunkEnvironment) {
       });
       // Without storage there is no loop guard, so let the error surface.
       if (Result.isFailure(reload) || !reload.success) return;
-      event.preventDefault();
+      // A canceled Vite event resolves to undefined. The router would then
+      // dereference a missing module before the browser finishes reloading.
       environment.reload();
     },
     /** The router has already moved the browser URL to the destination. */
@@ -88,8 +89,8 @@ const handler = createStaleChunkHandler({
 });
 
 if (typeof window !== "undefined") {
-  globalThis.addEventListener("vite:preloadError", (event) => {
-    handler.onPreloadError(event);
+  globalThis.addEventListener("vite:preloadError", () => {
+    handler.onPreloadError();
   });
 }
 

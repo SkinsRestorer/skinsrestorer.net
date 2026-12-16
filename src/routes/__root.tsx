@@ -6,6 +6,7 @@ import {
   HeadContent,
   Outlet,
   Scripts,
+  useHydrated,
   useRouter,
   useRouterState,
   isNotFound,
@@ -102,6 +103,8 @@ const localeOptions = locales.map((code) => ({
 }));
 
 function RootDocument({ children }: { children: React.ReactNode }) {
+  // Let React claim the original text nodes before browser translation replaces them.
+  const hydrated = useHydrated();
   // Select only the locale. Search changes, such as opening the Studio
   // gallery, would otherwise re-render the whole document. The URL changes
   // before its catalog loads, so keep the shown language until then.
@@ -150,6 +153,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         />
       </head>
       <body
+        translate={hydrated ? undefined : "no"}
         className="flex size-full min-h-svh flex-col font-sans antialiased"
         suppressHydrationWarning
       >

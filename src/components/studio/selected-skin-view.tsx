@@ -21,6 +21,7 @@ import { flash, writeClipboardText } from "@/lib/clipboard";
 import { useLatestEffect } from "@/lib/hooks/use-latest-effect";
 import { useT } from "@/lib/i18n-react";
 import { selectionEditable, type SelectedSkin } from "@/lib/skin-selection";
+import { StudioChunkBoundary } from "./studio-chunk-boundary";
 import { loadSkinView } from "./load-skin-view";
 import { SkinThumbnail } from "./skin-thumbnail";
 
@@ -94,26 +95,28 @@ export function SelectedSkinView(props: {
           </AlertDescription>
         </Alert>
       ) : (
-        <Suspense fallback={<Skeleton className="h-[300px] sm:h-[360px]" />}>
-          <SkinView
-            className="studio-start"
-            skinUrl={props.previewUrl}
-            capeUrl={props.capeUrl}
-            variant={props.variant}
-            label={t("studio.name3dViewDragUseArrowKeys", {
-              name: selection.name,
-            })}
-            fallback={
-              selection.status === "ready" && (
-                <SkinThumbnail
-                  png={selection.file}
-                  variant={props.variant}
-                  className="h-40 w-20"
-                />
-              )
-            }
-          />
-        </Suspense>
+        <StudioChunkBoundary>
+          <Suspense fallback={<Skeleton className="h-[300px] sm:h-[360px]" />}>
+            <SkinView
+              className="studio-start"
+              skinUrl={props.previewUrl}
+              capeUrl={props.capeUrl}
+              variant={props.variant}
+              label={t("studio.name3dViewDragUseArrowKeys", {
+                name: selection.name,
+              })}
+              fallback={
+                selection.status === "ready" && (
+                  <SkinThumbnail
+                    png={selection.file}
+                    variant={props.variant}
+                    className="h-40 w-20"
+                  />
+                )
+              }
+            />
+          </Suspense>
+        </StudioChunkBoundary>
       )}
       <div className="flex flex-wrap justify-center gap-2">
         <Button

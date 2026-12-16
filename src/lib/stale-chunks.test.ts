@@ -4,7 +4,7 @@ import { createStaleChunkHandler, isPageLoading } from "./stale-chunks";
 
 function setup(navigating: boolean) {
   const stored = new Map<string, string>();
-  const state = { navigating, reloads: 0, prevented: 0, now: 1_000_000 };
+  const state = { navigating, reloads: 0, now: 1_000_000 };
   const handler = createStaleChunkHandler({
     isNavigating: () => state.navigating,
     reload: () => {
@@ -18,49 +18,40 @@ function setup(navigating: boolean) {
     }),
     now: () => state.now,
   });
-  const event = {
-    preventDefault: () => {
-      state.prevented += 1;
-    },
-  };
-  return { handler, state, event, stored };
+  return { handler, state, stored };
 }
 
 test("a chunk that fails during a navigation reloads at once", () => {
-  const { handler, state, event } = setup(true);
-  handler.onPreloadError(event);
+  const { handler, state } = setup(true);
+  handler.onPreloadError();
   assert.equal(state.reloads, 1);
-  assert.equal(state.prevented, 1);
   // A second failure within the guard window shows the error instead.
-  handler.onPreloadError(event);
+  handler.onPreloadError();
   assert.equal(state.reloads, 1);
 });
 
 test("a navigation reloads again once the guard window has passed", () => {
-  const { handler, state, event } = setup(true);
-  handler.onPreloadError(event);
+  const { handler, state } = setup(true);
+  handler.onPreloadError();
   state.now += 59_999;
-  handler.onPreloadError(event);
+  handler.onPreloadError();
   assert.equal(state.reloads, 1);
   state.now += 1;
-  handler.onPreloadError(event);
+  handler.onPreloadError();
   assert.equal(state.reloads, 2);
-  assert.equal(state.prevented, 2);
 });
 
 test("an unreadable reload time does not block a reload", () => {
-  const { handler, state, event, stored } = setup(true);
+  const { handler, state, stored } = setup(true);
   stored.set("skinsrestorer:stale-chunk-reload", "not a time");
-  handler.onPreloadError(event);
+  handler.onPreloadError();
   assert.equal(state.reloads, 1);
 });
 
 test("a failed hover preload waits for the next page change", () => {
-  const { handler, state, event } = setup(false);
-  handler.onPreloadError(event);
+  const { handler, state } = setup(false);
+  handler.onPreloadError();
   assert.equal(state.reloads, 0);
-  // The importer gets the real error, not a module that resolves to nothing.
-  assert.equal(state.prevented, 0);
   // Jumping to a fragment on the same page loads nothing new.
   handler.onBeforeNavigate({ pathChanged: false });
   assert.equal(state.reloads, 0);
