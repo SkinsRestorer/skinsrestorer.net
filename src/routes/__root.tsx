@@ -1,4 +1,4 @@
-import { lazy, useMemo } from "react";
+import { lazy, useMemo, useState } from "react";
 import "@fontsource-variable/geist";
 import "@fontsource-variable/geist-mono";
 import {
@@ -6,7 +6,6 @@ import {
   HeadContent,
   Outlet,
   Scripts,
-  useHydrated,
   useRouter,
   useRouterState,
   isNotFound,
@@ -43,6 +42,7 @@ import { getSiteRedirect } from "@/lib/site-redirects";
 import { preparePage } from "@/lib/route-guards";
 import { analytics } from "@/lib/analytics";
 import { trackOutboundLinks } from "@/lib/outbound-links";
+import { PageHydrationContext } from "@/hooks/use-page-hydration";
 import { guardTranslatedDom } from "@/lib/translated-dom";
 import appCss from "../style.css?url";
 import geistLatin from "@fontsource-variable/geist/files/geist-latin-wght-normal.woff2?url";
@@ -103,8 +103,7 @@ const localeOptions = locales.map((code) => ({
 }));
 
 function RootDocument({ children }: { children: React.ReactNode }) {
-  // Let React claim the original text nodes before browser translation replaces them.
-  const hydrated = useHydrated();
+  const [pageReady, setPageReady] = useState(false);
   // Select only the locale. Search changes, such as opening the Studio
   // gallery, would otherwise re-render the whole document. The URL changes
   // before its catalog loads, so keep the shown language until then.
@@ -153,7 +152,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         />
       </head>
       <body
-        translate={hydrated ? undefined : "no"}
+        translate={pageReady ? undefined : "no"}
         className="flex size-full min-h-svh flex-col font-sans antialiased"
         suppressHydrationWarning
       >
@@ -165,7 +164,9 @@ function RootDocument({ children }: { children: React.ReactNode }) {
           >
             {/* First in the Tab order, so keyboard users reach the choice first. */}
             <CookieConsentBanner />
-            {children}
+            <PageHydrationContext value={setPageReady}>
+              {children}
+            </PageHydrationContext>
             {/* Top toasts start below the 56 px site header. */}
             <Toaster
               richColors

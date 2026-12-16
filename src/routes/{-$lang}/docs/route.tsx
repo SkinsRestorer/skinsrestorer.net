@@ -8,6 +8,7 @@ import { useEffect, useMemo } from "react";
 import { LegalNav } from "@/components/site-footer";
 import type { SerializedDocsTree } from "@/lib/docs-tree";
 import { runHttpEffect } from "@/lib/effect-http";
+import { usePageHydration } from "@/hooks/use-page-hydration";
 import { getBaseOptions } from "@/lib/layout-options";
 import { isLocale, type Locale } from "@/lib/i18n";
 import { useLocale } from "@/lib/i18n-react";
@@ -50,6 +51,7 @@ export const Route = createFileRoute("/{-$lang}/docs")({
 });
 
 function DocsLayoutRoute() {
+  usePageHydration();
   const serialized = Route.useLoaderData();
   // Rebuild the tree only when the loader data changes, so the sidebar keeps
   // its identity across renders.

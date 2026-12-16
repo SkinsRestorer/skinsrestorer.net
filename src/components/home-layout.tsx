@@ -1,6 +1,7 @@
 import { usePathname } from "fumadocs-core/framework";
 import { HomeLayout as FumadocsHomeLayout } from "fumadocs-ui/layouts/home";
 import type { ComponentProps, ReactNode } from "react";
+import { usePageHydration } from "@/hooks/use-page-hydration";
 import { getBaseOptions } from "@/lib/layout-options";
 import { useT } from "@/lib/i18n-react";
 import { useLinkLocale } from "@/hooks/use-link-locale";
@@ -30,6 +31,7 @@ function LayoutContainer({
 const slots = { container: LayoutContainer };
 
 export function HomeLayout({ children }: { children: ReactNode }) {
+  usePageHydration();
   const t = useT();
   // Fumadocs' framework provider supplies the router's pathname.
   const pathname = usePathname();
