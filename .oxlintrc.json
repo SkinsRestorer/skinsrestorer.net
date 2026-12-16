@@ -52,6 +52,7 @@
     }
   },
   "rules": {
+    "promise/prefer-catch": "error",
     "unicorn/no-process-exit": "error",
     "promise/no-multiple-resolved": "error",
     "promise/no-nesting": "error",
