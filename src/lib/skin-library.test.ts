@@ -35,7 +35,12 @@ import {
   type SkinContent,
 } from "./skin-library";
 import type { SkinVariant } from "./skin";
-import { blockedIndexedDb, memoryStorage, mockFetch } from "@/test/fakes";
+import {
+  failedRequest,
+  blockedIndexedDb,
+  memoryStorage,
+  mockFetch,
+} from "@/test/fakes";
 import { legacyDraftJson } from "@/test/skins";
 import { readTestBody, effectTest } from "@/tests/effect-test";
 import { toJson } from "@/test/json";
@@ -788,7 +793,7 @@ effectTest(
 
 effectTest("library work makes no network requests", () =>
   Effect.gen(function* () {
-    const server = mockFetch(() => Promise.reject(new Error("offline")));
+    const server = mockFetch(() => failedRequest(new Error("offline")));
     yield* Effect.gen(function* () {
       const { tab } = browser();
       const client = yield* tab();

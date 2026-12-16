@@ -1,3 +1,4 @@
+import { failedRequest } from "@/test/fakes";
 import assert from "node:assert/strict";
 import {
   createDocsSearchClient,
@@ -75,7 +76,7 @@ const staticDocsMetadataPath = Effect.fn("staticDocsMetadataPath")(function* (
       globalThis.fetch = Object.assign(
         (input: string | URL | Request) => {
           captured = input instanceof Request ? input.url : String(input);
-          return Promise.reject(stop);
+          return failedRequest(stop);
         },
         { preconnect: saved.fetch.preconnect },
       );
@@ -93,7 +94,7 @@ const staticDocsMetadataPath = Effect.fn("staticDocsMetadataPath")(function* (
             context: {},
             serverFnMeta: { id: docsMetadataFunctionId },
             next: () =>
-              Promise.reject(new Error("Static middleware skipped the cache")),
+              failedRequest(new Error("Static middleware skipped the cache")),
           },
         ]);
         return Promise.resolve(result);

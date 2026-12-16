@@ -10,7 +10,13 @@ import {
   type MineSkinUploadOptions,
   uploadMineSkinFileEffect,
 } from "./mineskin";
-import { fakeFetchLayer, mockFetch, never, withFetch } from "@/test/fakes";
+import {
+  failedRequest,
+  fakeFetchLayer,
+  mockFetch,
+  never,
+  withFetch,
+} from "@/test/fakes";
 
 const uploadMineSkinFile = (options: MineSkinUploadOptions) =>
   runHttpEffect(uploadMineSkinFileEffect(options));
@@ -504,7 +510,7 @@ effectTest(
           ),
         () =>
           Promise.resolve(Response.json({ success: false }, { status: 503 })),
-        () => Promise.reject(new TypeError("Network down")),
+        () => failedRequest(new TypeError("Network down")),
         () =>
           Promise.resolve(Response.json({ success: false }, { status: 429 })),
         () =>

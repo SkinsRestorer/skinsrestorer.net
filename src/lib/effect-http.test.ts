@@ -436,3 +436,36 @@ effectTest(
       assert.equal(started, false);
     }),
 );
+
+effectTest(
+  "an in-flight abort preserves a non-error reason and waits for cleanup",
+  () => {
+    const controller = new AbortController();
+    return Effect.gen(function* () {
+      const started = yield* Latch.make();
+      const reason = { navigation: "left page" };
+      let cleaned = false;
+      const pending = runHttpEffect(
+        started.open.pipe(
+          Effect.andThen(Effect.never),
+          Effect.ensuring(
+            Effect.yieldNow.pipe(
+              Effect.andThen(
+                Effect.sync(() => {
+                  cleaned = true;
+                }),
+              ),
+            ),
+          ),
+        ),
+        controller.signal,
+      );
+      yield* started.await;
+      controller.abort(reason);
+      yield* Effect.promise(() =>
+        assert.rejects(pending, (error) => error === reason),
+      );
+      assert.equal(cleaned, true);
+    });
+  },
+);

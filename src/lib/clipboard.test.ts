@@ -1,3 +1,4 @@
+import { failedRequest } from "@/test/fakes";
 import assert from "node:assert/strict";
 import { Effect, Fiber } from "effect";
 import { TestClock } from "effect/testing";
@@ -80,7 +81,7 @@ effectTest("a rejected clipboard write reuses the downloaded text", () =>
         loads++;
         return "guide";
       }),
-      () => Promise.reject(new Error("Blob writes unavailable")),
+      () => failedRequest(new Error("Blob writes unavailable")),
       (text) =>
         Effect.sync(() => {
           copies.push(text);
@@ -96,7 +97,7 @@ effectTest("a rejected write cannot mask a download failure", () =>
     const failure = "offline" as const;
     const result = yield* writePendingText(
       Effect.fail(failure),
-      () => Promise.reject(new Error("denied")),
+      () => failedRequest(new Error("denied")),
       () => assert.fail("No content to copy"),
     ).pipe(Effect.flip);
     assert.equal(result, failure);

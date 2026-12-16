@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import { Effect } from "effect";
 import { effectTest } from "@/tests/effect-test";
 import { TestClock } from "effect/testing";
-import { fakeFetchLayer, type HttpFetch, withFetch } from "@/test/fakes";
+import {
+  failedRequest,
+  fakeFetchLayer,
+  type HttpFetch,
+  withFetch,
+} from "@/test/fakes";
 import {
   cacheLatestRelease,
   latestReleaseEffect,
@@ -33,7 +38,7 @@ effectTest(
         ),
       );
       assert.equal(unavailable, null);
-      const offline = yield* run(() => Promise.reject(new Error("offline")));
+      const offline = yield* run(() => failedRequest(new Error("offline")));
       assert.equal(offline, null);
     }),
   { layer: fakeFetchLayer },
@@ -140,8 +145,8 @@ effectTest(
     Effect.gen(function* () {
       const caches: SharedCache[] = [
         {
-          match: () => Promise.reject(new Error("cache offline")),
-          put: () => Promise.reject(new Error("cache offline")),
+          match: () => failedRequest(new Error("cache offline")),
+          put: () => failedRequest(new Error("cache offline")),
         },
         {
           // A corrupt entry must not reach the page.

@@ -1,14 +1,6 @@
 import { type MessageKey, messageFields } from "./messages";
 import { messageKeySchema, messageValuesSchema } from "./messages/schema";
-import {
-  Cause,
-  Effect,
-  Exit,
-  Layer,
-  ManagedRuntime,
-  Schema,
-  Scope,
-} from "effect";
+import { Effect, Exit, Layer, ManagedRuntime, Schema, Scope } from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -266,6 +258,29 @@ export const httpClientLayer = fetchClientLayer(
 /** One runtime for every HTTP read that leaves Effect through a Promise. */
 const httpRuntime = ManagedRuntime.make(httpClientLayer);
 
+// The DOM accepts any abort reason. Omitted reasons become an AbortError.
+type AbortReason = object | string | number | boolean | symbol | bigint | null;
+
+/** Fail when the caller aborts, preserving the original exception or value. */
+export const waitForAbort = (signal: AbortSignal) =>
+  Effect.callback<never, AbortReason>((resume) => {
+    const abort = () => {
+      const reason: unknown = signal.reason;
+      resume(
+        Effect.fail(
+          reason === undefined
+            ? new DOMException("Aborted", "AbortError")
+            : reason,
+        ),
+      );
+    };
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+    return Effect.sync(() => {
+      signal.removeEventListener("abort", abort);
+    });
+  });
+
 /**
  * Promise interop belongs to framework, browser, and command entry points.
  * An aborted read rejects with the signal's original reason after cleanup.
@@ -275,20 +290,9 @@ export function runHttpEffect<A, E>(
   signal?: AbortSignal,
 ): Promise<A> {
   if (!signal) return httpRuntime.runPromise(program);
-  const result = Promise.withResolvers<A>();
-  if (signal.aborted) {
-    result.reject(signal.reason);
-    return result.promise;
-  }
-  httpRuntime.runCallback(program, {
-    signal,
-    onExit(exit) {
-      if (Exit.isSuccess(exit)) result.resolve(exit.value);
-      else
-        result.reject(
-          signal.aborted ? signal.reason : Cause.squash(exit.cause),
-        );
-    },
-  });
-  return result.promise;
+  const aborted = waitForAbort(signal);
+  // Wait for the losing fiber's finalizers before returning the original abort reason.
+  return httpRuntime.runPromise(
+    signal.aborted ? aborted : Effect.raceFirst(aborted, program),
+  );
 }

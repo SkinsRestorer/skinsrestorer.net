@@ -1,4 +1,11 @@
-import { Cause, type Duration, Effect, Fiber, Result, Schema } from "effect";
+import {
+  Deferred,
+  type Duration,
+  Effect,
+  Fiber,
+  FiberSet,
+  Schema,
+} from "effect";
 
 /** The browser refused a clipboard write. */
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
@@ -22,12 +29,6 @@ export const writeClipboardText = (text: string) =>
 const writeBlob = (blob: Promise<Blob>) =>
   navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
 
-const observeWrite = (pending: Promise<unknown>) =>
-  Effect.tryPromise({
-    try: () => pending,
-    catch: (cause) => ClipboardError.make({ cause }),
-  });
-
 /** Download once, even if the browser only accepts a plain text write. */
 export const writePendingText = Effect.fn("Clipboard.writePendingText")(
   function* <E, R>(
@@ -35,30 +36,30 @@ export const writePendingText = Effect.fn("Clipboard.writePendingText")(
     write = writeBlob,
     fallback = writeClipboardText,
   ) {
-    const blob = Promise.withResolvers<Blob>();
-    const pending = Result.try(() => write(blob.promise));
-    if (Result.isFailure(pending))
-      return yield* load.pipe(Effect.flatMap(fallback));
+    const contents = yield* Deferred.make<Blob, E>();
+    const forBrowser = yield* FiberSet.makeRuntimePromise();
+    const blob = contents.pipe(Deferred.await, forBrowser);
 
-    // Observe both outcomes immediately. The browser may reject the write
-    // before it reads the Blob, even if the download also fails.
+    // Observe both outcomes immediately, even when write throws synchronously.
     const writing = yield* Effect.forkChild(
-      Effect.all([observeWrite(blob.promise), observeWrite(pending.success)], {
-        concurrency: "unbounded",
-        discard: true,
-      }),
+      Effect.forEach(
+        [() => blob, () => write(blob)],
+        (start: () => Promise<unknown>) =>
+          Effect.tryPromise({
+            try: start,
+            catch: (cause) => ClipboardError.make({ cause }),
+          }),
+        { concurrency: "unbounded", discard: true },
+      ),
       { startImmediately: true },
     );
     const text = yield* load.pipe(
-      Effect.onError((cause) =>
-        Effect.sync(() => {
-          blob.reject(Cause.squash(cause));
-        }),
-      ),
+      Effect.onError((cause) => Deferred.failCause(contents, cause)),
     );
-    blob.resolve(new Blob([text], { type: "text/plain" }));
+    yield* Deferred.succeed(contents, new Blob([text], { type: "text/plain" }));
     return yield* Fiber.join(writing).pipe(Effect.catch(() => fallback(text)));
   },
+  Effect.scoped,
 );
 
 /** Show a confirmation, then hide it after `duration`. */

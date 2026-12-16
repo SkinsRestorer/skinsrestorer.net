@@ -3,10 +3,13 @@
  * reaches the app bundle.
  */
 import { IDBFactory } from "fake-indexeddb";
-import { fetchClientLayer } from "@/lib/effect-http";
+import { fetchClientLayer, waitForAbort } from "@/lib/effect-http";
 import type { KeyValueStorage } from "@/lib/skin-draft";
 import { Context, Effect, Layer, Record as Rec } from "effect";
 import { toPromise } from "@/tests/effect-test";
+
+/** Return a failed Effect through a Promise-only test double. */
+export const failedRequest = (error: Error) => toPromise(Effect.fail(error));
 
 /** A request or step that never settles. */
 export const never = () => toPromise(Effect.never);
@@ -19,16 +22,16 @@ export const untilAborted = (
   signal: AbortSignal | null | undefined,
   onAbort?: () => void,
 ) => {
-  const request = Promise.withResolvers<never>();
-  signal?.addEventListener(
-    "abort",
-    () => {
-      onAbort?.();
-      request.reject(signal.reason);
-    },
-    { once: true },
+  if (!signal) return never();
+  return toPromise(
+    waitForAbort(signal).pipe(
+      Effect.tapError(() =>
+        Effect.sync(() => {
+          onAbort?.();
+        }),
+      ),
+    ),
   );
-  return request.promise;
 };
 
 /**
@@ -122,7 +125,7 @@ class FakeFetch extends Context.Service<
 >()("skinsrestorer.net/test/fakes/FakeFetch") {}
 
 const noFetch: HttpFetch = () =>
-  Promise.reject(new Error("Wrap the program in withFetch to send requests."));
+  failedRequest(new Error("Wrap the program in withFetch to send requests."));
 
 /**
  * The app's `HttpClient` over a fake transport. Pass it as the `layer` option
