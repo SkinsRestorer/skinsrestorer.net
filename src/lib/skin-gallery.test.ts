@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Effect, Exit, Fiber, Latch, Result } from "effect";
+import { Effect, Exit, Fiber, FiberSet, Latch, Result } from "effect";
 import {
   fakeFetchLayer,
   type HttpFetch,
@@ -193,6 +193,7 @@ effectTest(
   () =>
     Effect.gen(function* () {
       const started = yield* Latch.make();
+      const submit = yield* FiberSet.makeRuntime();
       let aborted = false;
       const pending = yield* Effect.forkChild(
         load((_url, init) => {
@@ -201,7 +202,7 @@ effectTest(
           const request = untilAborted(signal, () => {
             aborted = true;
           });
-          started.openUnsafe();
+          submit(started.open);
           return request;
         }),
         { startImmediately: true },

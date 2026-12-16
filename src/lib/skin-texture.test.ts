@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Effect, Exit, Fiber, Latch, Result } from "effect";
+import { Effect, Exit, Fiber, FiberSet, Latch, Result } from "effect";
 import type { HttpClient } from "effect/http";
 import { fakeFetchLayer, type HttpFetch, never, withFetch } from "@/test/fakes";
 import { readTestBody, toPromise, effectTest } from "@/tests/effect-test";
@@ -111,12 +111,13 @@ effectTest(
     Effect.gen(function* () {
       let signal: AbortSignal | null | undefined;
       const ready = yield* Latch.make();
+      const submit = yield* FiberSet.makeRuntime();
       const pending = yield* Effect.forkChild(
         loadTextureEffect(hash).pipe(
           withFetch({
             fetch: (_url, init) => {
               signal = init?.signal;
-              ready.openUnsafe();
+              submit(ready.open);
               return never();
             },
           }),
@@ -189,10 +190,12 @@ effectTest(
       while (release.length < 6) yield* nextTask;
       yield* Effect.sleep(10);
       assert.equal(peak, 6);
-      // oxlint-disable-next-line eslint/no-unmodified-loop-condition -- the released loads decrement `active` between iterations.
-      while (release.length > 0 || active > 0) {
-        for (const gate of release.splice(0)) gate.openUnsafe();
-        yield* nextTask;
+      // A slot can be idle before the next queued request starts.
+      for (let index = 0; index < 10; index++) {
+        while (release.length <= index) yield* nextTask;
+        const gate = release[index];
+        assert.ok(gate);
+        yield* gate.open;
       }
       const exits = yield* Fiber.join(pending);
       assert.ok(exits.every((exit) => Exit.isSuccess(exit)));

@@ -56,20 +56,28 @@ function manualPreview() {
     events: PreviewEvents;
     signal: AbortSignal;
   }[] = [];
-  const waiting: Latch.Latch[] = [];
+  const waiting = new Set<() => void>();
   return {
     pending,
     preview: (file: File, events: PreviewEvents) =>
       Effect.callback<never>((_resume, signal) => {
         pending.push({ file, events, signal });
-        for (const wake of waiting.splice(0)) wake.openUnsafe();
+        for (const wake of waiting) wake();
+        waiting.clear();
       }),
     next: (count = 1) =>
       Effect.gen(function* () {
         while (pending.length < count) {
-          const wake = yield* Latch.make();
-          waiting.push(wake);
-          yield* wake.await;
+          yield* Effect.callback<undefined>((resume) => {
+            const wake = () => {
+              resume(Effect.undefined);
+            };
+            if (pending.length >= count) wake();
+            else waiting.add(wake);
+            return Effect.sync(() => {
+              waiting.delete(wake);
+            });
+          });
         }
       }),
   };

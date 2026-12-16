@@ -1,4 +1,4 @@
-import { Clock, Effect, Option, Schema, SynchronizedRef } from "effect";
+import { Clock, Effect, Schema } from "effect";
 import { type HttpClient, HttpClientRequest } from "effect/http";
 import { readHttpJson } from "./effect-http";
 import { type SharedCache, workerCache } from "./worker-cache";
@@ -112,27 +112,28 @@ export const sharedLatestReleaseEffect = (
  * Concurrent reads share one request. The cache starts with the first read.
  */
 export const cacheLatestRelease = (cache: () => SharedCache | undefined) => {
-  const cached = SynchronizedRef.makeUnsafe(
-    Option.none<Effect.Effect<SharedRelease, never, HttpClient.HttpClient>>(),
+  let shared:
+    | Effect.Effect<SharedRelease, never, HttpClient.HttpClient>
+    | undefined;
+  const allocate = Effect.cachedWithTTL(
+    Effect.suspend(() => sharedLatestReleaseEffect(cache())),
+    (exit) =>
+      Math.max(
+        0,
+        RELEASE_TTL_SECONDS * 1000 -
+          (exit._tag === "Success" ? exit.value.ageMs : 0),
+      ),
   );
-  return SynchronizedRef.modifyEffect(cached, (current) =>
-    Option.match(current, {
-      onSome: (read) => Effect.succeed([read, current] as const),
-      onNone: () =>
-        Effect.cachedWithTTL(
-          Effect.suspend(() => sharedLatestReleaseEffect(cache())),
-          (exit) =>
-            Math.max(
-              0,
-              RELEASE_TTL_SECONDS * 1000 -
-                (exit._tag === "Success" ? exit.value.ageMs : 0),
-            ),
-        ).pipe(Effect.map((read) => [read, Option.some(read)] as const)),
-    }),
-  ).pipe(
-    Effect.flatten,
-    Effect.map(({ release }) => release),
-  );
+  return Effect.suspend(() => {
+    if (shared) return shared;
+    return allocate.pipe(
+      Effect.flatMap((read) => {
+        // Concurrent first callers must all execute the same cached read.
+        shared ??= read;
+        return shared;
+      }),
+    );
+  }).pipe(Effect.map(({ release }) => release));
 };
 
 /** The latest release, cached for this Worker isolate. */

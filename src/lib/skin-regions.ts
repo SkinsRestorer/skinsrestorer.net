@@ -1,4 +1,4 @@
-import { Record as Rec } from "effect";
+import { pipe, Record as Rec } from "effect";
 import { createTranslator } from "./messages";
 import type { MessageKey, MessageValues } from "@/lib/messages";
 import type { SkinVariant } from "./skin";
@@ -133,10 +133,13 @@ function boxFaces(
 }
 
 function buildLayout(variant: SkinVariant) {
-  const byPart = Rec.map(boxes, (_, part) => ({
-    base: boxFaces(part, "base", variant),
-    outer: boxFaces(part, "outer", variant),
-  }));
+  const byPart = pipe(
+    boxes,
+    Rec.map((_, part) => ({
+      base: boxFaces(part, "base", variant),
+      outer: boxFaces(part, "outer", variant),
+    })),
+  );
   const regions = skinParts.flatMap((part) =>
     Rec.values(byPart[part].base).concat(Rec.values(byPart[part].outer)),
   );

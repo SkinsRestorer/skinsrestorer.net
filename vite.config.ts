@@ -40,9 +40,12 @@ const releaseVersion = Config.String("GITHUB_SHA").pipe(
     Option.match({
       onSome: Effect.succeed,
       onNone: () =>
-        Effect.flatMap(ChildProcessSpawner.ChildProcessSpawner, (spawner) =>
-          spawner.string(ChildProcess.make("git", ["rev-parse", "HEAD"])),
-        ).pipe(Effect.map((sha) => sha.trim())),
+        ChildProcessSpawner.ChildProcessSpawner.pipe(
+          Effect.flatMap((spawner) =>
+            spawner.string(ChildProcess.make("git", ["rev-parse", "HEAD"])),
+          ),
+          Effect.map((sha) => sha.trim()),
+        ),
     }),
   ),
 );
@@ -57,8 +60,10 @@ const posthogUpload = (command: string) =>
           Option.match({
             onNone: () => Effect.succeedNone,
             onSome: (personalApiKey) =>
-              Effect.map(releaseVersion, (version) =>
-                Option.some({ personalApiKey, version }),
+              releaseVersion.pipe(
+                Effect.map((version) =>
+                  Option.some({ personalApiKey, version }),
+                ),
               ),
           }),
         ),

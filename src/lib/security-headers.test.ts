@@ -69,7 +69,7 @@ function directives() {
   );
 }
 
-const headerRules = Effect.map(headersFile, parseHeadersFile);
+const headerRules = headersFile.pipe(Effect.map(parseHeadersFile));
 
 effectTest(
   "prerendered assets receive the same security headers as the worker",

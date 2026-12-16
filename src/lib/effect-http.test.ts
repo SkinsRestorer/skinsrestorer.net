@@ -1,5 +1,14 @@
 import assert from "node:assert/strict";
-import { Deferred, Effect, Exit, Fiber, Latch, Result, Schema } from "effect";
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  FiberSet,
+  Latch,
+  Result,
+  Schema,
+} from "effect";
 import { effectTest, toPromise } from "@/tests/effect-test";
 import { TestClock } from "effect/testing";
 import type { HttpClient } from "effect/http";
@@ -81,9 +90,10 @@ effectTest(
     Effect.gen(function* () {
       const response = yield* Deferred.make<Response>();
       const ready = yield* Latch.make();
+      const submit = yield* FiberSet.makeRuntime();
       const cancelled = yield* Latch.make();
       const transport: HttpFetch = () => {
-        ready.openUnsafe();
+        submit(ready.open);
         return response.pipe(Deferred.await, toPromise);
       };
       const pending = yield* Effect.forkChild(
@@ -97,7 +107,7 @@ effectTest(
           new Response(
             new ReadableStream({
               cancel() {
-                cancelled.openUnsafe();
+                submit(cancelled.open);
               },
             }),
           ),
@@ -176,15 +186,16 @@ effectTest(
   () =>
     Effect.gen(function* () {
       const started = yield* Latch.make();
+      const submit = yield* FiberSet.makeRuntime();
       const closing = yield* Latch.make();
       const closed = yield* Latch.make();
       const body = new ReadableStream<Uint8Array>(
         {
           pull() {
-            started.openUnsafe();
+            submit(started.open);
           },
           cancel() {
-            closing.openUnsafe();
+            submit(closing.open);
             return toPromise(closed.await);
           },
         },
@@ -212,12 +223,13 @@ effectTest(
       const events: string[] = [];
       let transportSignal: AbortSignal | null | undefined;
       const started = yield* Latch.make();
+      const submit = yield* FiberSet.makeRuntime();
       const transport: HttpFetch = (_url, init) => {
         transportSignal = init?.signal;
         const body = new ReadableStream<Uint8Array>(
           {
             pull() {
-              started.openUnsafe();
+              submit(started.open);
             },
             cancel() {
               events.push("cancel");
@@ -245,13 +257,14 @@ effectTest(
       let transportSignal: AbortSignal | null | undefined;
       let wrapperRead: Promise<string> | undefined;
       const started = yield* Latch.make();
+      const submit = yield* FiberSet.makeRuntime();
       const gate = yield* Latch.make();
       const transport: HttpFetch = (_url, init) => {
         transportSignal = init?.signal;
         const body = new ReadableStream<Uint8Array>(
           {
             pull(controller) {
-              started.openUnsafe();
+              submit(started.open);
               return toPromise(
                 gate.await.pipe(
                   Effect.andThen(
@@ -296,6 +309,7 @@ effectTest(
       let transportSignal: AbortSignal | null | undefined;
       let wrapperBody: ReadableStream<Uint8Array> | undefined;
       const started = yield* Latch.make();
+      const submit = yield* FiberSet.makeRuntime();
       const transport: HttpFetch = (_url, init) => {
         transportSignal = init?.signal;
         const body = new ReadableStream<Uint8Array>(
@@ -310,7 +324,7 @@ effectTest(
               );
             },
             pull() {
-              started.openUnsafe();
+              submit(started.open);
             },
           },
           { highWaterMark: 0 },

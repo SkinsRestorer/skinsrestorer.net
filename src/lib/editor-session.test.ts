@@ -898,20 +898,15 @@ effectTest(
 );
 
 /** A client whose calls wait while the gate is closed. */
-function gated(real: LibraryClient) {
-  const gate = Latch.makeUnsafe(true);
+function gated(real: LibraryClient, gate: Latch.Latch) {
   const client: LibraryClient = {
     ...real,
     run: (effect) => gate.await.pipe(Effect.andThen(real.run(effect))),
   };
   return {
     client,
-    close: () => {
-      gate.closeUnsafe();
-    },
-    open: () => {
-      gate.openUnsafe();
-    },
+    close: gate.close,
+    open: gate.open,
   };
 }
 
@@ -934,7 +929,8 @@ effectTest(
         query: () => Promise.resolve({}),
       };
       const library = yield* tab(new IDBFactory());
-      const gate = gated(library);
+      const latch = yield* Latch.make(true);
+      const gate = gated(library, latch);
       const { store, session } = yield* editor(
         gate.client,
         0,
@@ -942,11 +938,11 @@ effectTest(
         locks,
       );
       paint(store, 7);
-      gate.close();
+      yield* gate.close;
       const closing = yield* begin(session.dispose());
       yield* Fiber.interrupt(closing);
       assert.equal(released.isOpen(), false);
-      gate.open();
+      yield* gate.open;
       yield* released.await;
     }),
 );
@@ -983,13 +979,14 @@ effectTest(
       const factory = new IDBFactory();
       const locks = browserLocks();
       const gateLibrary = yield* tab(factory);
-      const gate = gated(gateLibrary);
+      const latch = yield* Latch.make(true);
+      const gate = gated(gateLibrary, latch);
       const a = yield* editor(gate.client, 0, undefined, locks);
       paint(a.store, 7);
       yield* a.session.flush();
       const id = a.session.getSnapshot().sessionId;
       paint(a.store, 8);
-      gate.close();
+      yield* gate.close;
       const disposing = yield* begin(a.session.dispose());
       yield* settle();
       // The older draft exists, but a newer write of it is still pending.
@@ -997,7 +994,7 @@ effectTest(
       const b = yield* editor(bLibrary, 0, undefined, locks);
       const recovery = yield* b.session.loadRecovery();
       assert.deepEqual(recovery, []);
-      gate.open();
+      yield* gate.open;
       yield* Fiber.join(disposing);
       yield* settle();
       const recovery2 = yield* b.session.loadRecovery();
@@ -1012,13 +1009,14 @@ effectTest(
       const factory = new IDBFactory();
       const locks = browserLocks();
       const gateLibrary = yield* tab(factory);
-      const gate = gated(gateLibrary);
+      const latch = yield* Latch.make(true);
+      const gate = gated(gateLibrary, latch);
       const a = yield* editor(gate.client, 0, undefined, locks);
       paint(a.store, 9);
       yield* a.session.flush();
       const id = a.session.getSnapshot().sessionId;
       paint(a.store, 10);
-      gate.close();
+      yield* gate.close;
       const writing = yield* begin(a.session.flush());
       a.session.start(createTemplate("slim"), { name: "Next skin" });
       yield* settle();
@@ -1026,7 +1024,7 @@ effectTest(
       const b = yield* editor(bLibrary, 0, undefined, locks);
       const recovery = yield* b.session.loadRecovery();
       assert.deepEqual(recovery, []);
-      gate.open();
+      yield* gate.open;
       const writingResult = yield* Fiber.join(writing);
       assert.equal(writingResult, true);
       yield* settle();
@@ -1042,11 +1040,12 @@ effectTest(
       const factory = new IDBFactory();
       const locks = browserLocks();
       const gateLibrary = yield* tab(factory);
-      const gate = gated(gateLibrary);
+      const latch = yield* Latch.make(true);
+      const gate = gated(gateLibrary, latch);
       const a = yield* editor(gate.client, 0, undefined, locks);
       paint(a.store, 11);
       yield* a.session.flush();
-      gate.close();
+      yield* gate.close;
       const discarding = yield* begin(a.session.discard());
       yield* settle();
       // Another tab must not continue a draft that is about to be deleted.
@@ -1054,7 +1053,7 @@ effectTest(
       const b = yield* editor(bLibrary, 0, undefined, locks);
       const recovery = yield* b.session.loadRecovery();
       assert.deepEqual(recovery, []);
-      gate.open();
+      yield* gate.open;
       yield* Fiber.join(discarding);
       yield* settle();
       const recovery2 = yield* b.session.loadRecovery();

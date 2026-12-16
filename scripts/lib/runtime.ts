@@ -141,8 +141,10 @@ export function withTemporaryDirectory<A, E, R>(
   prefix: string,
   use: (directory: string) => Effect.Effect<A, E, R>,
 ) {
-  return Effect.flatMap(ToolFiles, (files) =>
-    Effect.acquireUseRelease(files.makeTemp(prefix), use, files.remove),
+  return ToolFiles.pipe(
+    Effect.flatMap((files) =>
+      Effect.acquireUseRelease(files.makeTemp(prefix), use, files.remove),
+    ),
   );
 }
 

@@ -15,13 +15,14 @@ export function requestSite(
       HttpClientRequest.make(options.method ?? "GET")(url),
     ).pipe(
       Effect.flatMap((response) =>
-        Effect.map(
-          response.arrayBuffer,
-          (body) =>
-            new Response(body.byteLength === 0 ? null : body, {
-              status: response.status,
-              headers: response.headers,
-            }),
+        response.arrayBuffer.pipe(
+          Effect.map(
+            (body) =>
+              new Response(body.byteLength === 0 ? null : body, {
+                status: response.status,
+                headers: response.headers,
+              }),
+          ),
         ),
       ),
       Effect.provideService(
