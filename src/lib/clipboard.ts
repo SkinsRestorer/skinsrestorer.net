@@ -22,6 +22,12 @@ export const writeClipboardText = (text: string) =>
 const writeBlob = (blob: Promise<Blob>) =>
   navigator.clipboard.write([new ClipboardItem({ "text/plain": blob })]);
 
+const observeWrite = (pending: Promise<unknown>) =>
+  Effect.tryPromise({
+    try: () => pending,
+    catch: (cause) => ClipboardError.make({ cause }),
+  });
+
 /** Download once, even if the browser only accepts a plain text write. */
 export const writePendingText = Effect.fn("Clipboard.writePendingText")(
   function* <E, R>(
@@ -37,9 +43,9 @@ export const writePendingText = Effect.fn("Clipboard.writePendingText")(
     // Observe both outcomes immediately. The browser may reject the write
     // before it reads the Blob, even if the download also fails.
     const writing = yield* Effect.forkChild(
-      Effect.tryPromise({
-        try: () => Promise.all([blob.promise, pending.success]),
-        catch: (cause) => ClipboardError.make({ cause }),
+      Effect.all([observeWrite(blob.promise), observeWrite(pending.success)], {
+        concurrency: "unbounded",
+        discard: true,
       }),
       { startImmediately: true },
     );
@@ -51,10 +57,7 @@ export const writePendingText = Effect.fn("Clipboard.writePendingText")(
       ),
     );
     blob.resolve(new Blob([text], { type: "text/plain" }));
-    return yield* Fiber.join(writing).pipe(
-      Effect.asVoid,
-      Effect.catch(() => fallback(text)),
-    );
+    return yield* Fiber.join(writing).pipe(Effect.catch(() => fallback(text)));
   },
 );
 

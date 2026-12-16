@@ -1,16 +1,27 @@
 import { isLocale } from "@/lib/i18n";
 import { createFileRoute } from "@tanstack/react-router";
-import { Effect } from "effect";
+import { Cause, Effect } from "effect";
 import { runHttpEffect } from "@/lib/effect-http";
 
 const docsImage = Effect.fn("DocsImage.route")(function* (
   splat: string | undefined,
   request: Request,
 ) {
-  const [{ generateDocsImage }, { getPageImage, source }] =
-    yield* Effect.promise(() =>
-      Promise.all([import("@/lib/docs-og"), import("@/lib/source")]),
-    );
+  const [{ generateDocsImage }, { getPageImage, source }] = yield* Effect.all(
+    [
+      Effect.tryPromise({
+        try: () => import("@/lib/docs-og"),
+        catch: (cause) =>
+          new Cause.UnknownError(cause, "Failed to load docs-og"),
+      }),
+      Effect.tryPromise({
+        try: () => import("@/lib/source"),
+        catch: (cause) =>
+          new Cause.UnknownError(cause, "Failed to load source"),
+      }),
+    ],
+    { concurrency: "unbounded" },
+  );
   const segments = splat?.split("/") ?? [];
   if (segments.pop() !== "image.png")
     return new Response(null, { status: 404 });
