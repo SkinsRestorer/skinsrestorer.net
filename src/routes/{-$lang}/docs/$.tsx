@@ -1,7 +1,12 @@
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import {
+  createFileRoute,
+  notFound,
+  isNotFound,
+  isRedirect,
+} from "@tanstack/react-router";
 import { createServerFn } from "@tanstack/react-start";
 import { staticFunctionMiddleware } from "@tanstack/start-static-server-functions";
-import { Effect, Schema } from "effect";
+import { Cause, Effect, Schema } from "effect";
 import { DocsPageContent, type FooterLink } from "@/components/docs-page";
 import { runHttpEffect } from "@/lib/effect-http";
 import { getPageHead } from "@/lib/seo";
@@ -118,13 +123,18 @@ const serverLoader = createServerFn({ method: "GET" })
  * snapshot, so the 404 body fails to parse as JSON. Show the not-found page.
  */
 const loadPage = (data: string[]) =>
-  Effect.promise(() => serverLoader({ data })).pipe(
-    Effect.catchDefect((defect) =>
-      typeof document !== "undefined" && defect instanceof SyntaxError
-        ? Effect.fail(notFound())
-        : Effect.die(defect),
-    ),
-  );
+  Effect.tryPromise({
+    try: () => serverLoader({ data }),
+    catch: (error) =>
+      typeof document !== "undefined" && error instanceof SyntaxError
+        ? notFound()
+        : error instanceof Error ||
+            error instanceof Response ||
+            isNotFound(error) ||
+            isRedirect(error)
+          ? error
+          : new Cause.UnknownError(error, "Documentation request failed"),
+  });
 
 export const Route = createFileRoute("/{-$lang}/docs/$")({
   loader: ({ params }) => {

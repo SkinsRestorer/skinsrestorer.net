@@ -4,7 +4,7 @@ import { effectTest, toPromise } from "@/tests/effect-test";
 import { TestClock } from "effect/testing";
 import type { HttpClient } from "effect/http";
 import { fakeFetchLayer, type HttpFetch, never, withFetch } from "@/test/fakes";
-import { readHttpJson, readHttpText } from "./effect-http";
+import { runHttpEffect, readHttpJson, readHttpText } from "./effect-http";
 
 const url = "https://service.example/result";
 const provide = <A, E, R>(
@@ -416,4 +416,23 @@ effectTest(
       assert.deepEqual([...(headers?.keys() ?? [])], []);
     }),
   { layer: fakeFetchLayer },
+);
+
+effectTest(
+  "an already cancelled HTTP read preserves its caller's reason and skips the request",
+  () =>
+    Effect.gen(function* () {
+      const reason = { navigation: "replaced" };
+      let started = false;
+      const pending = runHttpEffect(
+        Effect.sync(() => {
+          started = true;
+        }),
+        AbortSignal.abort(reason),
+      );
+      yield* Effect.promise(() =>
+        assert.rejects(pending, (error) => error === reason),
+      );
+      assert.equal(started, false);
+    }),
 );

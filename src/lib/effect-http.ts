@@ -1,6 +1,14 @@
 import { type MessageKey, messageFields } from "./messages";
 import { messageKeySchema, messageValuesSchema } from "./messages/schema";
-import { Effect, Exit, Layer, ManagedRuntime, Schema, Scope } from "effect";
+import {
+  Cause,
+  Effect,
+  Exit,
+  Layer,
+  ManagedRuntime,
+  Schema,
+  Scope,
+} from "effect";
 import {
   FetchHttpClient,
   HttpClient,
@@ -259,39 +267,28 @@ export const httpClientLayer = fetchClientLayer(
 const httpRuntime = ManagedRuntime.make(httpClientLayer);
 
 /**
- * Ends with the signal's reason once it aborts. The reason is a defect, so
- * the rejected Promise carries it unchanged.
- */
-const abortedBy = (signal: AbortSignal) =>
-  Effect.callback<never>((resume) => {
-    const abort = () => {
-      resume(Effect.die(signal.reason));
-    };
-    signal.addEventListener("abort", abort, { once: true });
-    return Effect.sync(() => {
-      signal.removeEventListener("abort", abort);
-    });
-  });
-
-/**
  * Promise interop belongs to framework, browser, and command entry points.
- * An aborted read rejects with the signal's reason.
+ * An aborted read rejects with the signal's original reason after cleanup.
  */
 export function runHttpEffect<A, E>(
   program: Effect.Effect<A, E, HttpClient.HttpClient>,
   signal?: AbortSignal,
 ): Promise<A> {
   if (!signal) return httpRuntime.runPromise(program);
-  return httpRuntime.runPromise(
-    Effect.suspend(() =>
-      signal.aborted
-        ? Effect.die(signal.reason)
-        : Effect.raceFirst(program, abortedBy(signal)),
-    ).pipe(
-      // A failure that races the abort also reports the abort.
-      Effect.catchCause((cause) =>
-        signal.aborted ? Effect.die(signal.reason) : Effect.failCause(cause),
-      ),
-    ),
-  );
+  const result = Promise.withResolvers<A>();
+  if (signal.aborted) {
+    result.reject(signal.reason);
+    return result.promise;
+  }
+  httpRuntime.runCallback(program, {
+    signal,
+    onExit(exit) {
+      if (Exit.isSuccess(exit)) result.resolve(exit.value);
+      else
+        result.reject(
+          signal.aborted ? signal.reason : Cause.squash(exit.cause),
+        );
+    },
+  });
+  return result.promise;
 }

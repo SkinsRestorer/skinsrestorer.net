@@ -691,8 +691,12 @@ export class EditorSession {
     const { sessionId, target } = this.state;
     const document = this.store.document();
     const png = encodePngSync(document.pixels, SKIN_SIZE, SKIN_SIZE);
-    // A document always holds 64×64 pixels, so encoding cannot fail.
-    if (Result.isFailure(png)) return Effect.die(png.failure);
+    if (Result.isFailure(png)) {
+      this.set({
+        drafts: { kind: "off", message: errorMessage(png.failure.cause) },
+      });
+      return Effect.succeed(false);
+    }
     return this.writeDraft(library, {
       sessionId,
       target,
