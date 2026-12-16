@@ -1,3 +1,4 @@
+import { runBrowserSync } from "@/lib/browser-runtime";
 import { errorMessage, message, type Message } from "@/lib/messages";
 import { Deferred, Effect, Result, Schema } from "effect";
 import { abortable, BackgroundEffects, LatestEffect } from "./latest-effect";
@@ -179,11 +180,11 @@ export class SkinSelectionStore {
     this.select(first, { origin: "file" });
     const library = this.deps.library;
     if (rest.length === 0 || !library) return;
-    const firstKept = Deferred.makeUnsafe<boolean>();
+    const firstKept = runBrowserSync(Deferred.make<boolean>());
     this.firstKept = {
       token: this.token,
       done: (kept) => {
-        Deferred.doneUnsafe(firstKept, Effect.succeed(kept));
+        firstKept.pipe(Deferred.succeed(kept), runBrowserSync);
       },
     };
     this.writes.run(

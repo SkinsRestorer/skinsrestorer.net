@@ -1,3 +1,4 @@
+import { runBrowserSync } from "@/lib/browser-runtime";
 import { errorFields, messageFields } from "./messages";
 import { messageKeySchema, messageValuesSchema } from "./messages/schema";
 import { Effect, Result, Semaphore, Schema } from "effect";
@@ -139,7 +140,7 @@ export const loadTextureEffect = Effect.fn("Skin.loadTexture")(function* (
 });
 
 /** Thumbnail downloads share a few connections so visible items finish first. */
-const previewPermits = Semaphore.makeUnsafe(6);
+const previewPermits = runBrowserSync(Semaphore.make(6));
 
 /**
  * Download a texture for display only. The PNG header and size are checked,

@@ -1,5 +1,6 @@
+import { runBrowserSync } from "@/lib/browser-runtime";
 import assert from "node:assert/strict";
-import { Deferred, Effect, Exit } from "effect";
+import { Deferred, Effect } from "effect";
 import { act, useEffect } from "react";
 import { render, registerDom, settle } from "@/test/dom";
 import { effectTest, toPromise } from "@/tests/effect-test";
@@ -10,11 +11,11 @@ registerDom();
 
 /** A response that the test answers later. */
 function deferred<A>() {
-  const response = Deferred.makeUnsafe<A>();
+  const response = runBrowserSync(Deferred.make<A>());
   return {
     promise: () => response.pipe(Deferred.await, toPromise),
     resolve: (value: A) => {
-      Deferred.doneUnsafe(response, Exit.succeed(value));
+      response.pipe(Deferred.succeed(value), runBrowserSync);
     },
   };
 }

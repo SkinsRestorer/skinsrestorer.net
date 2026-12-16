@@ -4,7 +4,7 @@ import type { MessageKey, Translator } from "@/lib/messages";
 
 import { Link } from "@tanstack/react-router";
 import { useAtomSet } from "@effect/atom-react";
-import { Cause, DateTime, Effect } from "effect";
+import { Cause, DateTime, Effect, Option } from "effect";
 import { Atom } from "effect/reactivity";
 import {
   FileArchive,
@@ -950,30 +950,31 @@ const downloadLegacyDraftAtom = Atom.keepAlive(
       readonly locale: string;
     }) =>
       readDraft(storage).pipe(
-        Effect.flatMap((draft) =>
-          draft.status === "found"
-            ? exportSkinPng(draft.document.pixels).pipe(
-                Effect.flatMap((png) =>
-                  downloadSkinEffect(
-                    new Blob([png], { type: "image/png" }),
-                    t("library.recoveredDraftName", {
-                      date: DateTime.formatLocal(
-                        DateTime.makeUnsafe(draft.updatedAt),
-                        {
-                          year: "numeric",
-                          month: "numeric",
-                          day: "numeric",
-                          locale,
-                        },
-                      ),
-                    }),
-                  ),
-                ),
-              )
-            : Effect.sync(() => {
-                toast.error(t("studio.oldDraftCouldNotRead"));
-              }),
-        ),
+        Effect.flatMap((draft) => {
+          const updated =
+            draft.status === "found"
+              ? DateTime.make(draft.updatedAt)
+              : Option.none();
+          if (draft.status !== "found" || Option.isNone(updated)) {
+            return Effect.sync(() =>
+              toast.error(t("studio.oldDraftCouldNotRead")),
+            ).pipe(Effect.asVoid);
+          }
+          const date = DateTime.formatLocal(updated.value, {
+            year: "numeric",
+            month: "numeric",
+            day: "numeric",
+            locale,
+          });
+          return exportSkinPng(draft.document.pixels).pipe(
+            Effect.flatMap((png) =>
+              downloadSkinEffect(
+                new Blob([png], { type: "image/png" }),
+                t("library.recoveredDraftName", { date }),
+              ),
+            ),
+          );
+        }),
         Effect.catchCause((cause) =>
           Effect.sync(() => {
             toast.error(

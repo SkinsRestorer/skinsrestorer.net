@@ -919,6 +919,64 @@ const ids = (drafts: readonly { readonly id: string }[]) =>
   drafts.map((draft) => draft.id);
 
 effectTest(
+  "interrupting a close waiter keeps the lock until the write finishes",
+  () =>
+    Effect.gen(function* () {
+      const released = yield* Latch.make();
+      const locks: SessionLocks = {
+        request: (_name, hold) =>
+          toPromise(
+            Effect.promise(hold).pipe(
+              Effect.andThen(released.open),
+              Effect.asVoid,
+            ),
+          ),
+        query: () => Promise.resolve({}),
+      };
+      const library = yield* tab(new IDBFactory());
+      const gate = gated(library);
+      const { store, session } = yield* editor(
+        gate.client,
+        0,
+        undefined,
+        locks,
+      );
+      paint(store, 7);
+      gate.close();
+      const closing = yield* begin(session.dispose());
+      yield* Fiber.interrupt(closing);
+      assert.equal(released.isOpen(), false);
+      gate.open();
+      yield* released.await;
+    }),
+);
+
+effectTest(
+  "a lock granted after disposal releases without a second close",
+  () =>
+    Effect.gen(function* () {
+      const grant = yield* Latch.make();
+      const released = yield* Latch.make();
+      const locks: SessionLocks = {
+        request: (_name, hold) =>
+          toPromise(
+            grant.await.pipe(
+              Effect.andThen(Effect.promise(hold)),
+              Effect.andThen(released.open),
+              Effect.asVoid,
+            ),
+          ),
+        query: () => Promise.resolve({}),
+      };
+      const library = yield* tab(new IDBFactory());
+      const { session } = yield* editor(library, 0, undefined, locks);
+      yield* session.dispose();
+      yield* grant.open;
+      yield* released.await;
+    }),
+);
+
+effectTest(
   "a closing editor keeps its lock until its last draft write ends",
   () =>
     Effect.gen(function* () {

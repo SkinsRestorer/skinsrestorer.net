@@ -1,3 +1,4 @@
+import { browserNow } from "@/lib/browser-runtime";
 import { DateTime } from "effect";
 import { useState } from "react";
 import { Link } from "fumadocs-core/link";
@@ -32,7 +33,7 @@ export function SiteFooter() {
   const t = useT();
   // oxlint-disable-next-line react/hook-use-state -- This value uses lazy initialization and has no setter.
   const [year] = useState(() =>
-    DateTime.formatLocal(DateTime.nowUnsafe(), {
+    DateTime.formatLocal(browserNow(), {
       year: "numeric",
       locale: "en",
     }),

@@ -6,7 +6,7 @@ import {
   DocsTitle,
 } from "fumadocs-ui/page";
 import { CalendarCheck, Layers, Tag } from "lucide-react";
-import { DateTime } from "effect";
+import { DateTime, Option } from "effect";
 import { type KeyboardEvent, use } from "react";
 import { DocsLink, PageLinks } from "@/components/docs-link";
 import { EnderDashSponsor } from "@/components/enderdash-sponsor";
@@ -46,7 +46,9 @@ const mdxComponents = getMDXComponents({ a: DocsLink });
 
 // Format in UTC so the server and the browser render the same date.
 function formatReviewedDate(date: string, locale: Locale) {
-  return DateTime.formatUtc(DateTime.makeUnsafe(`${date}T00:00:00Z`), {
+  const parsed = DateTime.make(`${date}T00:00:00Z`);
+  if (Option.isNone(parsed)) return date;
+  return DateTime.formatUtc(parsed.value, {
     dateStyle: "medium",
     locale,
   });

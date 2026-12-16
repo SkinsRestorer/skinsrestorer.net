@@ -1,6 +1,7 @@
+import { runBrowserSync } from "@/lib/browser-runtime";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { Deferred, Effect, Exit, Fiber, Result } from "effect";
+import { Deferred, Effect, Fiber, Result } from "effect";
 import { readTestBody, effectTest, toPromise } from "@/tests/effect-test";
 import { mockFetch } from "@/test/fakes";
 import {
@@ -74,15 +75,17 @@ function manualUpload() {
   }[] = [];
   const upload: Upload = (options) =>
     abortable((signal) => {
-      const result = Deferred.makeUnsafe<MineSkinCompletedResponse, unknown>();
+      const result = runBrowserSync(
+        Deferred.make<MineSkinCompletedResponse, unknown>(),
+      );
       calls.push({
         file: options.file,
         signal,
         resolve: (completed) => {
-          Deferred.doneUnsafe(result, Exit.succeed(completed));
+          result.pipe(Deferred.succeed(completed), runBrowserSync);
         },
         reject: (cause) => {
-          Deferred.doneUnsafe(result, Exit.fail(cause));
+          result.pipe(Deferred.fail(cause), runBrowserSync);
         },
       });
       return result.pipe(Deferred.await, toPromise);

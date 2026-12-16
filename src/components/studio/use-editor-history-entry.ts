@@ -1,5 +1,5 @@
+import { newBrowserId } from "@/lib/browser-runtime";
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { SecureRandom } from "effect/crypto";
 import { useEffect, useRef, useState } from "react";
 
 export type StudioMode =
@@ -34,7 +34,7 @@ export function useEditorHistoryEntry(onClose: () => void) {
   const leavingEntry = useRef<string>(undefined);
 
   const openEditor = (isNew: boolean) => {
-    const entry = SecureRandom.uuidV4Unsafe();
+    const entry = newBrowserId();
     setMode({ kind: "edit", isNew, entry });
     void navigate({
       to: ".",

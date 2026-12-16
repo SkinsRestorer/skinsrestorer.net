@@ -57,11 +57,14 @@ export class LatestEffect {
    * stops only the wait; the job keeps running.
    */
   run(job: Job) {
-    return Effect.suspend(() => {
-      const done = Deferred.makeUnsafe<undefined>();
-      this.start(job.pipe(Effect.ensuring(Deferred.succeed(done, undefined))));
-      return Deferred.await(done);
-    });
+    return Deferred.make<undefined>().pipe(
+      Effect.flatMap((done) => {
+        this.start(
+          job.pipe(Effect.ensuring(Deferred.succeed(done, undefined))),
+        );
+        return Deferred.await(done);
+      }),
+    );
   }
 
   cancel() {

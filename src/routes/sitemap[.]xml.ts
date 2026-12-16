@@ -1,9 +1,17 @@
-import { DateTime, Effect } from "effect";
+import { DateTime, Effect, Option } from "effect";
 import { createFileRoute } from "@tanstack/react-router";
 import { getSitePageLanguages, localizedSitePages } from "@/lib/site-pages";
 import { siteUrl, getLanguageAlternates } from "@/lib/seo";
 import { docFileInfo, splitLocalePath } from "@/lib/i18n";
 import { runHttpEffect } from "@/lib/effect-http";
+
+const lastModifiedTag = (date: Date | undefined) => {
+  if (!date) return "";
+  const parsed = DateTime.make(date);
+  return Option.isSome(parsed)
+    ? `<lastmod>${DateTime.formatIso(parsed.value)}</lastmod>`
+    : "";
+};
 
 export const Route = createFileRoute("/sitemap.xml")({
   server: {
@@ -35,7 +43,7 @@ export const Route = createFileRoute("/sitemap.xml")({
             ];
             const entries = urls.map(
               ({ path, lastModified, languages }) =>
-                `<url><loc>${new URL(path, siteUrl).href}</loc>${lastModified ? `<lastmod>${DateTime.formatIso(DateTime.makeUnsafe(lastModified))}</lastmod>` : ""}${getLanguageAlternates(
+                `<url><loc>${new URL(path, siteUrl).href}</loc>${lastModifiedTag(lastModified)}${getLanguageAlternates(
                   splitLocalePath(path).path,
                   languages,
                 )

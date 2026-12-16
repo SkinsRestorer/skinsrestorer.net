@@ -185,13 +185,13 @@ export function createAnalytics(options: AnalyticsOptions) {
    * even when the caller that began it stops waiting.
    */
   const startPostHog = (): Effect.Effect<PostHogClient | undefined> =>
-    Effect.suspend(() => {
+    Effect.gen(function* () {
       const token = options.token;
-      if (!token) return Effect.undefined;
-      if (client) return Deferred.await(client);
-      const done = Deferred.makeUnsafe<PostHogClient | undefined>();
+      if (!token) return undefined;
+      if (client) return yield* Deferred.await(client);
+      const done = yield* Deferred.make<PostHogClient | undefined>();
       client = done;
-      return loadPostHog(token).pipe(
+      return yield* loadPostHog(token).pipe(
         Effect.onExit((exit) => Deferred.done(done, exit)),
         Effect.uninterruptible,
       );

@@ -1,3 +1,8 @@
+import {
+  holdBrowserLock,
+  newBrowserId,
+  runBrowserSync,
+} from "@/lib/browser-runtime";
 import { errorMessage, message, type Message } from "@/lib/messages";
 import {
   Cause,
@@ -8,7 +13,6 @@ import {
   Schema,
   Semaphore,
 } from "effect";
-import { SecureRandom } from "effect/crypto";
 import {
   abortable,
   BackgroundEffects,
@@ -156,7 +160,7 @@ export class EditorSession {
    */
   private stopAutosave: (() => void) | undefined;
   /** Session writes and saves run one at a time, in order. */
-  private readonly queue = Semaphore.makeUnsafe(1);
+  private readonly queue = runBrowserSync(Semaphore.make(1));
   /** Work that outlives its caller, such as autosave and lock releases. */
   private readonly background = new BackgroundEffects();
   private readonly stopStore: () => void;
@@ -232,7 +236,7 @@ export class EditorSession {
    * stop the work.
    */
   private startNow<A>(effect: Effect.Effect<A>) {
-    const done = Deferred.makeUnsafe<A>();
+    const done = runBrowserSync(Deferred.make<A>());
     this.background.run(Deferred.into(effect, done));
     return Deferred.await(done);
   }
@@ -251,7 +255,7 @@ export class EditorSession {
     this.disposed = true;
     this.stopStore();
     if (this.recoveryRead)
-      Deferred.doneUnsafe(this.recoveryRead, Effect.undefined);
+      this.recoveryRead.pipe(Deferred.succeed(undefined), runBrowserSync);
     this.releaseAfterWrites();
     return written;
   }
@@ -270,7 +274,7 @@ export class EditorSession {
    * runs `callback` when none arrives in time.
    */
   private readonly sleep: Timer = (callback, ms) => {
-    const cancelled = Deferred.makeUnsafe<undefined>();
+    const cancelled = runBrowserSync(Deferred.make<undefined>());
     this.background.run(
       Deferred.await(cancelled).pipe(
         Effect.timeoutOrElse({
@@ -280,7 +284,7 @@ export class EditorSession {
       ),
     );
     return () => {
-      Deferred.doneUnsafe(cancelled, Effect.undefined);
+      cancelled.pipe(Deferred.succeed(undefined), runBrowserSync);
     };
   };
 
@@ -318,7 +322,7 @@ export class EditorSession {
   }
 
   private newId() {
-    return this.options.id?.() ?? SecureRandom.uuidV4Unsafe();
+    return this.options.id?.() ?? newBrowserId();
   }
 
   /**
@@ -338,17 +342,20 @@ export class EditorSession {
   private lock(id: string): SessionLock | undefined {
     const locks = this.locks;
     if (!locks) return undefined;
-    let release!: () => void;
-    // oxlint-disable-next-line effecttsgo/new-promise -- navigator.locks.request holds the lock until its callback's Promise settles, and the synchronous release() must settle it outside any fiber.
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const held = runBrowserSync(Deferred.make<undefined>());
+    const release = () => {
+      held.pipe(Deferred.succeed(undefined), runBrowserSync);
+    };
     // The request ends after the callback's promise ends and the lock is
     // free. A request that fails holds nothing. It starts now, so the lock
     // is held before the caller moves a draft to this id.
-    const free = Deferred.makeUnsafe<undefined>();
+    const free = runBrowserSync(Deferred.make<undefined>());
     this.background.run(
-      abortable(() => locks.request(`${SESSION_LOCK}${id}`, () => held)).pipe(
+      abortable(() =>
+        locks.request(`${SESSION_LOCK}${id}`, () =>
+          held.pipe(Deferred.await, holdBrowserLock),
+        ),
+      ).pipe(
         Effect.catch(() => Effect.logDebug("Session cleanup failed")),
         Effect.ensuring(Deferred.succeed(free, undefined)),
       ),

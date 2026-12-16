@@ -1,5 +1,6 @@
+import { browserMillis } from "@/lib/browser-runtime";
 import type { AnyRouter } from "@tanstack/react-router";
-import { DateTime, Result } from "effect";
+import { Result } from "effect";
 
 /**
  * Each deploy replaces the hashed JavaScript files, so a tab opened before a
@@ -83,7 +84,7 @@ const handler = createStaleChunkHandler({
     globalThis.location.reload();
   },
   storage: () => sessionStorage,
-  now: () => DateTime.nowUnsafe().epochMilliseconds,
+  now: browserMillis,
 });
 
 if (typeof window !== "undefined") {

@@ -91,7 +91,7 @@ effectTest(
       );
       yield* ready.await;
       yield* Fiber.interrupt(pending);
-      Deferred.doneUnsafe(
+      yield* Deferred.done(
         response,
         Exit.succeed(
           new Response(

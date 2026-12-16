@@ -71,13 +71,13 @@ export function hasMessages(locale: Locale): boolean {
 export const loadMessages = (
   locale: Locale,
 ): Effect.Effect<void, MessagesLoadError> =>
-  Effect.suspend(() => {
-    if (locale === "en" || hasMessages(locale)) return Effect.void;
+  Effect.gen(function* () {
+    if (locale === "en" || hasMessages(locale)) return undefined;
     const waiting = pending.get(locale);
-    if (waiting) return Deferred.await(waiting);
-    const done = Deferred.makeUnsafe<undefined, MessagesLoadError>();
+    if (waiting) return yield* Deferred.await(waiting);
+    const done = yield* Deferred.make<undefined, MessagesLoadError>();
     pending.set(locale, done);
-    return loaders[locale].pipe(
+    return yield* loaders[locale].pipe(
       Effect.flatMap((catalog) =>
         Effect.sync(() => {
           registerMessages(locale, catalog);

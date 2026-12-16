@@ -1,13 +1,4 @@
-import {
-  Context,
-  Deferred,
-  Effect,
-  Exit,
-  Layer,
-  Option,
-  Result,
-  Scope,
-} from "effect";
+import { Context, Effect, Layer, Option, Result, ManagedRuntime } from "effect";
 import {
   DRAFT_KEY,
   discardDraft,
@@ -46,34 +37,26 @@ export interface LibraryClient {
 export function createLibraryClient(
   layer: Layer.Layer<SkinLibrary, SkinLibraryError>,
 ): LibraryClient {
-  const scope = Scope.makeUnsafe();
-  const opened = Deferred.makeUnsafe<
-    Context.Context<SkinLibrary>,
-    SkinLibraryError
-  >();
   const listeners = new Set<(event: LibraryEvent) => void>();
-  let opening = false;
-  // The open runs in the client's own fiber, so an interrupted first call
-  // cannot leave the database half open for the calls after it.
-  const open = Effect.gen(function* () {
-    const context = yield* Layer.buildWithScope(layer, scope);
-    const stop = Context.get(context, SkinLibrary).subscribe((event) => {
-      for (const listener of listeners) listener(event);
-    });
-    yield* Scope.addFinalizer(scope, Effect.sync(stop));
-    return context;
-  });
-  const library = Effect.suspend(() => {
-    if (opening) return Deferred.await(opened);
-    opening = true;
-    return Deferred.into(open, opened).pipe(
-      Effect.forkIn(scope),
-      Effect.andThen(Deferred.await(opened)),
-    );
-  });
+  // The runtime builds the layer once in its own fiber. Interrupting the
+  // first waiter leaves the database open for the next operation.
+  const runtime = ManagedRuntime.make(
+    layer.pipe(
+      Layer.tap((context) =>
+        Effect.acquireRelease(
+          Effect.sync(() =>
+            Context.get(context, SkinLibrary).subscribe((event) => {
+              for (const listener of listeners) listener(event);
+            }),
+          ),
+          (stop) => Effect.sync(stop),
+        ),
+      ),
+    ),
+  );
   return {
     run: (effect) =>
-      library.pipe(
+      runtime.contextEffect.pipe(
         Effect.flatMap((context) => Effect.provideContext(effect, context)),
       ),
     subscribe: (listener) => {
@@ -86,7 +69,7 @@ export function createLibraryClient(
         listeners.delete(entry);
       };
     },
-    dispose: Effect.suspend(() => Scope.close(scope, Exit.void)),
+    dispose: runtime.disposeEffect,
   };
 }
 
