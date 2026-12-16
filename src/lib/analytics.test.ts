@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { CONSENT_STORAGE_KEY } from "./analytics-consent";
+import { HttpError } from "./effect-http";
 import { createAnalytics } from "./analytics";
 import { Effect } from "effect";
 import { effectTest } from "@/tests/effect-test";
@@ -14,6 +15,7 @@ function setup(stored?: string) {
     },
   };
   const calls: string[] = [];
+  const reports: unknown[] = [];
   let loads = 0;
   const posthog = {
     init: (token: string) => {
@@ -24,7 +26,8 @@ function setup(stored?: string) {
       calls.push(`capture ${event}`);
       return { uuid: "1", event, properties: {} };
     },
-    captureException: (error: unknown) => {
+    captureException: (error: unknown, fields?: unknown) => {
+      reports.push(fields);
       calls.push(`exception ${String(error)}`);
       return { uuid: "1", event: "$exception", properties: {} };
     },
@@ -45,6 +48,7 @@ function setup(stored?: string) {
   });
   return {
     analytics,
+    reports,
     calls,
     items,
     loads: () => loads,
@@ -214,4 +218,21 @@ effectTest("caught errors reach PostHog only after the visitor answers", () =>
       "exception Error: render failed",
     ]);
   }),
+);
+
+effectTest(
+  "HTTP reports include a Ray ID without the request cause or message",
+  () =>
+    Effect.gen(function* () {
+      const { analytics, calls, reports } = setup("1");
+      const error = HttpError.make({
+        reason: "response",
+        rayId: "0123456789abcdef",
+        message: "private",
+        cause: new Error("private"),
+      });
+      yield* Effect.promise(() => analytics.captureException(error));
+      assert.deepEqual(reports, [{ cf_ray: "0123456789abcdef" }]);
+      assert.equal(calls.at(-1), "exception Error: HTTP response");
+    }),
 );

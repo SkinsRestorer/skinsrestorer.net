@@ -165,11 +165,16 @@ effectTest(
   "malformed JSON keeps its distinct localized HTTP error",
   () =>
     Effect.gen(function* () {
-      const { reason, messageKey } = yield* Effect.flip(
+      const { reason, messageKey, rayId } = yield* Effect.flip(
         provide(readHttpJson(url, Schema.Struct({ id: Schema.String })), () =>
-          Promise.resolve(new Response("{")),
+          Promise.resolve(
+            new Response("{", {
+              headers: { "cf-ray": "0123456789abcdef-FRA" },
+            }),
+          ),
         ),
       );
+      assert.equal(rayId, "0123456789abcdef");
       assert.deepEqual(
         { reason, messageKey },
         {

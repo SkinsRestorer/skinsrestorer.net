@@ -13,6 +13,9 @@ export class HttpError extends Schema.TaggedError<
   HttpError,
   { readonly brand: unique symbol }
 >()("HttpError", {
+  rayId: Schema.optional(
+    Schema.String.check(Schema.isPattern(/^[a-f0-9]{16}$/u)),
+  ),
   reason: Schema.Literals(["transport", "response", "timeout"]),
   message: Schema.String,
   /** The HTTP status of a response that could not be used. */
@@ -99,7 +102,12 @@ export const readHttpBytes = Effect.fn("Http.readBytes")(function* (
           bytes.set(part, offset);
           offset += part.byteLength;
         }
+        // The Ray ID links this response to Workers Logs. Drop the location suffix.
+        const ray = response.headers
+          .get("cf-ray")
+          ?.match(/^([a-f0-9]{16})(?:-[A-Z]{3})?$/u)?.[1];
         return {
+          ...(ray && { rayId: ray }),
           ok: response.ok,
           status: response.status,
           contentType: response.headers.get("content-type"),
@@ -162,6 +170,7 @@ export function readHttpText(
     Effect.map((response) => ({
       ok: response.ok,
       status: response.status,
+      ...(response.rayId && { rayId: response.rayId }),
       text: new TextDecoder().decode(response.bytes),
     })),
     Effect.withSpan("Http.readText"),
@@ -180,6 +189,7 @@ export function readHttpJson<A>(
       HttpError.make({
         reason: "response",
         status: response.status,
+        ...(response.rayId && { rayId: response.rayId }),
         ...(response.ok
           ? messageFields(key)
           : messageFields("errors.serviceStatus", { status: response.status })),

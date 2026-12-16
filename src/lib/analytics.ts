@@ -9,7 +9,7 @@ import {
   readConsent,
   writeConsent,
 } from "./analytics-consent";
-import { runHttpEffect } from "./effect-http";
+import { HttpError, runHttpEffect } from "./effect-http";
 import { browserStorage } from "./i18n";
 import { POSTHOG_HOST, POSTHOG_UI_HOST } from "./posthog-hosts";
 
@@ -281,7 +281,14 @@ export function createAnalytics(options: AnalyticsOptions) {
      * sends nothing before the visitor answers the banner.
      */
     captureException: (caught: unknown): Promise<boolean> =>
-      sendWhenAnswered((posthog) => posthog.captureException(caught)),
+      sendWhenAnswered((posthog) =>
+        Schema.is(HttpError)(caught)
+          ? posthog.captureException(
+              new Error(`HTTP ${caught.reason}`),
+              caught.rayId ? { cf_ray: caught.rayId } : {},
+            )
+          : posthog.captureException(caught),
+      ),
   };
 }
 
