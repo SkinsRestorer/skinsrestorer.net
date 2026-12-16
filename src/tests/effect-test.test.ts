@@ -96,8 +96,11 @@ effectTest(
 
 effectTest("reports every reason when the cause holds several", () =>
   Effect.gen(function* () {
+    const defect = yield* Effect.sync(() =>
+      expect.unreachable("second failure"),
+    ).pipe(Effect.sandbox, Effect.flip);
     const cause = Cause.fail(Boom.make({ message: "first failure" })).pipe(
-      Cause.combine(Cause.die(new Error("second failure"))),
+      Cause.combine(defect),
     );
     const failure = yield* rejection(() =>
       runEffectTest(() => Effect.failCause(cause)),
@@ -169,7 +172,7 @@ effectTest(
 );
 
 effectTest.skip("skips a test", () =>
-  Effect.die(new Error("a skipped test must not run")),
+  Effect.fail(Boom.make({ message: "a skipped test must not run" })),
 );
 
 const eachCases: string[] = [];

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   Array as Arr,
+  Cause,
   Effect,
   Exit,
   Fiber,
@@ -551,7 +552,7 @@ effectTest(
       const png = yield* skinPng(1);
       const content = yield* prepare(png);
       yield* addSkin(client, content);
-      yield* Effect.callback<undefined>((resume) => {
+      yield* Effect.callback<undefined, Cause.UnknownError>((resume) => {
         const open = factory.open(LIBRARY_DB);
         open.onsuccess = () => {
           const tx = open.result.transaction("skins", "readwrite");
@@ -562,8 +563,11 @@ effectTest(
           };
           tx.addEventListener("error", () => {
             resume(
-              Effect.die(
-                tx.error ?? new Error("The IndexedDB transaction failed."),
+              Effect.fail(
+                new Cause.UnknownError(
+                  tx.error,
+                  "The IndexedDB transaction failed.",
+                ),
               ),
             );
           });

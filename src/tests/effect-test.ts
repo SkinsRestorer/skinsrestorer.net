@@ -105,7 +105,7 @@ function run<A, E, RS, ES, ROut, LE, T extends boolean>(
       // After a timeout Bun already failed the test, so the interruption is not reported again.
       const timedOut = yield* Ref.get(ended);
       return yield* Exit.isFailure(exit) && !timedOut
-        ? exit.cause.pipe(toError, Effect.die)
+        ? exit.cause.pipe(toError, Effect.fail)
         : Effect.void;
     }),
   );
@@ -184,8 +184,8 @@ export function effectDescribe<RS, E>(
 ): void {
   describe(name, () => {
     const scope = Scope.makeUnsafe();
-    let services: Services<RS, E> = Effect.die(
-      new Error(`The layer of "${name}" is not built.`),
+    let services: Services<RS, E | Cause.NoSuchElementError> = Effect.fail(
+      new Cause.NoSuchElementError(`The layer of "${name}" is not built.`),
     );
     beforeAll(() =>
       toPromise(

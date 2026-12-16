@@ -65,7 +65,7 @@ effectTest(
             }),
           );
         },
-        () => Effect.die(new Error("Unexpected fallback")),
+        () => assert.fail("Unexpected fallback"),
       );
       assert.deepEqual(order, ["write", "load", "copied"]);
     }),
@@ -97,7 +97,7 @@ effectTest("a rejected write cannot mask a download failure", () =>
     const result = yield* writePendingText(
       Effect.fail(failure),
       () => Promise.reject(new Error("denied")),
-      () => Effect.die(new Error("No content to copy")),
+      () => assert.fail("No content to copy"),
     ).pipe(Effect.flip);
     assert.equal(result, failure);
   }),

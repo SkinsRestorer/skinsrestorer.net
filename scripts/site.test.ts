@@ -106,12 +106,10 @@ const staticDocsMetadataPath = Effect.fn("staticDocsMetadataPath")(function* (
       }),
   );
   if (Exit.isSuccess(exit))
-    return yield* Effect.die(
-      new Error("Static middleware did not request the cache"),
-    );
+    assert.fail("Static middleware did not request the cache");
   const error = Cause.squash(exit.cause);
   if (error === stop && captured) return captured;
-  return yield* Effect.die(error);
+  return yield* new Cause.UnknownError(error);
 });
 
 const text = (response: Response) => readTestBody(() => response.text());

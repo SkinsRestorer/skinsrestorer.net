@@ -18,20 +18,18 @@ export const never = () => toPromise(Effect.never);
 export const untilAborted = (
   signal: AbortSignal | null | undefined,
   onAbort?: () => void,
-) =>
-  toPromise(
-    Effect.callback<never>((resume) => {
-      signal?.addEventListener(
-        "abort",
-        () => {
-          onAbort?.();
-          // The promise rejects with the reason itself, as fetch does.
-          resume(Effect.die(signal.reason));
-        },
-        { once: true },
-      );
-    }),
+) => {
+  const request = Promise.withResolvers<never>();
+  signal?.addEventListener(
+    "abort",
+    () => {
+      onAbort?.();
+      request.reject(signal.reason);
+    },
+    { once: true },
   );
+  return request.promise;
+};
 
 /**
  * Wait `millis` of real time, so pending timers and promise callbacks run.
