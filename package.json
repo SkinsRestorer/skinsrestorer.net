@@ -76,7 +76,7 @@
     "@effect/platform-node": "4.2.1",
     "@effect/tsgo": "0.76.2",
     "@happy-dom/global-registrator": "^21.0.4",
-    "@posthog/rollup-plugin": "^1.6.3",
+    "@posthog/rollup-plugin": "^2.0.0",
     "@shadcn/lint": "0.2.5",
     "@tailwindcss/vite": "4.3.5",
     "@tanstack/eslint-plugin-router": "1.163.0",
