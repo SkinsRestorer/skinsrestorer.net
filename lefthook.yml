@@ -13,9 +13,22 @@ pre-commit:
       run: bunx --no-install oxfmt --no-error-on-unmatched-pattern {staged_files}
       stage_fixed: true
 
-# Typecheck, docs:java, and the build stay in CI. They need generated
-# Cloudflare types, Maven, or a full Vite build and take minutes.
+    # Typecheck, docs:java, and the build stay in CI. They need generated
+    # Cloudflare types, Maven, or a full Vite build and take minutes.
+    - name: whitespace
+      run: git diff --cached --check
+    - name: secrets
+      run: bun scripts/check-staged-secrets.ts
+
 pre-push:
+  commands:
+    verify-push:
+      use_stdin: true
+      run: sh .lefthook/push.sh
+
+push-checks:
+  # The pre-push wrapper overrides this default with the actual updated paths.
+  files: git ls-files
   parallel: true
   commands:
     knip:
