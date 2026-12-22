@@ -33,7 +33,9 @@ export interface AnalyticsEvents {
     to: Locale;
     outcome: LanguageAnswer;
   };
+  skin_result_copy_completed: { item: "command" | "texture"; success: boolean };
   skin_command_generated: {
+    failure_kind: string | null;
     /** The generation status, or "stopped" when the visitor stopped waiting. */
     outcome: string;
     command: StudioPurpose;

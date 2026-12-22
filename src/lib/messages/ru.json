@@ -563,6 +563,7 @@
   "studio.title": "Студия скинов",
   "studio.unsavedChanges": "Несохранённые изменения",
   "studio.unsavedChangesDraftKept": "Изменения не сохранены, черновик сохранён",
+  "studio.retryWithoutCape": "Повторить без плаща",
   "studio.uploadFailedTryAgainCheckKey": "Ваш выбор сохранён. Проверьте API-ключ MineSkin в дополнительных настройках и попробуйте снова.",
   "studio.uploadFailedTryAgainOrOfficial": "Ваш выбор сохранён. Попробуйте снова или смените способ загрузки в дополнительных настройках.",
   "studio.uploadSkin": "Загрузить скин",

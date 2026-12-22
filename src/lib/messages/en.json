@@ -563,6 +563,7 @@
   "studio.title": "Skin Studio",
   "studio.unsavedChanges": "Unsaved changes",
   "studio.unsavedChangesDraftKept": "Unsaved changes, draft saved",
+  "studio.retryWithoutCape": "Retry without cape",
   "studio.uploadFailedTryAgainCheckKey": "Your choices are kept. Check your MineSkin API key under Advanced options, then try again.",
   "studio.uploadFailedTryAgainOrOfficial": "Your choices are kept. Try again, or switch the upload method under Advanced options.",
   "studio.uploadSkin": "Upload skin",

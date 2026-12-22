@@ -4,6 +4,7 @@ import { isMessageKey } from "@/lib/messages";
 import { Check, Copy, LoaderCircle, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
+import { analytics } from "@/lib/analytics";
 import { AdvancedOptions } from "@/components/advanced-options";
 import { CapePicker, MineSkinKeyField } from "@/components/cape-support-fields";
 import { ModelSelector } from "@/components/model-selector";
@@ -25,7 +26,7 @@ import { useT } from "@/lib/i18n-react";
 import type { SkinVariant } from "@/lib/skin";
 import type { SelectedSkin } from "@/lib/skin-selection";
 import { defaultSkinName, suggestSkinName } from "@/lib/studio";
-import type { UploadMethod } from "@/lib/studio-options";
+import { NO_CAPE_VALUE, type UploadMethod } from "@/lib/studio-options";
 import type { GenerationResult } from "@/lib/studio-generation";
 import { cn, findOption } from "@/lib/utils";
 import type { StudioCommandForm } from "./use-studio-command-form";
@@ -50,6 +51,7 @@ export function StudioCommandOptions(props: {
     command;
   const generateHintId = useId();
   const purposeHintId = useId();
+  const advanced = useRef<HTMLDivElement>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
   /** Wraps the MineSkin key field, for focus and its Enter key. */
   const keyField = useRef<HTMLDivElement>(null);
@@ -248,42 +250,44 @@ export function StudioCommandOptions(props: {
         </FieldGroup>
 
         {/* The command form removes a cape that the method cannot apply. */}
-        <form.Field name="method">
-          {(methodField) => (
-            <AdvancedOptions
-              method={methodField.state.value}
-              onMethodChange={(value: UploadMethod) => {
-                methodField.handleChange(value);
-              }}
-              open={advancedOpen}
-              onOpenChange={setAdvancedOpen}
-              officialFields={
-                <form.Field
-                  name="apiKey"
-                  listeners={{
-                    // A new key needs a new check before capes.
-                    onChange: capes.reset,
-                  }}
-                >
-                  {(field) => (
-                    <div ref={keyField} className="contents">
-                      <MineSkinKeyField
-                        value={field.state.value}
-                        status={capes.status}
-                        noCapes={capes.supportedCapes.length === 0}
-                        onChange={field.handleChange}
-                        onBlur={field.handleBlur}
-                        onCheckCapeAccess={() => {
-                          capes.verify(field.state.value.trim());
-                        }}
-                      />
-                    </div>
-                  )}
-                </form.Field>
-              }
-            />
-          )}
-        </form.Field>
+        <div ref={advanced}>
+          <form.Field name="method">
+            {(methodField) => (
+              <AdvancedOptions
+                method={methodField.state.value}
+                onMethodChange={(value: UploadMethod) => {
+                  methodField.handleChange(value);
+                }}
+                open={advancedOpen}
+                onOpenChange={setAdvancedOpen}
+                officialFields={
+                  <form.Field
+                    name="apiKey"
+                    listeners={{
+                      // A new key needs a new check before capes.
+                      onChange: capes.reset,
+                    }}
+                  >
+                    {(field) => (
+                      <div ref={keyField} className="contents">
+                        <MineSkinKeyField
+                          value={field.state.value}
+                          status={capes.status}
+                          noCapes={capes.supportedCapes.length === 0}
+                          onChange={field.handleChange}
+                          onBlur={field.handleBlur}
+                          onCheckCapeAccess={() => {
+                            capes.verify(field.state.value.trim());
+                          }}
+                        />
+                      </div>
+                    )}
+                  </form.Field>
+                }
+              />
+            )}
+          </form.Field>
+        </div>
 
         <div className="flex flex-col gap-1.5">
           <Button
@@ -350,6 +354,31 @@ export function StudioCommandOptions(props: {
                   : "studio.uploadFailedTryAgainCheckKey",
               )}
             </p>
+            {options.method === "axolotl" &&
+              options.capeUuid !== NO_CAPE_VALUE && (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={submitting || !!command.pendingGallery}
+                  onClick={() => {
+                    command.chooseCape(NO_CAPE_VALUE);
+                    void form.handleSubmit();
+                  }}
+                >
+                  {t("studio.retryWithoutCape")}
+                </Button>
+              )}
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setAdvancedOpen(true);
+                advanced.current?.scrollIntoView({ block: "center" });
+              }}
+            >
+              {t("studio.openAdvancedOptions")}
+            </Button>
           </AlertDescription>
         </Alert>
       )}
@@ -479,12 +508,20 @@ function CopyField(props: { label: string; value: string; oneLine?: boolean }) {
           onSuccess: () =>
             Effect.sync(() => {
               // The icon change alone is easy to miss.
+              void analytics.capture("skin_result_copy_completed", {
+                item: props.oneLine ? "texture" : "command",
+                success: true,
+              });
               toast.success(t("common.copiedClipboard"), {
                 id: `copy-${id}`,
               });
             }).pipe(Effect.andThen(flash(setCopied, 1400))),
           onFailure: () =>
             Effect.sync(() => {
+              void analytics.capture("skin_result_copy_completed", {
+                item: props.oneLine ? "texture" : "command",
+                success: false,
+              });
               // Clicking the text selects all of it for a manual copy.
               toast.error(t("common.failedCopy"), {
                 description: t("studio.selectTextToCopy"),

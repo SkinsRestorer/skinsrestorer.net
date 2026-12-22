@@ -49,10 +49,17 @@ const submitAtom = Atom.keepAlive(
       const { generation, input, upload } = submission;
       const started = yield* Clock.currentTimeMillis;
       yield* generation.generate(input, upload);
-      const outcome = generation.for(input).status;
+      const state = generation.for(input);
+      const outcome = state.status;
       const ended = yield* Clock.currentTimeMillis;
       // Measures the upload funnel; "idle" means the visitor stopped waiting.
       void analytics.capture("skin_command_generated", {
+        failure_kind:
+          state.status !== "failed"
+            ? null
+            : typeof state.message === "string"
+              ? "provider"
+              : state.message.key,
         outcome: outcome === "idle" ? "stopped" : outcome,
         command: input.purpose,
         method: submission.method,
