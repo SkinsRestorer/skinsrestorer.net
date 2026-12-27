@@ -1,5 +1,5 @@
-import en from "./en.json";
-import type { Locale } from "../i18n";
+import en from "./en.json" with { type: "json" };
+import type { Locale } from "../i18n.ts";
 import { Data, Deferred, Effect, Record as Rec, Result, Schema } from "effect";
 
 export type MessageKey = keyof typeof en;
@@ -49,9 +49,12 @@ const loaders: Record<
   Exclude<Locale, "en">,
   Effect.Effect<Catalog, MessagesLoadError>
 > = {
-  ru: loadCatalog("ru", () => import("./ru.json")),
-  es: loadCatalog("es", () => import("./es.json")),
-  "pt-BR": loadCatalog("pt-BR", () => import("./pt-BR.json")),
+  ru: loadCatalog("ru", () => import("./ru.json", { with: { type: "json" } })),
+  es: loadCatalog("es", () => import("./es.json", { with: { type: "json" } })),
+  "pt-BR": loadCatalog(
+    "pt-BR",
+    () => import("./pt-BR.json", { with: { type: "json" } }),
+  ),
 };
 
 export function registerMessages(locale: Locale, catalog: Catalog) {

@@ -17,7 +17,7 @@ import {
 import { Digest } from "effect/crypto";
 import type { HttpClient } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { httpClientLayer } from "../../src/lib/effect-http";
+import { httpClientLayer } from "../../src/lib/effect-http.ts";
 
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
 export class ToolError extends Schema.TaggedError<

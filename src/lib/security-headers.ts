@@ -3,7 +3,7 @@
  * assets, which Cloudflare serves without running the worker.
  */
 
-import { POSTHOG_HOST, POSTHOG_UI_HOST } from "./posthog-hosts";
+import { POSTHOG_HOST, POSTHOG_UI_HOST } from "./posthog-hosts.ts";
 import { Record } from "effect";
 
 // Browsers send violation reports to the site, which removes page addresses'

@@ -1,5 +1,5 @@
-import { type MessageKey, messageFields } from "./messages";
-import { messageKeySchema, messageValuesSchema } from "./messages/schema";
+import { type MessageKey, messageFields } from "./messages/index.ts";
+import { messageKeySchema, messageValuesSchema } from "./messages/schema.ts";
 import { Effect, Exit, Layer, ManagedRuntime, Schema, Scope } from "effect";
 import {
   FetchHttpClient,
