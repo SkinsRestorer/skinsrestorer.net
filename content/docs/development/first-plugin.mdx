@@ -3,7 +3,7 @@ title: "Build your first skin plugin"
 description: "Compile a Bukkit plugin that saves and applies a player-name skin."
 docType: "tutorial"
 appliesTo: "Paper / Spigot, Bukkit scheduling, API 15.12.6"
-reviewed: "2026-10-01"
+reviewed: "2026-12-27"
 version: "15.12.6"
 icon: "Hammer"
 ---
@@ -12,7 +12,9 @@ This tutorial creates `/exampleskin <accountName>`. It fetches the skin outside 
 
 ## Before you start
 
-You need Maven, JDK 21 or newer, and a standalone Paper or Spigot test server with SkinsRestorer 15.12.6. The example uses Bukkit scheduling and does **not** declare Folia support.
+Use Maven with JDK 25 and a standalone Paper or Spigot test server with SkinsRestorer 15.12.6 or 15.12.7. The example uses Bukkit scheduling and does **not** declare Folia support.
+
+Run `mvn -version` before you start. The API JAR contains Java 25 classes. If the compiler reports class file version 69 instead of 65, set `JAVA_HOME` to JDK 25 and run Maven again. Keep the Java 21 output target in the POM.
 
 A proxy backend also needs [backend API configuration](/docs/development/proxy-api).
 

@@ -3,12 +3,14 @@ title: "Dependencies and API lifecycle"
 description: "Add the public API without bundling it and initialize after SkinsRestorer."
 docType: "reference"
 appliesTo: "Java plugins using API 15.12.6"
-reviewed: "2026-10-01"
+reviewed: "2026-12-27"
 version: "15.12.6"
 icon: "Braces"
 ---
 
 Use `net.skinsrestorer:skinsrestorer-api:15.12.6` as a compile-time dependency. The installed SkinsRestorer plugin supplies it at runtime.
+
+Build with JDK 25 to read the published API classes. If your server uses SkinsRestorer 15.12.7, keep the 15.12.6 API dependency. These plugin releases share the same API sources.
 
 ## Add to your build file
 
