@@ -13,7 +13,7 @@ Keep each change focused. Avoid unrelated formatting and dependency updates.
 
 ## Prepare a checkout
 
-Use the Bun version in `package.json`. Use Node.js 22.18 or later. The Java example check needs JDK 21 or newer and Maven.
+Use the Bun version in `package.json` and Node.js 22.18 or later. Before you check the Java example, run `mvn -version` and verify that Maven uses JDK 25 or newer.
 
 ```bash
 bun install --frozen-lockfile

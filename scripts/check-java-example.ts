@@ -56,7 +56,7 @@ export const checkJavaExample = Effect.fn("Docs.checkJavaExample")(
               ToolError.make({
                 operation: "compile Java example",
                 cause: new Error(
-                  `Java example build failed with exit code ${status}`,
+                  `Java example build failed with exit code ${status}. Run mvn -version to check that Maven uses JDK 25 or newer.`,
                 ),
               }),
             );

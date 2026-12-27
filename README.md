@@ -11,7 +11,7 @@ With the preview running, run `bun run test:site` to test production routes and 
 
 File routes live in `src/routes`. TanStack generates `src/routeTree.gen.ts`.
 `src/lib/docs-collection.ts` defines the docs collection with the Fumadocs MDX macro API, so it needs no generated files.
-`bun install` generates the route tree. Run `bun run typecheck` to regenerate it and run `tsc`.
+`bun install` generates the route tree. Run `bun run typecheck` to regenerate it and check the types with `tsrs`.
 
 ## Checks and tests
 
@@ -21,7 +21,7 @@ File routes live in `src/routes`. TanStack generates `src/routeTree.gen.ts`.
 - `bun run test` runs the Bun unit tests. Tests run without a DOM by default.
   A `.dom.test.tsx` file calls `registerDom()` from `src/test/dom.ts` to get happy-dom globals.
   Read [the contribution guide](CONTRIBUTING.md#test-focus-and-interaction) for details.
-- `bun run docs:java` compiles the documented Java plugin. It needs JDK 21 or newer and Maven.
+- `bun run docs:java` compiles the documented plugin with Maven. Check that `mvn -version` reports JDK 25 or newer. The plugin targets Java 21, but the compiler must read the Java 25 classes in the SkinsRestorer API.
 
 GitHub Actions runs the tests, Worker type generation, `check`, `docs:java`, the build, the deployment dry run, and the production-route tests.
 CI does not run `bun run typecheck`, because lint already reports compiler errors.
@@ -35,7 +35,7 @@ Keep private keys in variables without the `VITE_` prefix.
 
 The project uses the Cloudflare Vite plugin and `cf` CLI.
 `cloudflare.config.ts` defines the `skinsrestorer-website` Worker, Node.js compatibility, logs, and traces.
-Builds write the deployable Worker and static assets to `.cloudflare/output/v0`.
+Builds write the deployable Worker and static assets to `.cloudflare/output/v1`.
 
 Cloudflare serves matching static assets before invoking the Worker.
 Prerendered pages keep their complete HTML, while server functions and public endpoints remain available through the Worker.
