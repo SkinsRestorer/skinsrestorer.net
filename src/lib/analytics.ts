@@ -1,4 +1,4 @@
-import { Deferred, Effect, Result, Schema } from "effect";
+import { Deferred, Effect, Random, Result, Schema } from "effect";
 import type { PostHog, PostHogConfig } from "posthog-js";
 import type { AnalyticsEvent, AnalyticsProperties } from "./analytics-events";
 import { redactEditorParams } from "./analytics-redact";
@@ -39,7 +39,12 @@ interface AnalyticsOptions {
   loadPostHog: () => Promise<PostHogClient>;
 }
 
-function postHogConfig(): Partial<PostHogConfig> {
+const diagnosticSampleRate = 0.1;
+
+// Draw once when the visitor answers, without setting a cookie or creating an
+// identifier. Keep related measurements on the same page in the same sample.
+export function postHogConfig(draw: number) {
+  const sampled = draw < diagnosticSampleRate;
   return {
     api_host: POSTHOG_HOST,
     ui_host: POSTHOG_UI_HOST,
@@ -62,16 +67,9 @@ function postHogConfig(): Partial<PostHogConfig> {
         "[data-no-dead-click]",
       ],
     },
-    // Keep navigation and actions without recording clicks on arbitrary content.
-    autocapture: {
-      dom_event_allowlist: ["click"],
-      css_selector_allowlist: [
-        "a[href]",
-        "button",
-        "input[type=submit]",
-        "[role=button]",
-      ],
-    },
+    // Studio outcomes and outbound links have their own explicit events.
+    autocapture: false,
+    capture_pageleave: false,
     session_recording: {
       sampleRate: 0.1,
       // Replay snapshots reach before_send uncompressed, so the redaction
@@ -79,12 +77,24 @@ function postHogConfig(): Partial<PostHogConfig> {
       // carries them is still compressed.
       compress_events: false,
     },
-    // Record which element and phase made INP or CLS slow.
-    capture_performance: { web_vitals_attribution: true },
+    capture_performance: {
+      web_vitals: sampled,
+      web_vitals_attribution: sampled,
+    },
     debug: import.meta.env.DEV,
     // Texture links identify a skin; keep them out of events and replays.
-    before_send: (event) => redactEditorParams(event),
-  };
+    before_send: (event) => {
+      if (
+        event.event === "$web_vitals" ||
+        (event.event === "skin_library_action_completed" &&
+          event.properties["action"] === "select")
+      ) {
+        if (!sampled) return null;
+        event.properties["sample_rate"] = diagnosticSampleRate;
+      }
+      return redactEditorParams(event);
+    },
+  } satisfies Partial<PostHogConfig>;
 }
 
 // PostHog names its entries ph_<token>_* and ph_<feature>_<token>, such as
@@ -161,19 +171,21 @@ export function createAnalytics(options: AnalyticsOptions) {
       catch: (cause) => PostHogLoadError.make({ cause }),
     }).pipe(
       Effect.flatMap((posthog) =>
-        Effect.sync(() => {
-          if (getConsent() === "pending") {
-            client = undefined;
-            return undefined;
-          }
-          if (!started) {
-            posthog.init(token, postHogConfig());
-            started = posthog;
-            // An earlier visit may have left entries before a decline.
-            if (getConsent() === "denied") clearStorage();
-          }
-          return posthog;
-        }),
+        Random.next.pipe(
+          Effect.map((draw) => {
+            if (getConsent() === "pending") {
+              client = undefined;
+              return undefined;
+            }
+            if (!started) {
+              posthog.init(token, postHogConfig(draw));
+              started = posthog;
+              // An earlier visit may have left entries before a decline.
+              if (getConsent() === "denied") clearStorage();
+            }
+            return posthog;
+          }),
+        ),
       ),
       // Try again on the next page view or choice.
       Effect.catchTag("PostHogLoadError", () =>

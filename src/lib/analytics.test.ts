@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { CONSENT_STORAGE_KEY } from "./analytics-consent";
 import { HttpError } from "./effect-http";
-import { createAnalytics } from "./analytics";
+import { createAnalytics, postHogConfig } from "./analytics";
 import { Effect } from "effect";
 import { effectTest } from "@/tests/effect-test";
 
@@ -236,3 +237,49 @@ effectTest(
       assert.equal(calls.at(-1), "exception Error: HTTP response");
     }),
 );
+
+test("volume controls preserve explicit outcomes and redact texture links in both samples", () => {
+  for (const draw of [0.09, 0.1]) {
+    const config = postHogConfig(draw);
+    assert.equal(config.autocapture, false);
+    assert.equal(config.capture_pageleave, false);
+    assert.equal(config.capture_performance.web_vitals, draw < 0.1);
+    for (const event of [
+      "$pageview",
+      "$exception",
+      "skin_command_generated",
+      "skin_result_copy_completed",
+      "skin_library_action_completed",
+      "outbound_link_clicked",
+    ]) {
+      const result = config.before_send({
+        uuid: "test",
+        event,
+        properties: {
+          action: "download",
+          $current_url: "/upload?texture=private",
+        },
+      });
+      assert.deepEqual(result?.properties, {
+        action: "download",
+        $current_url: "/upload?texture=redacted",
+      });
+    }
+  }
+});
+
+test("only performance events and library selections use the page sample", () => {
+  for (const event of ["$web_vitals", "skin_library_action_completed"]) {
+    const input = {
+      uuid: "test",
+      event,
+      properties: { action: "select", $current_url: "/upload?texture=private" },
+    };
+    assert.equal(postHogConfig(0.1).before_send(input), null);
+    assert.deepEqual(postHogConfig(0.09).before_send(input)?.properties, {
+      action: "select",
+      $current_url: "/upload?texture=redacted",
+      sample_rate: 0.1,
+    });
+  }
+});

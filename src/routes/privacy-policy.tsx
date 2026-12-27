@@ -77,7 +77,9 @@ function PrivacyPolicyPage() {
         </p>
         <ul>
           <li>The pages you view, with the page address and referrer</li>
-          <li>Clicks on links and buttons</li>
+          <li>
+            Clicks on links to other sites and clicks that appear unresponsive
+          </li>
           <li>
             Actions in the tools, such as opening, saving, or exporting a skin
             in the Studio
@@ -87,8 +89,9 @@ function PrivacyPolicyPage() {
             documentation feedback that you submit
           </li>
           <li>
-            Page performance, including which element made the page slow to
-            respond or shift
+            On about 1 in 10 page loads, selections in the skin library and page
+            performance, including which element made the page slow to respond
+            or shift
           </li>
           <li>
             Script errors, with the error message, stack trace, and page address

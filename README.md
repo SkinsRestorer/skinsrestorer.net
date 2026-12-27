@@ -65,6 +65,14 @@ It uses GitHub's `GITHUB_SHA` or the current Git commit as the release version.
 The private key stays in the build environment. Do not use a `VITE_` prefix for it.
 Local and pull-request builds skip uploads when the key is absent.
 
+## Analytics coverage
+
+Keep automatic click capture and page exit events off. The site samples Web Vitals and library selections on 10% of page loads. Those events carry `sample_rate: 0.1`. Use the other actions for upload, generation, copy and download counts. A selection count cannot serve as the denominator for those actions.
+
+Check the PostHog usage period and the project time zone before comparing days. Compare daily `$pageview` counts with page requests in Cloudflare. A gap in PostHog while the site still serves requests means coverage is incomplete. Exclude that day and check ingestion before drawing conclusions about a change.
+
+To forecast the next period, count the events from seven complete days. Divide by seven and multiply by the number of days in the next period. Include headroom for traffic spikes. After a reset, check a consented test upload from page view through generation and result copy.
+
 ## Skin editor privacy
 
 Studio, Upload, and Generator share a local skin library and editor. The retired `/editor` route redirects to Studio. Gallery browsing reads the official catalog from `cool-skins.skinsrestorer.net` and images from `textures.minecraft.net`; it does not save gallery entries until the user chooses to keep or edit a copy. Kept skins and editor drafts live in the `skinsrestorer-skins` IndexedDB database (`src/lib/skin-library.ts`). The editor work surface, the skin lists, and skin names carry the `ph-no-capture` class, so PostHog autocapture and session replay skip them. Library events record only the action kind. `src/lib/analytics.ts` also removes `texture` and `handoff` values from event URLs.
