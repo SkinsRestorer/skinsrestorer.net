@@ -186,6 +186,34 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: bunx cf deploy --prebuilt --mode production
 
+      # A successful upload can precede the new files reaching this runner.
+      # Check the package itself before testing routes against its schema.
+      - name: Wait for the deployed client and search indexes
+        env:
+          SITE_TEST_URL: https://skinsrestorer.net
+        timeout-minutes: 2
+        run: |
+          assets=.cloudflare/output/v1/workers/default/assets
+          entry=$(grep -oE 'src="/_build/index-[^"]+\.js"' "$assets/index.html")
+          test -n "$entry"
+          current_package() {
+            local index path
+            curl -fsS --compressed --max-time 10 "$SITE_TEST_URL/" -o "$RUNNER_TEMP/home.html" || return 1
+            grep -Fq "$entry" "$RUNNER_TEMP/home.html" || { echo "Waiting for $entry"; return 1; }
+            for index in "$assets"/api/search/*; do
+              path=${index#"$assets"}
+              curl -fsS --compressed --max-time 10 "$SITE_TEST_URL$path" -o "$RUNNER_TEMP/search-index" || return 1
+              cmp -s "$index" "$RUNNER_TEMP/search-index" || { echo "Waiting for $path"; return 1; }
+            done
+          }
+          until current_package; do
+            if (( SECONDS >= 60 )); then
+              echo "::error::Production still differs from the uploaded client or search indexes."
+              exit 1
+            fi
+            sleep 3
+          done
+
       - name: Verify production deployment
         env:
           SITE_TEST_URL: https://skinsrestorer.net
