@@ -41,11 +41,11 @@ function isSerovalJson(value: unknown): value is SerovalJSON {
 /** Set or, for undefined, remove `NODE_ENV` in the real process environment. */
 function setNodeEnv(value: string | undefined) {
   if (value === undefined) {
-    // oxlint-disable-next-line effecttsgo/process-env -- TanStack's static middleware client reads the real NODE_ENV, so the test restores it there.
+    // TanStack's static middleware client reads the real NODE_ENV, so the test restores it there.
     delete process.env.NODE_ENV;
     return;
   }
-  // oxlint-disable-next-line effecttsgo/process-env -- TanStack's static middleware client reads the real NODE_ENV, so the test switches it there.
+  // TanStack's static middleware client reads the real NODE_ENV, so the test switches it there.
   process.env.NODE_ENV = value;
 }
 
