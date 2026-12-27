@@ -22,8 +22,7 @@ import NotFound from "@/components/not-found";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/sonner";
 import {
-  locales,
-  localeNames,
+  localeOptions,
   localizeHref,
   localizePath,
   splitLocalePath,
@@ -96,11 +95,6 @@ export const Route = createRootRoute({
   notFoundComponent: NotFound,
   errorComponent: ErrorPage,
 });
-
-const localeOptions = locales.map((code) => ({
-  locale: code,
-  name: localeNames[code],
-}));
 
 function RootDocument({ children }: { children: React.ReactNode }) {
   const [pageReady, setPageReady] = useState(false);

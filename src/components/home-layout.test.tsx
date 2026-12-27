@@ -3,6 +3,7 @@ import { test } from "bun:test";
 import { FrameworkProvider } from "fumadocs-core/framework";
 import { RootProvider } from "fumadocs-ui/provider/base";
 import { renderToStaticMarkup } from "react-dom/server";
+import { localeOptions } from "@/lib/i18n";
 import { fumadocsMessages } from "@/lib/messages/fumadocs";
 import { HomeLayout } from "./home-layout";
 
@@ -17,7 +18,11 @@ function render(pathname = "/") {
     >
       <RootProvider
         search={{ enabled: false }}
-        i18n={{ locale: "en", translations: fumadocsMessages("en") }}
+        i18n={{
+          locale: "en",
+          locales: localeOptions,
+          translations: fumadocsMessages("en"),
+        }}
       >
         <HomeLayout>
           <h1>Page content</h1>

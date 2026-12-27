@@ -4,7 +4,7 @@ import {
   DocsDescription,
   DocsPage,
   DocsTitle,
-} from "fumadocs-ui/page";
+} from "fumadocs-ui/layouts/docs/page";
 import { CalendarCheck, Layers, Tag } from "lucide-react";
 import { DateTime, Option } from "effect";
 import { type KeyboardEvent, use } from "react";

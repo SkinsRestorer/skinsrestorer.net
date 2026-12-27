@@ -9,6 +9,11 @@ export const localeNames: Record<Locale, string> = {
   es: "Español",
   "pt-BR": "Português (Brasil)",
 };
+export const localeOptions = locales.map((code) => ({
+  locale: code,
+  name: localeNames[code],
+}));
+
 export const i18n = defineI18n({
   defaultLanguage: "en",
   languages: [...locales],

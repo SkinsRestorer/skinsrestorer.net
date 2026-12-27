@@ -48,9 +48,7 @@ export function HomeLayout({ children }: { children: ReactNode }) {
       </a>
       <FumadocsHomeLayout
         {...baseOptions}
-        slots={slots}
-        // oxlint-disable-next-line typescript/no-deprecated -- the replacement is a custom slot; this prop hides the language switch on pages without a translated URL
-        i18n={localizedPage}
+        slots={localizedPage ? slots : { ...slots, languageSelect: false }}
         links={[
           {
             type: "main",

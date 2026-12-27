@@ -1,16 +1,12 @@
 import type { SortedResult } from "fumadocs-core/search";
-import type { SearchClient } from "fumadocs-core/search/client";
-import { staticClient } from "fumadocs-core/search/client/orama-static";
-import { Effect, Schema } from "effect";
+import {
+  type SearchResultTable,
+  useStaticSearch,
+} from "fumadocs-core/search/client";
+import { Number as Num } from "effect";
+import { useMemo, useState } from "react";
 import { create, type Language } from "zbsearch";
-import { runHttpEffect } from "./effect-http";
-import { isLocale, type Locale } from "./i18n";
-
-const TaggedFailure = Schema.TaggedError;
-class DocsSearchError extends TaggedFailure<
-  DocsSearchError,
-  { readonly brand: unique symbol }
->()("DocsSearchError", { message: Schema.String, cause: Schema.Unknown }) {}
+import type { Locale } from "./i18n";
 
 export const searchLanguages: Record<Locale, Language> = {
   en: "english",
@@ -51,18 +47,18 @@ function matchesAll(text: string, terms: string[]) {
  * pages whose heading, contains every query word ahead of the rest. Keep the
  * engine's order inside each tier.
  */
-export function rankDocsResults(
-  results: SortedResult[],
+export function rankDocsResults<T extends SortedResult | SearchResultTable>(
+  results: T[],
   query: string,
-): SortedResult[] {
+): T[] {
   const terms = words(query);
-  const groups: [SortedResult, ...SortedResult[]][] = [];
+  const groups: [T, ...T[]][] = [];
   for (const result of results) {
     const last = groups.at(-1);
     if (result.type === "page" || !last) groups.push([result]);
     else last.push(result);
   }
-  const tier = (group: [SortedResult, ...SortedResult[]]) => {
+  const tier = (group: [T, ...T[]]) => {
     if (terms.length === 0) return 0;
     const [first] = group;
     if (first.type === "page" && matchesAll(first.content, terms)) return 2;
@@ -86,61 +82,45 @@ export function docsSearchUrl(locale: Locale) {
   return `/api/search/${locale}`;
 }
 
-/** Match the server tokenizer when loading the exported locale database. */
-export function createDocsSearchClient(
-  locale: Locale,
-  from = docsSearchUrl(locale),
-): SearchClient {
-  const connect = (url: string) =>
-    staticClient({
-      from: url,
-      locale,
-      // The limit caps raw hits before grouping. Fewer hits per page leave room
-      // for more pages, which the ranking below then reorders.
-      search: { limit: 80, groupBy: { properties: ["page_id"], maxResult: 3 } },
-      initDB: (language) =>
-        create({
-          schema: { _: "string" },
-          language:
-            (isLocale(language) ? searchLanguages[language] : undefined) ??
-            "english",
-        }),
-    });
-  let client = connect(from);
-  let attempt = 0;
-  let loaded = false;
-  /**
-   * Fumadocs caches the database promise per URL, including a failed
-   * download. After a failure, the next search loads from a new URL, so
-   * search recovers without a page reload.
-   */
-  const reconnect = (failed: SearchClient) =>
-    Effect.sync(() => {
-      if (loaded || client !== failed) return;
-      attempt += 1;
-      client = connect(
-        `${from}${from.includes("?") ? "&" : "?"}retry=${attempt}`,
-      );
-    });
-  const search = Effect.fn("DocsSearch.search")(function* (query: string) {
-    const current = client;
-    const results = yield* Effect.tryPromise({
-      try: () => Promise.resolve(current.search(query)),
-      catch: (cause) =>
-        DocsSearchError.make({
-          cause,
-          message:
-            cause instanceof Error ? cause.message : "Docs search failed",
-        }),
-    }).pipe(Effect.tapError(() => reconnect(current)));
-    // A successful query proves the cached database promise has resolved.
-    // Later query errors cannot be fixed by downloading that database again.
-    if (client === current) loaded = true;
-    return rankDocsResults(results, query);
+/** Match the server tokenizer when opening the exported index. */
+export function createDocsSearchIndex(locale: Locale) {
+  return create({
+    schema: { content: "string", url: "string" },
+    language: searchLanguages[locale],
   });
+}
+
+export function useDocsSearch(locale: Locale) {
+  const [attempt, setAttempt] = useState(0);
+  const url = docsSearchUrl(locale);
+  const { data, onSearchChange, ...state } = useStaticSearch({
+    from: attempt === 0 ? url : `${url}?retry=${attempt}`,
+    locale,
+    initDB: () => createDocsSearchIndex(locale),
+    // The limit counts raw hits. Keep room for pages beyond the first few.
+    search: { limit: 80, groupBy: { properties: ["page_id"], maxResult: 3 } },
+  });
+  const ranked = useMemo(
+    () =>
+      data && {
+        query: data.query,
+        items: rankDocsResults(data.items, data.query),
+      },
+    [data],
+  );
+
+  // Fumadocs caches rejected downloads by URL. Let readers retry with the
+  // same query or start a fresh request when they change it.
+  function retry() {
+    setAttempt(Num.increment);
+  }
   return {
-    ...(client.deps === undefined ? {} : { deps: client.deps }),
-    // Fumadocs calls this with each query and shows the rejection's error.
-    search: (query) => runHttpEffect(search(query)),
+    ...state,
+    ...(ranked === undefined ? {} : { data: ranked }),
+    retry,
+    onSearchChange(query: string) {
+      if (state.error && !state.isLoading) retry();
+      onSearchChange(query);
+    },
   };
 }

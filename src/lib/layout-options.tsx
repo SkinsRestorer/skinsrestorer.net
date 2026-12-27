@@ -36,8 +36,6 @@ const baseOptions: BaseLayoutProps = {
 export function getBaseOptions(locale: Locale): BaseLayoutProps {
   return {
     ...baseOptions,
-    // oxlint-disable-next-line typescript/no-deprecated -- keeps the language switch; the slot-based replacement is not equivalent
-    i18n: true,
     nav: { ...baseOptions.nav, url: locale === "en" ? "/" : `/${locale}` },
   };
 }

@@ -1,34 +1,16 @@
 import { createFromSource } from "fumadocs-core/search/server";
-import { Effect, Schema } from "effect";
+import { Effect } from "effect";
+import { searchLanguages } from "./docs-search-client";
 import type { Locale } from "./i18n";
 import { source } from "./source";
 
-const searchAPI = createFromSource(source, {
-  // oxlint-disable-next-line typescript/no-deprecated -- removing it switches to the multilingual tokenizer and changes search results
-  localeMap: {
-    en: { language: "english" },
-    ru: { language: "russian" },
-    es: { language: "spanish" },
-    "pt-BR": { language: "portuguese" },
-  },
-  search: { groupBy: { properties: ["page_id"], maxResult: 3 } },
-});
-
-const decodeExport = Schema.decodeUnknownEffect(
-  Schema.Struct({
-    type: Schema.Literal("i18n"),
-    data: Schema.Record(Schema.String, Schema.Unknown),
-  }),
-);
-
-/** Export one locale, so the browser downloads and builds only its index. */
+/** Build only this locale's pages, using the same tokenizer as the browser. */
 export const docsSearchIndex = Effect.fn("Docs.searchIndex")(function* (
   locale: Locale,
 ) {
-  const raw = yield* Effect.promise(() => searchAPI.export());
-  const exported = yield* decodeExport(raw);
-  return Response.json({
-    type: "i18n",
-    data: { [locale]: exported.data[locale] },
-  });
+  const search = createFromSource(
+    { ...source, getPages: () => source.getPages(locale) },
+    { language: searchLanguages[locale] },
+  );
+  return yield* Effect.promise(() => search.staticGET());
 });

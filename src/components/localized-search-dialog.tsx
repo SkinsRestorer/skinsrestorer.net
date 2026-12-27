@@ -1,8 +1,8 @@
 import { useMatch } from "@tanstack/react-router";
 import { useAtomValue } from "@effect/atom-react";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { useMemo } from "react";
-import { useDocsSearch } from "fumadocs-core/search/client";
+import { useMemo, useRef } from "react";
+import { Button } from "@/components/ui/button";
 import {
   SearchDialog,
   SearchDialogClose,
@@ -14,14 +14,14 @@ import {
   SearchDialogOverlay,
   type SharedProps,
 } from "fumadocs-ui/components/dialog/search";
-import { createDocsSearchClient } from "@/lib/docs-search-client";
+import { useDocsSearch } from "@/lib/docs-search-client";
 import {
   findTreePages,
   readDocsTree,
   type SerializedDocsTree,
 } from "@/lib/docs-tree";
 import type { Locale } from "@/lib/i18n";
-import { useLocale } from "@/lib/i18n-react";
+import { useLocale, useT } from "@/lib/i18n-react";
 import { abortable, type PromiseRejection } from "@/lib/latest-effect";
 
 // Shown before the reader types: the pages most readers come for.
@@ -66,12 +66,17 @@ function useDocsTree(locale: Locale) {
 
 export default function LocalizedSearchDialog(props: SharedProps) {
   const locale = useLocale();
-  const client = useMemo(() => createDocsSearchClient(locale), [locale]);
+  return <SearchForLocale key={locale} {...props} locale={locale} />;
+}
+
+function SearchForLocale({
+  locale,
+  ...props
+}: SharedProps & { locale: Locale }) {
   const tree = useDocsTree(locale);
-  // oxlint-disable-next-line typescript/no-deprecated -- the replacement for custom clients is still experimental_useSearch
-  const { search, onSearchChange, isLoading, data, error } = useDocsSearch({
-    client,
-  });
+  const t = useT();
+  const input = useRef<HTMLInputElement>(null);
+  const { retry, ...search } = useDocsSearch(locale);
   const suggestions = useMemo(
     () =>
       tree &&
@@ -84,22 +89,29 @@ export default function LocalizedSearchDialog(props: SharedProps) {
     [tree, locale],
   );
   return (
-    <SearchDialog
-      {...props}
-      search={search}
-      onSearchChange={onSearchChange}
-      isLoading={isLoading}
-      {...(data === undefined ? {} : { data })}
-      {...(error === undefined ? {} : { error })}
-    >
+    <SearchDialog {...props} {...search}>
       <SearchDialogOverlay />
       <SearchDialogContent>
         <SearchDialogHeader>
           <SearchDialogIcon />
-          <SearchDialogInput />
+          <SearchDialogInput ref={input} />
           <SearchDialogClose />
         </SearchDialogHeader>
         <SearchDialogList defaultItems={suggestions ?? null} />
+        {search.error && (
+          <div className="flex justify-end px-3 pb-3">
+            <Button
+              variant="outline"
+              disabled={search.isLoading}
+              onClick={() => {
+                input.current?.focus();
+                retry();
+              }}
+            >
+              {t("common.tryAgain")}
+            </Button>
+          </div>
+        )}
       </SearchDialogContent>
     </SearchDialog>
   );

@@ -2,18 +2,18 @@ import { failedRequest } from "@/test/fakes";
 import assert from "node:assert/strict";
 import { version } from "../documentation/verified-release.json";
 import {
-  createDocsSearchClient,
+  createDocsSearchIndex,
   docsSearchUrl,
-  maxSearchPages,
+  searchLanguages,
 } from "../src/lib/docs-search-client";
 import { docsTreeUrl } from "../src/lib/docs-tree";
-import { isLocale } from "../src/lib/i18n";
 import { localizedSitePages } from "../src/lib/site-pages";
 import { staticFunctionMiddleware } from "@tanstack/start-static-server-functions";
 import { fromJSON, type SerovalJSON } from "seroval";
 import { requestSite } from "./lib/site-request";
 import { docsMetadataFunctionId } from "./static-docs";
-import { Cause, Config, Effect, Exit, Option, Record } from "effect";
+import { Cause, Config, Effect, Exit, Option, Schema } from "effect";
+import { load, search as queryIndex } from "zbsearch";
 import { toolFilesLayer, walkFiles } from "./lib/runtime";
 import { readTestBody, effectTest, toPromise } from "@/tests/effect-test";
 
@@ -295,53 +295,43 @@ const checkProductionRoutes = Effect.fn("checkProductionRoutes")(function* (
   );
   assert.ok(!sitemap.includes(".mdx</loc>"));
 
-  const search = yield* request(docsSearchUrl("en"));
-  assert.ok(search.headers.has("etag"));
-  const searchIndex = yield* json(search);
-  assert.ok(
-    typeof searchIndex === "object" &&
-      searchIndex !== null &&
-      "type" in searchIndex &&
-      "data" in searchIndex &&
-      typeof searchIndex.data === "object" &&
-      searchIndex.data !== null,
-  );
-  assert.equal(searchIndex.type, "i18n");
-  // Each locale has its own index file.
-  assert.deepEqual(Record.keys(searchIndex.data), ["en"]);
-  const client = createDocsSearchClient(
-    "en",
-    new URL(docsSearchUrl("en"), siteUrl).href,
-  );
-  // Search clients may answer synchronously or with a promise.
-  const results = yield* Effect.promise(() =>
-    Promise.resolve(client.search("skin")),
-  );
-  const resultPages = new Set(
-    results.map((result) => result.url.split("#")[0]),
-  );
-  assert.ok(resultPages.size > 0 && resultPages.size <= maxSearchPages);
-  assert.ok(results.every((result) => result.url.startsWith("/docs")));
   for (const [locale, query] of [
+    ["en", "skin"],
     ["ru", "скин"],
     ["es", "skin"],
     ["pt-BR", "skin"],
   ] as const) {
-    assert.ok(isLocale(locale));
-    const localizedClient = createDocsSearchClient(
-      locale,
-      new URL(docsSearchUrl(locale), siteUrl).href,
+    const response = yield* request(docsSearchUrl(locale));
+    assert.ok(response.headers.has("etag"));
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(response.headers.get("x-frame-options"), "SAMEORIGIN");
+    const raw = yield* json(response);
+    const data = yield* Schema.decodeUnknownEffect(
+      Schema.Struct({
+        type: Schema.Literal("advanced"),
+        language: Schema.Literal(searchLanguages[locale]),
+        internalDocumentIDStore: Schema.Unknown,
+        index: Schema.Unknown,
+        docs: Schema.Unknown,
+        sorting: Schema.Unknown,
+        pinning: Schema.Unknown,
+      }),
+    )(raw);
+    const database = createDocsSearchIndex(locale);
+    load(database, data);
+    // Search without a locale filter to catch other languages in this file.
+    const { hits } = yield* Effect.promise(() =>
+      Promise.resolve(
+        queryIndex(database, { term: query, properties: ["content"] }),
+      ),
     );
-    const matches = yield* Effect.promise(() =>
-      Promise.resolve(localizedClient.search(query)),
-    );
-    assert.ok(matches.length > 0, `Search must find ${locale} pages`);
+    assert.ok(hits.length > 0, `Search must find ${locale} pages`);
+    const prefix = locale === "en" ? "/docs" : `/${locale}/docs`;
     assert.ok(
-      matches.every((match) => match.url.startsWith(`/${locale}/docs`)),
+      hits.every((match) => match.document.url.startsWith(prefix)),
+      locale,
     );
   }
-  assert.equal(search.headers.get("x-content-type-options"), "nosniff");
-  assert.equal(search.headers.get("x-frame-options"), "SAMEORIGIN");
 
   for (const slugs of [[], ["installation"]]) {
     const metadataPath = yield* staticDocsMetadataPath(["en", ...slugs]);
