@@ -1,4 +1,5 @@
 "use client";
+import { useHydrated } from "@tanstack/react-router";
 import { cva } from "class-variance-authority";
 import { buttonVariants } from "fumadocs-ui/components/ui/button";
 import {
@@ -25,6 +26,7 @@ export function LLMCopyButton({
   markdownUrl: string;
 }) {
   const t = useT();
+  const hydrated = useHydrated();
   const [isLoading, setIsLoading] = useState(false);
   const [checked, setChecked] = useState(false);
   // Unmounting stops the copy and its confirmation timer.
@@ -57,9 +59,10 @@ export function LLMCopyButton({
 
   return (
     <>
-      {/* aria-disabled, not disabled: a disabled button drops keyboard focus. */}
+      {/* Keep focus during a copy. Only the initial static page needs disabled. */}
       <button
-        aria-disabled={isLoading}
+        disabled={!hydrated}
+        aria-disabled={!hydrated || isLoading}
         aria-busy={isLoading}
         className={cn(
           buttonVariants({
