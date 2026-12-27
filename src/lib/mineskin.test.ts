@@ -5,6 +5,7 @@ import { assertPending, readTestBody, effectTest } from "@/tests/effect-test";
 import { TestClock } from "effect/testing";
 import { runHttpEffect } from "./effect-http";
 import {
+  checkMineSkinJobEffect,
   fetchCapeSupportEffect,
   fetchMineSkinSupportedCapesEffect,
   type MineSkinUploadOptions,
@@ -479,6 +480,9 @@ effectTest(
       );
       assert.ok(Result.isFailure(outcome));
       assert.equal(outcome.failure.messageKey, "errors.jobTimedOut");
+      assert.equal(outcome.failure._tag, "MineSkinError");
+      assert.equal(outcome.failure.jobId, "job");
+      assert.equal(outcome.failure.code, "job_timeout");
       assert.equal(methods.filter((method) => method === "POST").length, 1);
       assert.ok(methods.length > 2);
     }),
@@ -589,6 +593,193 @@ effectTest(
         assert.equal(methods.filter((method) => method === "POST").length, 1);
         assert.equal(methods.length, 1 + expectedReads);
       }
+    }),
+  { layer: fakeFetchLayer, testServices: true },
+);
+
+effectTest(
+  "a proxy lookup keeps the accepted job across transient failures but clears it at a terminal response",
+  () =>
+    Effect.gen(function* () {
+      for (const [status, body, id, code] of [
+        [
+          200,
+          { job: { id: "existing", status: "waiting" }, skin: null },
+          "existing",
+          "job_pending",
+        ],
+        [
+          429,
+          { code: "mineskin_rate_limited", error: "Limit" },
+          "existing",
+          "mineskin_rate_limited",
+        ],
+        [
+          503,
+          { code: "upload_busy", error: "Busy" },
+          "existing",
+          "upload_busy",
+        ],
+        [
+          502,
+          { code: "mineskin_error", error: "Temporary" },
+          "existing",
+          "mineskin_error",
+        ],
+        [
+          502,
+          { code: "mineskin_error", jobFailed: true, error: "Failed" },
+          undefined,
+          "job_failed",
+        ],
+        [
+          404,
+          { code: "job_not_found", error: "Unknown" },
+          undefined,
+          "job_not_found",
+        ],
+      ] as const) {
+        const error = yield* Effect.flip(
+          checkMineSkinJobEffect("existing", {
+            useCapeProxy: true,
+            apiKey: "unused",
+          }),
+        ).pipe(
+          withFetch({
+            fetch: (url, init) => {
+              assert.equal(
+                url instanceof Request ? url.url : url.toString(),
+                "https://axolotl.skinsrestorer.net/mineskin/jobs/existing",
+              );
+              assert.equal(init?.method, "GET");
+              assert.ok(!new Headers(init.headers).has("Authorization"));
+              return Promise.resolve(
+                Response.json(body, {
+                  status,
+                  headers: { "retry-after": "9" },
+                }),
+              );
+            },
+          }),
+        );
+        assert.equal(error._tag, "MineSkinError");
+        assert.equal(error.jobId, id);
+        assert.equal(error.code, code);
+        if (status === 429 || status === 503)
+          assert.equal(error.retryAfterSeconds, 9);
+      }
+    }),
+  { layer: fakeFetchLayer },
+);
+
+effectTest(
+  "untrusted IDs and codes cannot select a route or produce arbitrary failure categories",
+  () =>
+    Effect.gen(function* () {
+      const invalid = yield* Effect.flip(
+        checkMineSkinJobEffect("../skins", { useCapeProxy: true }),
+      );
+      assert.equal(invalid._tag, "MineSkinError");
+      assert.equal(invalid.code, "invalid_job_id");
+      for (const delay of [
+        "-1",
+        "1.5",
+        "9 seconds",
+        "1e4",
+        "99999999999999999999",
+      ]) {
+        const error = yield* Effect.flip(
+          uploadMineSkinFileEffect({
+            file,
+            variant: "classic",
+            useCapeProxy: true,
+          }),
+        ).pipe(
+          withFetch({
+            fetch: () =>
+              Promise.resolve(
+                Response.json(
+                  {
+                    code: "custom",
+                    error: "Provider detail",
+                    jobId: "../skins",
+                  },
+                  { status: 503, headers: { "Retry-After": delay } },
+                ),
+              ),
+          }),
+        );
+        assert.equal(error._tag, "MineSkinError");
+        assert.equal(error.code, undefined);
+        assert.equal(error.jobId, undefined);
+        assert.equal(error.message, "Provider detail");
+        assert.equal(error.retryAfterSeconds, undefined);
+      }
+    }),
+  { layer: fakeFetchLayer },
+);
+
+effectTest(
+  "a protected direct lookup reads the completed result with the original key and no file",
+  () =>
+    Effect.gen(function* () {
+      const urls: string[] = [];
+      const found = yield* checkMineSkinJobEffect("direct", {
+        apiKey: "mine",
+      }).pipe(
+        withFetch({
+          fetch: (url, init) => {
+            urls.push(url instanceof Request ? url.url : url.toString());
+            assert.equal(init?.method, "GET");
+            assert.equal(
+              new Headers(init.headers).get("Authorization"),
+              "Bearer mine",
+            );
+            return Promise.resolve(
+              Response.json(
+                urls.length === 1
+                  ? {
+                      job: {
+                        id: "direct",
+                        status: "completed",
+                        result: "result-id",
+                      },
+                    }
+                  : { skin },
+              ),
+            );
+          },
+        }),
+      );
+      assert.deepEqual(found.skin, skin);
+      assert.deepEqual(urls, [
+        "https://api.mineskin.org/v2/queue/direct",
+        "https://api.mineskin.org/v2/skins/result-id",
+      ]);
+    }),
+  { layer: fakeFetchLayer },
+);
+
+effectTest(
+  "a direct queue rate limit with Retry-After stops exponential retries and keeps the job",
+  () =>
+    Effect.gen(function* () {
+      let calls = 0;
+      const { calls: requests, result } = uploadInVirtualTime(
+        { file, variant: "classic" },
+        () =>
+          ++calls === 1
+            ? Response.json({ job: { id: "slow", status: "waiting" } })
+            : new Response("Busy", {
+                status: 429,
+                headers: { "Retry-After": "60" },
+              }),
+      );
+      const error = yield* Effect.flip(result);
+      assert.equal(error._tag, "MineSkinError");
+      assert.equal(error.jobId, "slow");
+      assert.equal(error.retryAfterSeconds, 60);
+      assert.equal(requests.length, 2);
     }),
   { layer: fakeFetchLayer, testServices: true },
 );

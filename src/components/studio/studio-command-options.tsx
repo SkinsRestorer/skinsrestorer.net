@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 import { isMessageKey } from "@/lib/messages";
 
-import { Check, Copy, LoaderCircle, TriangleAlert } from "lucide-react";
+import { Check, Clock, Copy, LoaderCircle, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
 import { analytics } from "@/lib/analytics";
@@ -50,6 +50,33 @@ export function StudioCommandOptions(props: {
   const { form, fixed, purpose, options, submitting, submitted, capes, shown } =
     command;
   const generateHintId = useId();
+  const canCheck = shown.status === "failed" && !!shown.jobId;
+  const waiting = command.retrySeconds > 0;
+  const canRetryPlain =
+    shown.status === "failed" &&
+    options.method === "axolotl" &&
+    options.capeUuid !== NO_CAPE_VALUE &&
+    (!canCheck || !shown.withoutCape);
+  const retryBlocked =
+    waiting || submitting || !!command.pendingGallery || command.nameInvalid;
+  const capeRoute =
+    shown.status === "failed" &&
+    !shown.withoutCape &&
+    options.method === "axolotl" &&
+    options.capeUuid !== NO_CAPE_VALUE;
+  const submitLabel = () => {
+    if (shown.status === "pending")
+      return t(shown.checking ? "studio.checkingJob" : "studio.generating");
+    if (canCheck) return t("studio.checkStatus");
+    if (shown.status !== "idle" && shown.withoutCape)
+      return t("studio.retryWithCape");
+    if (shown.status === "done") return t("studio.commandReady");
+    return t(
+      purpose === "createcustom"
+        ? "studio.generateSrCreatecustom"
+        : "studio.generateSkinUrl",
+    );
+  };
   const purposeHintId = useId();
   const advanced = useRef<HTMLDivElement>(null);
   const [advancedOpen, setAdvancedOpen] = useState(false);
@@ -84,11 +111,11 @@ export function StudioCommandOptions(props: {
       refocusGenerate.current = true;
   }, [shown.status]);
   useEffect(() => {
-    if (!refocusGenerate.current || submitting) return;
+    if (!refocusGenerate.current || submitting || waiting) return;
     refocusGenerate.current = false;
     generateButton.current?.focus();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- A new status can enable the button again.
-  }, [submitting, shown.status]);
+  }, [submitting, shown.status, waiting]);
   return (
     <>
       <form
@@ -247,6 +274,12 @@ export function StudioCommandOptions(props: {
               </ChoiceSet>
             )}
           </form.Field>
+          {command.missingCapeName && (
+            <p className="text-sm text-muted-foreground">
+              <strong>{command.missingCapeName}</strong>{" "}
+              {t("errors.unsupportedCape")}
+            </p>
+          )}
         </FieldGroup>
 
         {/* The command form removes a cape that the method cannot apply. */}
@@ -297,33 +330,37 @@ export function StudioCommandOptions(props: {
             className="h-auto min-h-9 w-full whitespace-normal"
             disabled={
               !command.input ||
-              !!command.pendingGallery ||
-              command.nameInvalid ||
-              submitting ||
+              retryBlocked ||
+              (command.missingCape && !canCheck) ||
               shown.status === "pending" ||
-              // The same choices give the same command: no second upload.
-              shown.status === "done"
+              (shown.status === "done" && !shown.withoutCape)
             }
-            aria-describedby={command.generateHint ? generateHintId : undefined}
+            aria-describedby={
+              command.generateHint || waiting || command.missingCape
+                ? generateHintId
+                : undefined
+            }
           >
             {shown.status === "pending" ? (
               <LoaderCircle data-icon="inline-start" className="animate-spin" />
             ) : (
-              shown.status === "done" && <Check data-icon="inline-start" />
+              shown.status === "done" &&
+              !shown.withoutCape && <Check data-icon="inline-start" />
             )}
-            {shown.status === "pending"
-              ? t("studio.generating")
-              : shown.status === "done"
-                ? t("studio.commandReady")
-                : purpose === "createcustom"
-                  ? t("studio.generateSrCreatecustom")
-                  : t("studio.generateSkinUrl")}
+            {submitLabel()}
           </Button>
           <output
             id={generateHintId}
             className="flex min-h-4 flex-wrap items-center justify-center gap-x-2 text-center text-xs text-muted-foreground"
           >
-            {command.generateHint && t(command.generateHint)}
+            {waiting
+              ? t("studio.retryAfter", { seconds: command.retrySeconds })
+              : command.missingCape &&
+                  !command.missingCapeName &&
+                  !canCheck &&
+                  shown.status !== "failed"
+                ? t("errors.unsupportedCape")
+                : command.generateHint && t(command.generateHint)}
             {shown.status === "pending" && (
               <Button
                 variant="link"
@@ -342,32 +379,67 @@ export function StudioCommandOptions(props: {
       </form>
 
       {shown.status === "failed" && (
-        <Alert variant="destructive">
-          <TriangleAlert aria-hidden="true" />
-          <AlertTitle>{t("studio.skinNotUploaded")}</AlertTitle>
+        <Alert
+          variant={canCheck ? "default" : "destructive"}
+          role={canCheck ? "status" : "alert"}
+        >
+          {canCheck ? (
+            <Clock aria-hidden="true" />
+          ) : (
+            <TriangleAlert aria-hidden="true" />
+          )}
+          <AlertTitle>
+            {t(canCheck ? "studio.jobAccepted" : "studio.skinNotUploaded")}
+          </AlertTitle>
           <AlertDescription>
-            <p>{t.message(shown.message)}</p>
-            <p>
-              {t(
-                options.method === "axolotl"
-                  ? "studio.uploadFailedTryAgainOrOfficial"
-                  : "studio.uploadFailedTryAgainCheckKey",
-              )}
+            <p className="text-xs font-medium">
+              {t(capeRoute ? "studio.capeRoute" : "studio.directRoute")}
             </p>
-            {options.method === "axolotl" &&
-              options.capeUuid !== NO_CAPE_VALUE && (
+            <p className="wrap-anywhere ph-no-capture">
+              {t.message(shown.message)}
+            </p>
+            {canCheck ? (
+              <>
+                <p>{t("studio.duplicateWarning")}</p>
                 <Button
                   type="button"
                   size="sm"
-                  disabled={submitting || !!command.pendingGallery}
+                  variant="outline"
+                  disabled={
+                    retryBlocked || (command.missingCape && !shown.withoutCape)
+                  }
                   onClick={() => {
-                    command.chooseCape(NO_CAPE_VALUE);
-                    void form.handleSubmit();
+                    void command.resubmit();
                   }}
                 >
-                  {t("studio.retryWithoutCape")}
+                  {t("studio.submitAgain")}
                 </Button>
-              )}
+              </>
+            ) : (
+              !waiting &&
+              shown.kind !== "unsupported_cape" && (
+                <p>
+                  {t(
+                    options.method === "axolotl"
+                      ? "studio.uploadFailedTryAgainOrOfficial"
+                      : "studio.uploadFailedTryAgainCheckKey",
+                  )}
+                </p>
+              )
+            )}
+            {canRetryPlain && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={retryBlocked}
+                onClick={() => {
+                  void command.retryWithoutCape();
+                }}
+              >
+                {t("studio.retryWithoutCape")}
+              </Button>
+            )}
             <Button
               type="button"
               size="sm"
@@ -383,7 +455,12 @@ export function StudioCommandOptions(props: {
         </Alert>
       )}
       {shown.status === "done" && (
-        <Result result={shown.result} ref={resultHeading} />
+        <Result
+          result={shown.result}
+          requestId={shown.requestId}
+          withoutCape={shown.withoutCape}
+          ref={resultHeading}
+        />
       )}
     </>
   );
@@ -463,6 +540,8 @@ function LocalizedFieldError(props: {
 
 function Result(props: {
   result: GenerationResult;
+  requestId: string;
+  withoutCape: boolean;
   /** The heading that takes focus when a new result arrives. */
   ref: React.Ref<HTMLHeadingElement>;
 }) {
@@ -482,11 +561,20 @@ function Result(props: {
           {t("studio.commandReadyTitle")}
         </h3>
         <p className="text-xs text-muted-foreground">
-          {t("studio.commandReadyHint")}
+          {t(
+            props.withoutCape
+              ? "studio.plainCommand"
+              : "studio.commandReadyHint",
+          )}
         </p>
       </div>
-      <CopyField label={t("studio.command")} value={result.command} />
       <CopyField
+        requestId={props.requestId}
+        label={t("studio.command")}
+        value={result.command}
+      />
+      <CopyField
+        requestId={props.requestId}
         label={t("studio.skinUrl")}
         value={result.textureUrl ?? result.url}
         oneLine
@@ -495,7 +583,12 @@ function Result(props: {
   );
 }
 
-function CopyField(props: { label: string; value: string; oneLine?: boolean }) {
+function CopyField(props: {
+  requestId: string;
+  label: string;
+  value: string;
+  oneLine?: boolean;
+}) {
   const t = useT();
   const id = useId();
   const [copied, setCopied] = useState(false);
@@ -509,6 +602,7 @@ function CopyField(props: { label: string; value: string; oneLine?: boolean }) {
             Effect.sync(() => {
               // The icon change alone is easy to miss.
               void analytics.capture("skin_result_copy_completed", {
+                request_id: props.requestId,
                 item: props.oneLine ? "texture" : "command",
                 success: true,
               });
@@ -519,6 +613,7 @@ function CopyField(props: { label: string; value: string; oneLine?: boolean }) {
           onFailure: () =>
             Effect.sync(() => {
               void analytics.capture("skin_result_copy_completed", {
+                request_id: props.requestId,
                 item: props.oneLine ? "texture" : "command",
                 success: false,
               });

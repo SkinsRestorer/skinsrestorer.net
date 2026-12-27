@@ -75,8 +75,8 @@ export type StudioOptionErrors = Partial<Record<"customName", MessageKey>>;
 
 /**
  * Field checks. The messages are stable keys that the view translates. The
- * custom name is optional and only checked for custom skins. A cape needs no
- * check: the form removes a cape that the method or key cannot apply.
+ * custom name is optional and only checked for custom skins. The command
+ * form checks cape availability separately so a failed refresh keeps the selection.
  */
 export function studioOptionErrors(
   options: StudioOptions,

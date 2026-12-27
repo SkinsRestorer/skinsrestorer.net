@@ -27,24 +27,49 @@ const skinSchema = Schema.Struct({
     data: Schema.Struct({ value: Schema.String, signature: Schema.String }),
   }),
 });
+const jobSchema = Schema.optional(
+  Schema.Struct({
+    id: Schema.String,
+    status: Schema.Literals([
+      "unknown",
+      "waiting",
+      "active",
+      "processing",
+      "completed",
+      "failed",
+    ]),
+    result: Schema.String.pipe(Schema.NullOr, Schema.optional),
+  }),
+);
+// Only stable provider codes are allowed into UI decisions or analytics.
+const jobIdSchema = Schema.String.check(Schema.isPattern(/^[\w-]{1,64}$/u));
+const isJobId = Schema.is(jobIdSchema);
+const codeSchema = Schema.Literals([
+  "invalid_upload",
+  "skin_rejected",
+  "unsupported_cape",
+  "payload_too_large",
+  "invalid_job_id",
+  "job_not_found",
+  "job_timeout",
+  "mineskin_error",
+  "mineskin_rate_limited",
+  "upload_busy",
+  "not_configured",
+  "upload_timeout",
+  "upload_body_timeout",
+  "service_unavailable",
+  "too_many_requests",
+  "job_failed",
+  "job_pending",
+]);
+const isCode = Schema.is(codeSchema);
+
 const responseSchema = Schema.Struct({
   error: Schema.optional(Schema.String),
   success: Schema.optional(Schema.Boolean),
   errors: errorsSchema,
-  job: Schema.optional(
-    Schema.Struct({
-      id: Schema.String,
-      status: Schema.Literals([
-        "unknown",
-        "waiting",
-        "active",
-        "processing",
-        "completed",
-        "failed",
-      ]),
-      result: Schema.optional(Schema.String),
-    }),
-  ),
+  job: jobSchema,
   skin: Schema.optional(
     Schema.Union([skinSchema, Schema.Literal(false), Schema.Null]),
   ),
@@ -54,6 +79,10 @@ const axolotlSkinSchema = Schema.Struct({
   url: Schema.String.check(Schema.isMinLength(1)),
 });
 const axolotlResponseSchema = Schema.Struct({
+  jobId: Schema.optional(Schema.String),
+  jobFailed: Schema.optional(Schema.Boolean),
+  code: Schema.optional(Schema.String),
+  job: jobSchema,
   error: Schema.optional(Schema.String),
   success: Schema.optional(Schema.Boolean),
   errors: errorsSchema,
@@ -78,11 +107,11 @@ const grantsSchema = Schema.Struct({
 export type MineSkinCape = typeof capeSchema.Type;
 
 type MineSkinResponse = typeof responseSchema.Type;
-export type MineSkinCompletedResponse =
-  | (MineSkinResponse & { skin: typeof skinSchema.Type })
-  | (typeof axolotlResponseSchema.Type & {
-      skin: typeof axolotlSkinSchema.Type;
-    });
+// A command needs either the direct signed texture or the proxy URL.
+export interface MineSkinCompletedResponse {
+  success?: boolean | undefined;
+  skin: typeof skinSchema.Type | typeof axolotlSkinSchema.Type;
+}
 
 // oxlint-disable-next-line unicorn/throw-new-error -- Schema.TaggedError is a class factory.
 class MineSkinError extends Schema.TaggedError<
@@ -90,6 +119,9 @@ class MineSkinError extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("MineSkinError", {
   reason: Schema.Literals(["request", "job", "result"]),
+  code: Schema.optional(codeSchema),
+  jobId: Schema.optional(jobIdSchema),
+  retryAfterSeconds: Schema.optional(Schema.Finite),
   message: Schema.String,
   status: Schema.optional(Schema.Finite),
   messageKey: Schema.optional(messageKeySchema),
@@ -110,6 +142,9 @@ interface MineSkinBody {
   success?: boolean | undefined;
   errors?: readonly { message?: string | undefined }[] | undefined;
   error?: string | undefined;
+  code?: string | undefined;
+  jobId?: string | undefined;
+  jobFailed?: boolean | undefined;
 }
 
 function mineSkinRequest<A extends MineSkinBody>(
@@ -119,7 +154,13 @@ function mineSkinRequest<A extends MineSkinBody>(
 ) {
   return readHttpJson(request, schema, options).pipe(
     Effect.flatMap((response) => {
-      const detail = response.data.error ?? response.data.errors?.[0]?.message;
+      const body = response.data;
+      const detail = body.error ?? body.errors?.[0]?.message;
+      const code = body.jobFailed
+        ? "job_failed"
+        : isCode(body.code)
+          ? body.code
+          : undefined;
       if (
         response.data.error ||
         !response.ok ||
@@ -129,6 +170,10 @@ function mineSkinRequest<A extends MineSkinBody>(
           MineSkinError.make({
             reason: "request",
             status: response.status,
+            code,
+            ...(isJobId(body.jobId) &&
+              code !== "job_failed" && { jobId: body.jobId }),
+            retryAfterSeconds: response.retryAfterSeconds,
             ...(detail !== undefined
               ? { message: detail }
               : messageFields("errors.mineskinStatus", {
@@ -188,12 +233,14 @@ function readMineSkinJob(url: string, headers: Record<string, string>) {
     Effect.retry({
       schedule: Schedule.exponential("1 second"),
       times: MINESKIN_POLL_RETRIES,
-      while: isTransientPollError,
+      while: (error) => !error.retryAfterSeconds && isTransientPollError(error),
     }),
     Effect.mapError((error) =>
       isTransientPollError(error)
         ? MineSkinError.make({
             reason: "job",
+            status: error.status,
+            retryAfterSeconds: error.retryAfterSeconds,
             ...messageFields("errors.jobStatusUnavailable"),
           })
         : error,
@@ -208,6 +255,7 @@ export interface MineSkinUploadOptions {
   capeUuid?: string | undefined;
   apiKey?: string | undefined;
   useCapeProxy?: boolean;
+  onQueued?: (jobId: string) => void;
 }
 
 /** Poll an existing job. It never submits the upload again. */
@@ -220,6 +268,7 @@ const pollMineSkinJob = Effect.fn("MineSkin.pollJob")(function* (
     if (data.job?.status === "failed")
       return yield* MineSkinError.make({
         reason: "job",
+        code: "job_failed",
         ...messageFields("errors.jobIncomplete"),
       });
     if (data.skin) return { ...data, skin: data.skin };
@@ -247,6 +296,118 @@ const pollMineSkinJob = Effect.fn("MineSkin.pollJob")(function* (
   }
 });
 
+// A failed status read says nothing about the outcome of an accepted job.
+// Keep its reference unless the provider confirms a terminal result.
+function retainJob(
+  error: MineSkinError | HttpError,
+  jobId: string | undefined,
+) {
+  if (!isJobId(jobId) || error.status === 404 || error.status === 400)
+    return error;
+  if (error._tag === "MineSkinError") {
+    if (
+      error.code === "job_failed" ||
+      error.code === "job_not_found" ||
+      error.code === "invalid_job_id" ||
+      error.reason === "result"
+    )
+      return error;
+    const {
+      reason,
+      code,
+      message,
+      messageKey,
+      messageValues,
+      status,
+      retryAfterSeconds,
+    } = error;
+    return MineSkinError.make({
+      reason,
+      code,
+      message,
+      messageKey,
+      messageValues,
+      status,
+      retryAfterSeconds,
+      jobId,
+    });
+  }
+  return MineSkinError.make({
+    reason: "job",
+    jobId,
+    status: error.status,
+    retryAfterSeconds: error.retryAfterSeconds,
+    code: error.reason === "timeout" ? "job_timeout" : undefined,
+    ...messageFields("errors.jobStatusUnavailable"),
+  });
+}
+
+function pendingJob(jobId: string) {
+  return MineSkinError.make({
+    reason: "job",
+    code: "job_pending",
+    jobId,
+    retryAfterSeconds: 1,
+    ...messageFields("errors.jobPending"),
+  });
+}
+
+/** One status read. This operation never has access to a file or posts a form. */
+export const checkMineSkinJobEffect = Effect.fn("MineSkin.checkJob")(function* (
+  jobId: string,
+  route: Pick<MineSkinUploadOptions, "useCapeProxy" | "apiKey">,
+) {
+  if (!isJobId(jobId))
+    return yield* MineSkinError.make({
+      reason: "job",
+      code: "invalid_job_id",
+      ...messageFields("errors.jobMissing"),
+    });
+  const proxy = route.useCapeProxy;
+  const url = proxy
+    ? `${AXOLOTL_API_BASE_URL}/jobs/${jobId}`
+    : `${MINESKIN_API_BASE_URL}/queue/${jobId}`;
+  const headers = createMineSkinHeaders(proxy ? undefined : route.apiKey);
+  const request = HttpClientRequest.get(url, { headers });
+  const keepId = Effect.mapError((error: HttpError | MineSkinError) =>
+    retainJob(error, jobId),
+  );
+  const data = proxy
+    ? yield* mineSkinRequest(request, axolotlResponseSchema).pipe(keepId)
+    : yield* mineSkinRequest(request, responseSchema).pipe(keepId);
+  if (data.job && data.job.id !== jobId)
+    return yield* MineSkinError.make({
+      reason: "job",
+      jobId,
+      ...messageFields("errors.jobStatusUnavailable"),
+    });
+  if (data.job?.status === "failed")
+    return yield* MineSkinError.make({
+      reason: "job",
+      code: "job_failed",
+      ...messageFields("errors.jobIncomplete"),
+    });
+  if (data.skin) return { skin: data.skin };
+  if (!data.job)
+    return yield* MineSkinError.make({
+      reason: "job",
+      jobId,
+      ...messageFields("errors.jobStatusUnavailable"),
+    });
+  if (data.job.status !== "completed") return yield* pendingJob(jobId);
+  if (!proxy && data.job.result) {
+    const found = yield* readMineSkinJob(
+      `${MINESKIN_API_BASE_URL}/skins/${encodeURIComponent(data.job.result)}`,
+      headers,
+    ).pipe(Effect.mapError((error) => retainJob(error, jobId)));
+    if (found.skin) return { skin: found.skin };
+  }
+  return yield* MineSkinError.make({
+    reason: "result",
+    ...messageFields("errors.resultMissing"),
+  });
+});
+
 /** Submit once, then poll the existing job. Interruption never resubmits an upload. */
 export const uploadMineSkinFileEffect = Effect.fn("MineSkin.upload")(
   function* ({
@@ -256,6 +417,7 @@ export const uploadMineSkinFileEffect = Effect.fn("MineSkin.upload")(
     capeUuid,
     apiKey,
     useCapeProxy = false,
+    onQueued,
   }: MineSkinUploadOptions) {
     const formData = new FormData();
     formData.append("file", file);
@@ -272,6 +434,20 @@ export const uploadMineSkinFileEffect = Effect.fn("MineSkin.upload")(
         axolotlResponseSchema,
         { timeoutMs: AXOLOTL_UPLOAD_TIMEOUT_MS },
       );
+      if (
+        !data.skin &&
+        data.job &&
+        isJobId(data.job.id) &&
+        data.job.status !== "completed" &&
+        data.job.status !== "failed"
+      )
+        return yield* pendingJob(data.job.id);
+      if (data.job?.status === "failed")
+        return yield* MineSkinError.make({
+          reason: "job",
+          code: "job_failed",
+          ...messageFields("errors.jobIncomplete"),
+        });
       if (!data.skin)
         return yield* MineSkinError.make({
           reason: "result",
@@ -286,6 +462,7 @@ export const uploadMineSkinFileEffect = Effect.fn("MineSkin.upload")(
       }),
       responseSchema,
     );
+    if (isJobId(queued.job?.id) && !queued.skin) onQueued?.(queued.job.id);
     return yield* pollMineSkinJob(queued, headers).pipe(
       Effect.timeoutOrElse({
         duration: MINESKIN_JOB_DEADLINE,
@@ -293,11 +470,36 @@ export const uploadMineSkinFileEffect = Effect.fn("MineSkin.upload")(
           Effect.fail(
             MineSkinError.make({
               reason: "job",
+              code: "job_timeout",
               ...messageFields("errors.jobTimedOut"),
             }),
           ),
       }),
+      Effect.mapError((error) => retainJob(error, queued.job?.id)),
     );
+  },
+);
+
+/** Use the proxy's own grant and catalog for uploads it will receive. */
+export const fetchAxolotlCapesEffect = Effect.fn("MineSkin.proxyCapes")(
+  function* () {
+    const data = yield* mineSkinRequest(
+      HttpClientRequest.get(`${AXOLOTL_API_BASE_URL}/cape-support`, {
+        headers: createMineSkinHeaders(),
+      }),
+      Schema.Struct({
+        hasCapeGrant: Schema.Boolean,
+        capes: Schema.Array(capeSchema),
+        error: Schema.optional(Schema.String),
+      }),
+    );
+    if (!data.hasCapeGrant) return [];
+    return data.capes.map((cape): MineSkinCape => ({
+      uuid: cape.uuid,
+      alias: cape.alias,
+      url: ensureHttpsTextureUrl(cape.url) ?? cape.url,
+      supported: true,
+    }));
   },
 );
 

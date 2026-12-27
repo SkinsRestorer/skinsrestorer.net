@@ -20,6 +20,7 @@ export class HttpError extends Schema.TaggedError<
   message: Schema.String,
   /** The HTTP status of a response that could not be used. */
   status: Schema.optional(Schema.Finite),
+  retryAfterSeconds: Schema.optional(Schema.Finite),
   messageKey: Schema.optional(messageKeySchema),
   messageValues: Schema.optional(messageValuesSchema),
   cause: Schema.optional(Schema.Unknown),
@@ -106,7 +107,13 @@ export const readHttpBytes = Effect.fn("Http.readBytes")(function* (
         const ray = response.headers
           .get("cf-ray")
           ?.match(/^([a-f0-9]{16})(?:-[A-Z]{3})?$/u)?.[1];
+        // The proxy normalizes Retry-After to whole seconds. Ignore malformed
+        // values and values outside the range of a browser timer.
+        const retryAfter = response.headers.get("retry-after");
+        const delay =
+          retryAfter && /^\d+$/u.test(retryAfter) ? Number(retryAfter) : 0;
         return {
+          ...(delay > 0 && delay <= 2_147_483 && { retryAfterSeconds: delay }),
           ...(ray && { rayId: ray }),
           ok: response.ok,
           status: response.status,
@@ -171,6 +178,9 @@ export function readHttpText(
       ok: response.ok,
       status: response.status,
       ...(response.rayId && { rayId: response.rayId }),
+      ...(response.retryAfterSeconds && {
+        retryAfterSeconds: response.retryAfterSeconds,
+      }),
       text: new TextDecoder().decode(response.bytes),
     })),
     Effect.withSpan("Http.readText"),
@@ -190,6 +200,9 @@ export function readHttpJson<A>(
         reason: "response",
         status: response.status,
         ...(response.rayId && { rayId: response.rayId }),
+        ...(response.retryAfterSeconds && {
+          retryAfterSeconds: response.retryAfterSeconds,
+        }),
         ...(response.ok
           ? messageFields(key)
           : messageFields("errors.serviceStatus", { status: response.status })),
@@ -207,7 +220,14 @@ export function readHttpJson<A>(
         failure("errors.serviceReturnedInvalidResponse", cause),
       ),
     );
-    return { ok: response.ok, status: response.status, data };
+    return {
+      ok: response.ok,
+      status: response.status,
+      data,
+      ...(response.retryAfterSeconds && {
+        retryAfterSeconds: response.retryAfterSeconds,
+      }),
+    };
   });
 }
 

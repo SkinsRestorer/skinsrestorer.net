@@ -82,7 +82,9 @@ function PrivacyPolicyPage() {
           </li>
           <li>
             Actions in the tools, such as opening, saving, or exporting a skin
-            in the Studio
+            in the Studio. A random ID links one command request to its retries,
+            status checks and copy actions. These events omit the file name,
+            provider job ID, API key and command text.
           </li>
           <li>
             Your answer to the offer to switch the site language, and

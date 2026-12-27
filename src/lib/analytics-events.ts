@@ -1,6 +1,7 @@
 import type { Locale } from "./i18n";
 import type { LanguageAnswer } from "./language-suggestion";
 import type { StudioEntry } from "./studio";
+import type { FailureKind } from "./studio-generation";
 import type { UploadMethod } from "./studio-options";
 import type { StudioPurpose } from "./studio-search";
 
@@ -33,11 +34,19 @@ export interface AnalyticsEvents {
     to: Locale;
     outcome: LanguageAnswer;
   };
-  skin_result_copy_completed: { item: "command" | "texture"; success: boolean };
+  skin_result_copy_completed: {
+    item: "command" | "texture";
+    success: boolean;
+    request_id: string;
+  };
   skin_command_generated: {
-    failure_kind: string | null;
-    /** The generation status, or "stopped" when the visitor stopped waiting. */
-    outcome: string;
+    failure_kind: FailureKind | null;
+    /** Opaque and local to this design, including retries, lookups and copies. */
+    request_id: string;
+    route: "axolotl" | "mineskin_key" | "mineskin_anonymous";
+    requested_cape: boolean;
+    operation: "upload" | "check_status" | "retry_without_cape" | "resubmit";
+    outcome: "failed" | "done" | "stopped";
     command: StudioPurpose;
     method: UploadMethod;
     cape: boolean;

@@ -7,7 +7,7 @@ import { appRuntime } from "../atom-runtime";
 
 import {
   fetchCapeSupportEffect,
-  fetchMineSkinSupportedCapesEffect,
+  fetchAxolotlCapesEffect,
   type MineSkinCape,
 } from "@/lib/mineskin";
 import { useNotificationT } from "@/lib/i18n-react";
@@ -20,7 +20,7 @@ import type { CapeStatus } from "@/lib/studio-options";
  * server renders it as loading.
  */
 const publicCapesAtom = appRuntime
-  .atom(fetchMineSkinSupportedCapesEffect())
+  .atom(fetchAxolotlCapesEffect())
   .pipe(Atom.withServerValueInitial);
 
 type KeyCheck =

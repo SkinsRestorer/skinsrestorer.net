@@ -73,6 +73,14 @@ Check the PostHog usage period and the project time zone before comparing days. 
 
 To forecast the next period, count the events from seven complete days. Divide by seven and multiply by the number of days in the next period. Include headroom for traffic spikes. After a reset, check a consented test upload from page view through generation and result copy.
 
+## Recover a Studio upload
+
+If a provider accepts a job, use **Check status** to retrieve it. **Upload again** starts a separate job. **Retry without cape** keeps the original selection and creates a plain command. The status check uses the route of the accepted upload. The proxy never receives a visitor’s API key.
+
+The fixture in `src/test/fixtures/job-timeout.json` matches `tests/fixtures/job-timeout.json` in Axolotl. Keep both tests in sync when changing the contract. The browser keeps the provider job ID in memory only.
+
+For `skin_command_generated`, compare `requested_cape` with `cape` and group by `route`, `operation`, `outcome` and `failure_kind`. Count a requested cape followed by a plain command as a fallback. Join `skin_result_copy_completed` on `request_id` to measure successful copies. This random ID belongs to one design and changes on a new submission with different inputs. Never send provider IDs or messages in these events.
+
 ## Skin editor privacy
 
 Studio, Upload, and Generator share a local skin library and editor. The retired `/editor` route redirects to Studio. Gallery browsing reads the official catalog from `cool-skins.skinsrestorer.net` and images from `textures.minecraft.net`; it does not save gallery entries until the user chooses to keep or edit a copy. Kept skins and editor drafts live in the `skinsrestorer-skins` IndexedDB database (`src/lib/skin-library.ts`). The editor work surface, the skin lists, and skin names carry the `ph-no-capture` class, so PostHog autocapture and session replay skip them. Library events record only the action kind. `src/lib/analytics.ts` also removes `texture` and `handoff` values from event URLs.
