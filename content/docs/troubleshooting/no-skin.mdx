@@ -3,7 +3,7 @@ title: "A skin change is not visible"
 description: "Separate fetching, profile application, and client rendering problems."
 docType: "how-to"
 appliesTo: "All platforms"
-reviewed: "2026-11-23"
+reviewed: "2026-12-27"
 icon: "EyeOff"
 ---
 
@@ -11,7 +11,7 @@ Use this guide when a command reports success but the player still looks unchang
 
 ## Compare two views
 
-1. Run `/skin set xknat` with a Java client.
+1. Run `/skin set <name>` with a Java client. Replace `<name>` with the Minecraft account whose skin you want to save on this server.
 2. Ask another player to check the result.
 3. Disconnect and join again.
 4. Compare both views again.
@@ -20,7 +20,7 @@ If another player sees the new skin, the server applied it. Inspect the affected
 
 ## Inspect the selected data
 
-Run `/sr info player <playerName>` on the proxy (or on the server, if you have no proxy). Inspect the texture and selected skin.
+Run `/sr info player <uuid>` on the proxy or standalone server. Use the player UUID from the server log. The command shows the saved selection. [Compare it before and after a reconnect](/docs/troubleshooting/skin-resets#check-persistence-first).
 
 If a texture cannot load, read [service connections](/docs/troubleshooting/firewall). If the stored selection is correct, continue with profile application.
 

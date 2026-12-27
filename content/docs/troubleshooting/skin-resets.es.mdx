@@ -3,7 +3,7 @@ title: "La skin se restablece al entrar o cambiar de servidor"
 description: "Revisa la persistencia, el comportamiento al entrar, los paquetes de recursos y el reenvío de perfiles."
 docType: "how-to"
 appliesTo: "Todas las plataformas"
-reviewed: "2026-11-23"
+reviewed: "2026-12-27"
 icon: "RotateCcw"
 ---
 
@@ -11,10 +11,13 @@ Saber qué evento restablece la skin es una pista útil. Anota si ocurre al reco
 
 ## Revisa primero la persistencia [#check-persistence-first]
 
-1. Elige una skin con `/skin set xknat`.
-2. Ejecuta `/sr info player <playerName>` en el proxy (o en el servidor, si no tienes proxy). Revisa el resultado.
-3. Reconéctate.
-4. Vuelve a revisar el registro del jugador.
+1. Busca el UUID del jugador en el registro del servidor. Usa el UUID que la red asigna al jugador.
+2. Ejecuta `/sr info player <uuid>` en el proxy o en el servidor independiente. Sustituye `<uuid>` por ese UUID. Este comando no acepta el nombre del jugador.
+3. Para comprobar un restablecimiento, pide al jugador que ejecute `/skin clear` una vez. Consulta el mismo registro de inmediato y cuando el jugador vuelva a entrar en el mismo servidor.
+
+Si la selección no desaparece, busca errores de lectura o escritura en el registro del servidor. Si desaparece y vuelve, compara el UUID y la configuración de almacenamiento de los servidores. Comprueba qué plugin gestiona `/skin` y si otro guarda una selección al entrar.
+
+Si sigue sin haber una selección y no hay errores de almacenamiento en el registro del servidor, se ha borrado la selección. Revisa las [skins predeterminadas](/docs/configuration/default-skins) y los [ajustes del launcher](/docs/troubleshooting/launcher-issues) antes de cambiar datos. Un registro sin selección no indica qué skin muestra el cliente.
 
 Si una integración solo llama a `applySkin(player, property)`, cambia el aspecto actual sin guardar la selección. Lee [cambios persistentes y temporales](/docs/development/storage).
 
@@ -24,7 +27,7 @@ Revisa `advanced.disableOnJoinSkins`. Si está activado, impide que la skin se a
 
 Las selecciones guardadas se aplican cada vez que el jugador entra. En un servidor con modo online, un jugador sin selección guardada conserva la skin de su cuenta, salvo que `login.alwaysApplyPremium` sea `true`. Por eso, una [skin predeterminada](/docs/configuration/default-skins) puede desaparecer tras reconectarse si esa opción es `false`.
 
-`/skin clear` quita a propósito la selección guardada.
+Si el servidor usa cuentas de Ely.by, revisa `api.elyByEnabled` en la configuración de SkinsRestorer. Su valor predeterminado es `false`. Al activarlo, SkinsRestorer consulta primero Ely.by y puede recurrir a Mojang. Iniciar sesión en el launcher no cambia esta opción del servidor.
 
 ## Después de cambiar de backend [#after-a-backend-switch]
 

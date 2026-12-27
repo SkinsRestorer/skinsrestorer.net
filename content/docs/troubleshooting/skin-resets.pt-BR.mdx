@@ -3,7 +3,7 @@ title: "A skin é redefinida ao entrar ou trocar de servidor"
 description: "Confira a persistência, o comportamento ao entrar, os pacotes de recursos e o encaminhamento de perfis."
 docType: "how-to"
 appliesTo: "Todas as plataformas"
-reviewed: "2026-11-23"
+reviewed: "2026-12-27"
 icon: "RotateCcw"
 ---
 
@@ -11,10 +11,13 @@ O evento que redefine a skin é uma pista útil. Anote se acontece ao reconectar
 
 ## Confira primeiro a persistência [#check-persistence-first]
 
-1. Escolha uma skin com `/skin set xknat`.
-2. Execute `/sr info player <playerName>` no proxy (ou no servidor, se você não tiver proxy). Confira o resultado.
-3. Reconecte.
-4. Confira o registro do jogador outra vez.
+1. Localize o UUID do jogador no log do servidor. Use o UUID que a rede atribui ao jogador.
+2. Execute `/sr info player <uuid>` no proxy ou no servidor independente. Substitua `<uuid>` por esse UUID. O comando não aceita o nome do jogador.
+3. Para testar uma redefinição, peça ao jogador para executar `/skin clear` uma vez. Consulte o mesmo registro logo depois e quando o jogador entrar novamente no mesmo servidor.
+
+Se a seleção continuar salva, procure erros de leitura ou gravação no log do servidor. Se ela sumir e voltar, compare o UUID e as configurações de armazenamento dos servidores. Confira qual plugin trata `/skin` e se outro salva uma seleção quando o jogador entra.
+
+Se o registro continuar sem seleção e não houver erros de armazenamento no log, a redefinição funcionou. Confira as [skins padrão](/docs/configuration/default-skins) e os [ajustes do launcher](/docs/troubleshooting/launcher-issues) antes de alterar os dados. Um registro sem seleção não indica qual skin o cliente exibe.
 
 Se uma integração só chama `applySkin(player, property)`, ela muda a aparência atual sem salvar a seleção. Leia [mudanças persistentes e temporárias](/docs/development/storage).
 
@@ -24,7 +27,7 @@ Confira `advanced.disableOnJoinSkins`. Quando ativado, ele impede a aplicação 
 
 As seleções salvas são aplicadas sempre que o jogador entra. Em um servidor com modo online, um jogador sem seleção salva mantém a skin da conta, a menos que `login.alwaysApplyPremium` seja `true`. Por isso, uma [skin padrão](/docs/configuration/default-skins) pode sumir depois de reconectar quando essa opção é `false`.
 
-O `/skin clear` remove a seleção salva de propósito.
+Se o servidor usa contas do Ely.by, confira `api.elyByEnabled` na configuração do SkinsRestorer. O valor padrão é `false`. Com a opção ativa, o SkinsRestorer consulta primeiro o Ely.by e pode recorrer à Mojang. Entrar pelo launcher não altera essa opção do servidor.
 
 ## Depois de trocar de backend [#after-a-backend-switch]
 

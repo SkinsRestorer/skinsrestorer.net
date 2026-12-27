@@ -212,10 +212,10 @@ SkinsRestorer's Bukkit applier schedules its own profile refresh. Other Bukkit o
 2. Stop the test server.
 3. Copy `target/example-skin-1.0.0.jar` into `plugins`.
 4. Start the server and read the startup log.
-5. Join as an operator and run `/exampleskin xknat`.
+5. Join as an operator and run `/exampleskin <name>`. Replace `<name>` with the Minecraft account whose skin you want to save on this server.
 6. Ask another player to check the skin.
 7. Reconnect and check that the skin is still visible.
-8. Run `/sr info player <yourName>` from the console. Check that the output shows a selected skin.
+8. In the console, run `sr info player <uuid>` with your player UUID from the server log. Check that the output shows a selected skin.
 
 If startup says the API is unavailable on a backend, inspect [shared storage](/docs/development/proxy-api). If compilation fails, check the repository connection and both dependency versions.
 

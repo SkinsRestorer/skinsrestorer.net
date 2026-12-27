@@ -3,7 +3,7 @@ title: "A skin resets after joining or switching"
 description: "Check persistence, join behavior, resource packs, and profile forwarding."
 docType: "how-to"
 appliesTo: "All platforms"
-reviewed: "2026-11-23"
+reviewed: "2026-12-27"
 icon: "RotateCcw"
 ---
 
@@ -11,10 +11,13 @@ The event that resets the skin is useful evidence. Record whether it happens on 
 
 ## Check persistence first
 
-1. Select a skin with `/skin set xknat`.
-2. Run `/sr info player <playerName>` on the proxy (or on the server, if you have no proxy). Inspect the result.
-3. Reconnect.
-4. Inspect the player record again.
+1. Find the player's UUID in the server log. Use the UUID that the network assigns to the player.
+2. Run `/sr info player <uuid>` on the proxy or standalone server. Replace `<uuid>` with that UUID. A player name does not work here.
+3. To test a reset, ask the player to run `/skin clear` once. Check the same record immediately and after the player reconnects to the same server.
+
+If the saved skin never disappears, check the server log for read or write errors. If it disappears and returns, compare the UUID and storage settings across servers. Check which plugin handles `/skin` and whether another plugin saves a selection on join.
+
+If the record stays empty and the log shows no storage errors, the saved selection is gone. Check [default skins](/docs/configuration/default-skins) and [launcher overrides](/docs/troubleshooting/launcher-issues) before changing any data. An empty record does not show which skin the client displays.
 
 If an integration only calls `applySkin(player, property)`, it changes the current appearance without saving the selection. Read [persistent and temporary changes](/docs/development/storage).
 
@@ -24,7 +27,7 @@ Inspect `advanced.disableOnJoinSkins`. It prevents automatic application on join
 
 Saved selections apply on every join. On an online-mode server, a player without a saved selection keeps the account skin, unless `login.alwaysApplyPremium` is `true`. So a [default skin](/docs/configuration/default-skins) can disappear after a reconnect when that setting is `false`.
 
-`/skin clear` removes the saved selection on purpose.
+If the server uses Ely.by accounts, check `api.elyByEnabled` in the SkinsRestorer configuration. It defaults to `false`. When enabled, SkinsRestorer tries Ely.by first for player lookups and can fall back to Mojang. Signing in through a launcher does not change this server setting.
 
 ## After a backend switch
 

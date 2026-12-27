@@ -3,21 +3,21 @@ title: "Troque ou redefina sua skin"
 description: "Escolha a skin de um jogador, atualize-a ou volte para a skin da sua conta."
 docType: "how-to"
 appliesTo: "Jogadores em um servidor com SkinsRestorer"
-reviewed: "2026-11-23"
+reviewed: "2026-12-27"
 icon: "UserRound"
 ---
 
-Esses comandos são digitados no chat do jogo. Troque `xknat` pelo nome da conta do Minecraft cuja skin você quer.
+Esses comandos são digitados no chat do jogo. Troque `<name>` pelo nome da conta do Minecraft cuja skin você quer.
 
 ## Troque sua skin [#change-your-skin]
 
 ```text
-/skin set xknat
+/skin set <name>
 ```
 
 Aguarde a mensagem de sucesso. Peça a outro jogador para conferir sua aparência. O servidor salva sua seleção para as próximas vezes que você entrar.
 
-`/skin xknat` é um atalho. Para aplicar seu próprio PNG, use [o guia de envio](/docs/features/skin-upload).
+`/skin <name>` é um atalho. Para aplicar seu próprio PNG, use [o guia de envio](/docs/features/skin-upload).
 
 ## Recupere a skin da sua conta [#restore-your-account-skin]
 
@@ -25,7 +25,9 @@ Aguarde a mensagem de sucesso. Peça a outro jogador para conferir sua aparênci
 /skin clear
 ```
 
-Este comando remove sua seleção salva. Depois, você volta a ter a skin da sua conta ou a skin padrão do servidor.
+O comando remove sua seleção neste servidor ou nesta rede. Você pode ver a skin da sua conta, uma skin padrão ou o Steve. O histórico e os favoritos ficam salvos.
+
+Se a skin anterior voltar quando você se reconectar, peça à equipe do servidor para [verificar a seleção salva](/docs/troubleshooting/skin-resets#check-persistence-first). O launcher não pode apagá-la.
 
 ## Escolha uma skin aleatória [#get-a-random-skin]
 
