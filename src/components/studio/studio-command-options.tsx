@@ -347,7 +347,8 @@ export function StudioCommandOptions(props: {
               shown.status === "done" &&
               !shown.withoutCape && <Check data-icon="inline-start" />
             )}
-            {submitLabel()}
+            {/* Keep browser translation of the label separate from the icon. */}
+            <span>{submitLabel()}</span>
           </Button>
           <output
             id={generateHintId}

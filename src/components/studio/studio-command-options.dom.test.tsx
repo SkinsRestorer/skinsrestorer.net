@@ -3,8 +3,8 @@ import { inspect } from "node:util";
 import { RegistryProvider } from "@effect/atom-react";
 import { afterEach, beforeEach, spyOn, mock } from "bun:test";
 import { test } from "node:test";
-import { Effect } from "effect";
-import { effectTest } from "@/tests/effect-test";
+import { Deferred, Effect } from "effect";
+import { effectTest, toPromise } from "@/tests/effect-test";
 import { act } from "react";
 import type { SelectedSkin } from "@/lib/skin-selection";
 import type { StudioPurpose } from "@/lib/studio";
@@ -180,6 +180,48 @@ function serveCape(respond: Parameters<typeof mockFetch>[0], stale = false) {
 function uploadRequests() {
   return fetchMock.calls.filter((call) => call.init?.method === "POST");
 }
+
+effectTest(
+  "translating the pending button keeps the command and its new label visible",
+  () =>
+    Effect.gen(function* () {
+      const response = yield* Deferred.make<Response>();
+      serveCape(() => response.pipe(Deferred.await, toPromise));
+      const view = render(<Harness file={skinFile()} intent="skin-url" />);
+      const generate = button(view.container, "Generate /skin url");
+      click(generate);
+      yield* waitUntil(() => uploadRequests().length === 1);
+      assert.equal(generate.textContent, "Generating…");
+
+      // A translator can wrap an inline icon with the text that follows it.
+      const walker = document.createTreeWalker(generate, NodeFilter.SHOW_TEXT);
+      const label = walker.nextNode();
+      assert.ok(label instanceof Text);
+      const translated = document.createElement("span");
+      translated.textContent = "Generando…";
+      const icon = label.previousSibling;
+      if (icon instanceof SVGElement)
+        translated.insertBefore(icon, translated.firstChild);
+      label.replaceWith(translated);
+
+      yield* Deferred.succeed(
+        response,
+        Response.json({
+          skin: {
+            uuid: "plain",
+            texture: { data: { value: "", signature: "" } },
+          },
+        }),
+      );
+      yield* waitUntil(() =>
+        view.container.textContent.includes("Your command is ready"),
+      );
+      assert.equal(generate.textContent, "Command ready");
+      assert.ok(view.container.textContent.includes("https://minesk.in/plain"));
+      assert.equal(uploadRequests().length, 1);
+      view.unmount();
+    }),
+);
 
 const selectCape = Effect.fn("selectCape")(function* (container: HTMLElement) {
   yield* waitUntil(() => !!container.querySelector('[aria-label="Ranger"]'));
