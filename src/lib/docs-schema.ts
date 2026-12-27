@@ -1,4 +1,5 @@
-import { DateTime, Option, Schema } from "effect";
+import { DateTime, Effect, Option, Schema } from "effect";
+import { version } from "../../documentation/verified-release.json";
 
 const nonEmptyText = Schema.String.check(Schema.isMinLength(1));
 const calendarDate = Schema.String.check(
@@ -21,7 +22,9 @@ export const docsSchema = Schema.Struct({
   docType: Schema.Literals(["tutorial", "how-to", "reference", "explanation"]),
   appliesTo: nonEmptyText,
   reviewed: calendarDate,
-  version: Schema.String.check(Schema.isPattern(/^\d+\.\d+\.\d+$/u)),
+  version: Schema.Literal(version).pipe(
+    Schema.withDecodingDefault(Effect.succeed(version)),
+  ),
 });
 
 export const docsFrontmatterSchema = Schema.toStandardSchemaV1(docsSchema);

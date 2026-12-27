@@ -46,10 +46,6 @@ const parseDocument = Effect.fn("Docs.parseDocument")(function* (
   );
   if (!(metadata.icon in icons))
     return yield* invalidDocument(`Unknown sidebar icon ${metadata.icon}`);
-  if (metadata.version !== release.version)
-    return yield* invalidDocument(
-      `Page version differs from verified release ${release.version}`,
-    );
   if (body.includes("—"))
     return yield* invalidDocument("Replace em dashes with plain punctuation");
   return yield* Effect.try({
@@ -101,6 +97,9 @@ const decodeJson = Schema.decodeUnknownEffect(
 );
 const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 export const checkDocs = Effect.fn("Docs.check")(function* () {
+  if (!/^\d+\.\d+\.\d+$/u.test(release.version)) {
+    return yield* invalidDocument("Use a verified major.minor.patch release");
+  }
   const fs = yield* ToolFiles;
   const path = yield* Path.Path;
   const root = path.resolve("content/docs");

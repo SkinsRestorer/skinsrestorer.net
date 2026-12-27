@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { Effect, Schema } from "effect";
 import { effectTest } from "@/tests/effect-test";
+import { version } from "../../documentation/verified-release.json";
 import { docsSchema, docsFrontmatterSchema } from "./docs-schema";
 
 const metadata = {
@@ -10,7 +11,6 @@ const metadata = {
   docType: "how-to",
   appliesTo: "Servers",
   reviewed: "2026-11-06",
-  version: "15.0.0",
 };
 const decode = Schema.decodeUnknownEffect(docsSchema);
 
@@ -22,7 +22,7 @@ effectTest("preserves page metadata and strips unsupported fields", () =>
       _openapi: { source: "test" },
       extra: true,
     });
-    assert.deepEqual(decoded, { ...metadata, full: true });
+    assert.deepEqual(decoded, { ...metadata, version, full: true });
   }),
 );
 
@@ -33,6 +33,7 @@ effectTest.each([
   { docType: "guide" },
   { reviewed: "2026-02-30" },
   { version: "15" },
+  { version: "0.0.0" },
 ])("rejects invalid editorial metadata %o", (patch) =>
   Effect.gen(function* () {
     const decoded = yield* Effect.exit(decode({ ...metadata, ...patch }));
@@ -47,6 +48,6 @@ effectTest("exposes the same validation contract to Fumadocs", () =>
       Promise.resolve(docsFrontmatterSchema["~standard"].validate(metadata)),
     );
     assert.equal(result.issues, undefined);
-    assert.deepEqual(result.value, metadata);
+    assert.deepEqual(result.value, { ...metadata, version });
   }),
 );

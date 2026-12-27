@@ -3,8 +3,7 @@ title: "Требования и совместимость"
 description: "Подберите сборку SkinsRestorer, версию Minecraft и Java."
 docType: "reference"
 appliesTo: "Все платформы"
-reviewed: "2026-11-23"
-version: "15.12.6"
+reviewed: "2026-12-27"
 icon: "ClipboardCheck"
 ---
 
@@ -16,28 +15,33 @@ icon: "ClipboardCheck"
 
 ## Плагины для серверов и прокси [#server-and-proxy-plugins]
 
-У `SkinsRestorer.jar` версии 15.12.6 такие требования:
+В [описании релиза 15.12.7](https://github.com/SkinsRestorer/SkinsRestorer/releases/tag/15.12.7) указана поддержка Minecraft 26.4 на Paper, Spigot и Bukkit. На странице `SkinsRestorer.jar` пока указаны прежние диапазоны версий.
 
-| Требование | 15.12.6 |
+| Требование | 15.12.7 |
 | --- | --- |
 | Java | 8 или новее |
 | Paper и другие серверы, совместимые с Bukkit | Minecraft от 1.8 до 26.1.1 |
 | Velocity | от 3.0 до 3.4 |
 | BungeeCord и Waterfall | Waterfall от 1.17 до 1.21 |
 
-Эти диапазоны релиз указывает на [Hangar](https://hangar.papermc.io/SRTeam/SkinsRestorer). Они взяты из [конфигурации сборки релиза](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.6/gradle.properties).
+Эти диапазоны релиз указывает на [Hangar](https://hangar.papermc.io/SRTeam/SkinsRestorer). Они взяты из [конфигурации сборки релиза](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.7/gradle.properties).
 
 Платформе может требоваться более новая Java, чем SkinsRestorer. Проверьте [требования Paper](https://docs.papermc.io/paper/getting-started/) или [требования Velocity](https://docs.papermc.io/velocity/getting-started/) для вашей версии.
 
 Форки и гибридные серверы для модов и плагинов могут менять работу с профилями игроков. Успешный запуск ещё не доказывает совместимость. Прежде чем сообщать о [конфликте с платформой](/docs/troubleshooting/incompatibility-list), воспроизведите проблему на оригинальной платформе.
 
-## Fabric и NeoForge 15.12.6 [#fabric-and-neoforge-15126]
+## Fabric и NeoForge [#fabric-and-neoforge-15126]
 
-Исходный код этого релиза рассчитан на **Minecraft 26.3**. Метаданные Fabric требуют Java 25 или новее и Fabric Loader 0.16.0 или новее. Сборка использует Fabric Loader 0.19.5.
+Выберите релиз для вашей версии Minecraft. В каждой строке указаны загрузчики, с которыми собрали моды.
 
-Сборка NeoForge рассчитана на NeoForge 26.3.0.7-beta. Используйте загрузчик и версию Java, которые требует этот релиз Minecraft. Для более старого сервера Minecraft нужна соответствующая старая сборка мода SkinsRestorer.
+| Minecraft | SkinsRestorer |
+| --- | --- |
+| 26.4 | [15.12.7](https://github.com/SkinsRestorer/SkinsRestorer/releases/tag/15.12.7) · Fabric Loader 0.20.1 · NeoForge 26.4.0.0-beta |
+| 26.3 | [15.12.6](https://github.com/SkinsRestorer/SkinsRestorer/releases/tag/15.12.6) · Fabric Loader 0.19.5 · NeoForge 26.3.0.7-beta |
 
-Эти значения взяты из [конфигурации сборки релиза](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.6/gradle.properties) и [метаданных Fabric](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.6/mod/fabric/src/main/resources/fabric.mod.json).
+Для мода Fabric под 26.4 нужны Java 25 или новее и Fabric Loader 0.16.0 или новее. Проверьте также требования сервера и загрузчика к версии Java.
+
+Эти значения взяты из [конфигурации сборки релиза](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.7/gradle.properties) и [метаданных Fabric](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.7/mod/fabric/src/main/resources/fabric.mod.json).
 
 ## Клиенты и сети [#clients-and-networks]
 
@@ -49,6 +53,6 @@ icon: "ClipboardCheck"
 
 ## Загрузка и зависимости [#downloads-and-dependencies]
 
-JAR для Fabric включает Fabric API, Cloud и Fabric permissions API. JAR для NeoForge включает Cloud. Если загрузчик сообщает об отсутствующей зависимости, проверьте, что JAR мода подходит к вашим версиям Minecraft и загрузчика.
+JAR для Fabric включает Fabric API и API разрешений Fabric. Оба мода версии 15.12.7 работают без отдельной установки Cloud. Если загрузчик отклоняет файл, проверьте версию Minecraft и название загрузчика на странице скачивания.
 
 Перейдите к [руководству по установке](/docs/installation).

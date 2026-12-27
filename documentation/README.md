@@ -7,9 +7,10 @@ feature.
 
 ## Page contract
 
-Every page has a title, description, `docType`, `appliesTo`, `reviewed` date, and
-`version`. Give each page a valid Lucide `icon`. `source.config.ts` validates this
-metadata. Use one document type:
+Include a title, description, `docType`, `appliesTo`, `reviewed` date, and a
+valid Lucide `icon` in each page. The shared schema supplies `version` from
+`verified-release.json`. Omit it from the front matter. The schema rejects
+any version that differs from the reviewed release. Use one document type:
 
 - `tutorial`: guide a new user to a working result.
 - `how-to`: solve one task with prerequisites, steps, an expected result, and a
@@ -46,7 +47,7 @@ It uses the pinned inventory and does not require network access.
 
 `docs:java` extracts the complete Maven, Java, and plugin metadata files from
 `development/first-plugin.mdx`. It compiles and packages them against the real
-published APIs. It needs Maven, JDK 21 or newer, and repository access. Do not
+published APIs. It needs Maven, JDK 25 or newer, and repository access. Do not
 replace those dependencies with test stubs to make the example pass.
 
 Inspect the rendered docs home, a standalone install, proxy install, upload,
@@ -60,7 +61,7 @@ The maintainers reviewing a release own its documentation update. Include docs
 in the release review instead of waiting for a separate rewrite.
 
 1. Run `bun run docs:upstream` to verify the pinned release source hashes.
-2. Run `bun run docs:upstream 15.12.7` with the target version to list changed
+2. Run `bun run docs:upstream <version>` with the target version to list changed
    sources. This command is read-only. A changed hash is a review prompt, not
    proof that the public API changed.
 3. Inspect new configuration classes, command declarations, permissions, public
@@ -68,11 +69,13 @@ in the release review instead of waiting for a separate rewrite.
 4. Update `verified-release.json` from those reviewed declarations. Include
    changed keys, Java types, defaults, bounds, command forms, permissions, source
    hashes, version, and review date. Never update only the hashes.
-5. Update affected guides and reference tables. Revise Java dependency versions
-   and compile the tutorial against that release. Change the release tag in the
+5. Update affected guides and reference tables. Check that the Maven API is
+   published before updating the tutorial dependency. If the plugin ships ahead
+   of its API artifact, compare the API signatures and compile the tutorial
+   against the published API. Change the release tag in the
    [Sources and framework](#sources-and-framework) links.
-6. Update page version and review metadata after the review. Do not label an
-   unchanged page reviewed without inspecting its applicable source.
+6. Update the review date on each page you checked. Leave the date unchanged
+   on other pages. All pages inherit the verified version.
 7. Check external forwarding and integration instructions against their current
    primary documentation. Record version-specific limits in the page.
 8. Run the local checks and inspect the representative pages.
@@ -106,11 +109,11 @@ External platform configuration and service limits need their own version check.
 
 | Subject | Primary source |
 | --- | --- |
-| Configuration keys and defaults | [Release configuration classes](https://github.com/SkinsRestorer/SkinsRestorer/tree/15.12.6/shared/src/main/java/net/skinsrestorer/shared/config) |
-| Commands and permissions | [Release command definitions](https://github.com/SkinsRestorer/SkinsRestorer/tree/15.12.6/shared/src/main/java/net/skinsrestorer/shared/commands) |
-| API signatures and exceptions | [Release public API](https://github.com/SkinsRestorer/SkinsRestorer/tree/15.12.6/api/src/main/java/net/skinsrestorer/api) |
-| Server and proxy plugin requirements | [Release build files](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.6/gradle.properties) and [universal JAR build](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.6/universal/build.gradle.kts) |
-| Fabric requirements | [Release metadata](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.6/mod/fabric/src/main/resources/fabric.mod.json) |
+| Configuration keys and defaults | [Release configuration classes](https://github.com/SkinsRestorer/SkinsRestorer/tree/15.12.7/shared/src/main/java/net/skinsrestorer/shared/config) |
+| Commands and permissions | [Release command definitions](https://github.com/SkinsRestorer/SkinsRestorer/tree/15.12.7/shared/src/main/java/net/skinsrestorer/shared/commands) |
+| API signatures and exceptions | [Release public API](https://github.com/SkinsRestorer/SkinsRestorer/tree/15.12.7/api/src/main/java/net/skinsrestorer/api) |
+| Server and proxy plugin requirements | [Release build files](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.7/gradle.properties) and [universal JAR build](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.7/universal/build.gradle.kts) |
+| Fabric requirements | [Release metadata](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.7/mod/fabric/src/main/resources/fabric.mod.json) |
 | Velocity forwarding | [PaperMC instructions](https://docs.papermc.io/velocity/player-information-forwarding/) |
 | DiscordSRV avatar configuration | [DiscordSRV reference](https://docs.discordsrv.com/config/) |
 | MineSkin limits and grants | [MineSkin documentation](https://docs.mineskin.org/) |

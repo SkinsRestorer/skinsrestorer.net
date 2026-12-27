@@ -3,8 +3,7 @@ title: "Requisitos e compatibilidade"
 description: "Escolha o arquivo do SkinsRestorer, a versão do Minecraft e o Java corretos."
 docType: "reference"
 appliesTo: "Todas as plataformas"
-reviewed: "2026-11-23"
-version: "15.12.6"
+reviewed: "2026-12-27"
 icon: "ClipboardCheck"
 ---
 
@@ -16,28 +15,33 @@ Cada versão tem três arquivos:
 
 ## Plugins de servidor e proxy [#server-and-proxy-plugins]
 
-Na versão 15.12.6, o `SkinsRestorer.jar` tem estes requisitos:
+As [notas da versão 15.12.7](https://github.com/SkinsRestorer/SkinsRestorer/releases/tag/15.12.7) confirmam o suporte ao Minecraft 26.4 no Paper, Spigot e Bukkit. A página do `SkinsRestorer.jar` ainda mostra as faixas de versões anteriores.
 
-| Requisito | 15.12.6 |
+| Requisito | 15.12.7 |
 | --- | --- |
 | Java | 8 ou mais recente |
 | Paper e outros servidores compatíveis com Bukkit | Minecraft 1.8 a 26.1.1 |
 | Velocity | 3.0 a 3.4 |
 | BungeeCord e Waterfall | Waterfall 1.17 a 1.21 |
 
-Essas faixas são as que a versão declara no [Hangar](https://hangar.papermc.io/SRTeam/SkinsRestorer). Elas vêm da [configuração de build da versão](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.6/gradle.properties).
+Essas faixas são as que a versão declara no [Hangar](https://hangar.papermc.io/SRTeam/SkinsRestorer). Elas vêm da [configuração de build da versão](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.7/gradle.properties).
 
 A plataforma pode exigir um Java mais novo do que o SkinsRestorer. Leia os [requisitos do Paper](https://docs.papermc.io/paper/getting-started/) ou os [requisitos do Velocity](https://docs.papermc.io/velocity/getting-started/) para a sua versão exata.
 
 Forks e servidores híbridos de mods e plugins podem mudar o comportamento dos perfis. Iniciar sem erros não prova que o servidor é compatível. Reproduza o problema na plataforma original antes de relatar um [conflito de plataforma](/docs/troubleshooting/incompatibility-list).
 
-## Fabric e NeoForge 15.12.6 [#fabric-and-neoforge-15126]
+## Fabric e NeoForge [#fabric-and-neoforge-15126]
 
-O código desta versão é para o **Minecraft 26.3**. Os metadados do Fabric exigem Java 25 ou mais recente e Fabric Loader 0.16.0 ou mais recente. A build usa o Fabric Loader 0.19.5.
+Escolha o mod para a sua versão do Minecraft. Cada linha mostra os carregadores usados na compilação dos mods.
 
-A build do NeoForge é para o NeoForge 26.3.0.7-beta. Use o loader e o Java exigidos por essa versão do Minecraft. Um servidor com uma versão mais antiga do Minecraft precisa de um mod do SkinsRestorer mais antigo e correspondente.
+| Minecraft | SkinsRestorer |
+| --- | --- |
+| 26.4 | [15.12.7](https://github.com/SkinsRestorer/SkinsRestorer/releases/tag/15.12.7) · Fabric Loader 0.20.1 · NeoForge 26.4.0.0-beta |
+| 26.3 | [15.12.6](https://github.com/SkinsRestorer/SkinsRestorer/releases/tag/15.12.6) · Fabric Loader 0.19.5 · NeoForge 26.3.0.7-beta |
 
-Esses valores vêm da [configuração de build da versão](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.6/gradle.properties) e dos [metadados do Fabric](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.6/mod/fabric/src/main/resources/fabric.mod.json).
+O mod do Fabric para a versão 26.4 exige Java 25 ou superior e Fabric Loader 0.16.0 ou superior. Confira também qual versão do Java o servidor e o carregador exigem.
+
+Esses valores vêm da [configuração de build da versão](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.7/gradle.properties) e dos [metadados do Fabric](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.7/mod/fabric/src/main/resources/fabric.mod.json).
 
 ## Clientes e redes [#clients-and-networks]
 
@@ -49,6 +53,6 @@ Clientes Bedrock e renderizadores personalizados podem tratar skins de outra for
 
 ## Downloads e dependências [#downloads-and-dependencies]
 
-O JAR para Fabric inclui a Fabric API, o Cloud e a API de permissões do Fabric. O JAR para NeoForge inclui o Cloud. Se o loader indicar uma dependência ausente, confira se o JAR do mod corresponde às suas versões do Minecraft e do loader.
+O JAR do Fabric inclui a Fabric API e a API de permissões do Fabric. Nenhum dos dois mods da versão 15.12.7 exige a instalação do Cloud em separado. Se o carregador rejeitar o arquivo, confira a versão do Minecraft e o nome do carregador na página de download.
 
 Continue com [o seu guia de instalação](/docs/installation).

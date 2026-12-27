@@ -1,5 +1,6 @@
 import { failedRequest } from "@/test/fakes";
 import assert from "node:assert/strict";
+import { version } from "../documentation/verified-release.json";
 import {
   createDocsSearchClient,
   docsSearchUrl,
@@ -212,6 +213,9 @@ const checkProductionRoutes = Effect.fn("checkProductionRoutes")(function* (
     const markdown = yield* request(`/${locale}/docs/installation.mdx`);
     assert.equal(markdown.status, 200);
     assert.equal(markdown.headers.get("content-language"), locale);
+    assert.ok(
+      (yield* text(markdown)).includes(`\nSkinsRestorer: ${version}\n`),
+    );
     assert.equal(
       markdown.headers.get("link"),
       `<https://skinsrestorer.net/${locale}/docs/installation>; rel="canonical"`,
@@ -246,6 +250,7 @@ const checkProductionRoutes = Effect.fn("checkProductionRoutes")(function* (
     );
     // Copied Markdown links absolutely, so it works outside the site.
     const markdown = yield* text(response);
+    assert.ok(markdown.includes(`\nSkinsRestorer: ${version}\n`), path);
     assert.match(markdown, /^# .+\nURL: https:\/\/skinsrestorer\.net\/docs/u);
     const head = yield* request(path, { method: "HEAD" });
     assert.equal(head.status, 200, `HEAD ${path}`);

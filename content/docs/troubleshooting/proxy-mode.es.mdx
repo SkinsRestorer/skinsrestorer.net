@@ -3,8 +3,7 @@ title: "Modo proxy y API del backend"
 description: "Resuelve los avisos de modo sin añadir una base de datos innecesaria."
 docType: "how-to"
 appliesTo: "Todas las plataformas"
-reviewed: "2026-11-23"
-version: "15.12.6"
+reviewed: "2026-12-27"
 icon: "Network"
 ---
 
@@ -40,6 +39,10 @@ Sigue [la guía de la API en el backend](/docs/development/proxy-api) y después
 Primero corrige la configuración de reenvío de la plataforma. Si la detección sigue fallando en un backend que sabes que está detrás de un proxy, pon allí `server.proxyMode.detection: ENABLED` y reinicia.
 
 Usa `DISABLED` solo en un servidor independiente o en un backend que deba gestionar sus propias skins. Un backend en modo independiente puede competir con el proxy por los cambios de skin.
+
+## ¿Tu proveedor usa un proxy aunque tengas un solo servidor? [#hosted-server]
+
+Comprueba el modo de proxy en `/sr dump` y pregunta al proveedor dónde se ejecuta SkinsRestorer. Si el proxy gestiona las skins, conserva `AUTO` en el backend. Si el proveedor confirma que tu servidor debe gestionar sus propias skins, establece `server.proxyMode.detection: DISABLED` en la configuración de SkinsRestorer, reinicia y vuelve a probar `/skin`. Conserva los ajustes de reenvío del proveedor.
 
 ## Dónde ejecutar los diagnósticos [#where-to-run-diagnostics]
 

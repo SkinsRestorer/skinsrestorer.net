@@ -1,6 +1,6 @@
 {
-  "version": "15.12.6",
-  "reviewed": "2026-10-01",
+  "version": "15.12.7",
+  "reviewed": "2026-12-27",
   "repository": "https://github.com/SkinsRestorer/SkinsRestorer",
   "config": [
     {
@@ -904,10 +904,10 @@
     "shared/src/main/java/net/skinsrestorer/shared/update/UpdateDownloader.java": "13a2d5bf736a34b43c9c9436d63249672dff4105466195fd9552411c164d00f9",
     "bukkit/src/main/java/net/skinsrestorer/bukkit/hooks/SRPlaceholderAPIExpansion.java": "4b89b4f75e3cc7b7f1e8898f9a26b93f9005d8c1ba3a0327ece64cad826ddfe0",
     "bukkit/src/main/java/net/skinsrestorer/bukkit/SkinApplierBukkit.java": "0240c47dbb817c09877a0b51601822ff8d0e7a96f651cd1525a2623cdce2b3e0",
-    "mod/fabric/src/main/resources/fabric.mod.json": "1925a8c3af0693b8e9c1c766ef8c2928f598636171623dfeb1ad81e6185299a4",
-    "mod/fabric/build.gradle.kts": "8e0e6fccf1c70d6821ef3f9374db0d5b2d62e5c88ce54f1c39fc2984f3231f4a",
-    "mod/neoforge/src/main/resources/META-INF/neoforge.mods.toml": "9bb176f5dee82e1bd6f57788004bd132c70c33b027595f61227d99409e6f8aa0",
-    "gradle.properties": "f479cd01944e846b0016c597b65a044c35a4a2d103ea255711d8fb5b2ae4f208",
+    "mod/fabric/src/main/resources/fabric.mod.json": "4c6799bb2ba625217f005bbcb05a6e05d78a7bb3e06a1c9029d6c70f68727dea",
+    "mod/fabric/build.gradle.kts": "52e505b5798efb5cafc90f2b6bc7836c0249125c2c2858bcfc891c6b44159817",
+    "mod/neoforge/src/main/resources/META-INF/neoforge.mods.toml": "f59ab6cf8f500c7cbd7b4778707634a8009b3c5d77d86c426640fd952c65322d",
+    "gradle.properties": "d25a0566021b4dd0495be87e4c25df45f71772a49f607242cc99d29d6a6dc44c",
     "shared/src/main/java/net/skinsrestorer/shared/storage/PlayerStorageImpl.java": "cbb0e815bb9c0967a04a5db631615bee4862718e55bde22c40e5104f53cb112f",
     "shared/src/main/java/net/skinsrestorer/shared/plugin/SRPlugin.java": "634e93990891324b0b0b2ef2ea703c53ac0971a053626e69b5241fd3523478db",
     "shared/src/main/java/net/skinsrestorer/shared/update/UpdateCheckExecutor.java": "4adc4762854cd4c22b530a815f268011d1d8e0fd33ffece700a562d5e81adc88",

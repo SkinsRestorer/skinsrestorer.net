@@ -3,8 +3,7 @@ title: "Requirements and compatibility"
 description: "Match the SkinsRestorer artifact, Minecraft version, and Java runtime."
 docType: "reference"
 appliesTo: "All platforms"
-reviewed: "2026-11-23"
-version: "15.12.6"
+reviewed: "2026-12-27"
 icon: "ClipboardCheck"
 ---
 
@@ -16,28 +15,33 @@ Each release has three files:
 
 ## Server and proxy plugins
 
-For 15.12.6, `SkinsRestorer.jar` has these requirements:
+The [15.12.7 release notes](https://github.com/SkinsRestorer/SkinsRestorer/releases/tag/15.12.7) confirm support for Minecraft 26.4 on Paper, Spigot and Bukkit. The listing still shows the older ranges below for `SkinsRestorer.jar`.
 
-| Requirement | 15.12.6 |
+| Requirement | 15.12.7 |
 | --- | --- |
 | Java | 8 or newer |
 | Paper and other Bukkit-compatible servers | Minecraft 1.8 to 26.1.1 |
 | Velocity | 3.0 to 3.4 |
 | BungeeCord and Waterfall | Waterfall 1.17 to 1.21 |
 
-The version ranges are the ones that the release declares on [Hangar](https://hangar.papermc.io/SRTeam/SkinsRestorer). They come from the [release build configuration](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.6/gradle.properties).
+The version ranges are the ones that the release declares on [Hangar](https://hangar.papermc.io/SRTeam/SkinsRestorer). They come from the [release build configuration](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.7/gradle.properties).
 
 The platform can require a newer Java version than SkinsRestorer. Read [Paper's requirements](https://docs.papermc.io/paper/getting-started/) or [Velocity's requirements](https://docs.papermc.io/velocity/getting-started/) for your exact release.
 
 Forks and hybrid mod/plugin servers can change profile behavior. A successful startup alone does not prove compatibility. Reproduce problems on an upstream platform before you report a [platform conflict](/docs/troubleshooting/incompatibility-list).
 
-## Fabric and NeoForge 15.12.6
+## Fabric and NeoForge [#fabric-and-neoforge-15126]
 
-The source for this release targets **Minecraft 26.3**. The Fabric metadata requires Java 25 or newer and Fabric Loader 0.16.0 or newer. The build uses Fabric Loader 0.19.5.
+Choose the release for your Minecraft version. Each row lists the loaders used to build the mods.
 
-The NeoForge build targets NeoForge 26.3.0.7-beta. Use the loader and Java runtime required by that Minecraft release. An older Minecraft server needs a matching older SkinsRestorer mod artifact.
+| Minecraft | SkinsRestorer |
+| --- | --- |
+| 26.4 | [15.12.7](https://github.com/SkinsRestorer/SkinsRestorer/releases/tag/15.12.7) · Fabric Loader 0.20.1 · NeoForge 26.4.0.0-beta |
+| 26.3 | [15.12.6](https://github.com/SkinsRestorer/SkinsRestorer/releases/tag/15.12.6) · Fabric Loader 0.19.5 · NeoForge 26.3.0.7-beta |
 
-These values come from the [release build configuration](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.6/gradle.properties) and [Fabric metadata](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.6/mod/fabric/src/main/resources/fabric.mod.json).
+The Fabric mod for 26.4 requires Java 25 or newer and Fabric Loader 0.16.0 or newer. Check the Java requirements of your server and loader too.
+
+These values come from the [release build configuration](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.7/gradle.properties) and [Fabric metadata](https://github.com/SkinsRestorer/SkinsRestorer/blob/15.12.7/mod/fabric/src/main/resources/fabric.mod.json).
 
 ## Clients and networks
 
@@ -49,6 +53,6 @@ Bedrock clients and custom client renderers can handle skins differently. Do not
 
 ## Downloads and dependencies
 
-The Fabric JAR includes Fabric API, Cloud, and the Fabric permissions API. The NeoForge JAR includes Cloud. If the loader reports a missing dependency, check that the mod JAR matches your Minecraft and loader versions.
+The Fabric JAR bundles Fabric API and the Fabric permissions API. Neither 15.12.7 mod needs a separate Cloud mod. If the loader rejects the file, check the Minecraft version and loader name on the download.
 
 Continue with [your installation guide](/docs/installation).

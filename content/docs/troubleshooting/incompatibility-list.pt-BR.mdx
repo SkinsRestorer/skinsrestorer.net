@@ -3,8 +3,7 @@ title: "Isole conflitos com plugins e plataformas"
 description: "Descubra qual plugin, mod ou fork de servidor que altera perfis causa um problema."
 docType: "how-to"
 appliesTo: "Todas as plataformas"
-reviewed: "2026-10-01"
-version: "15.12.6"
+reviewed: "2026-12-27"
 icon: "Puzzle"
 ---
 
@@ -30,6 +29,10 @@ Informe as versões testadas no seu relato. Não remova plugins de um servidor e
 - Um mod de skin no cliente só altera a aparência nesse cliente.
 
 Confira a configuração atual da integração concorrente. Por exemplo, uma integração de login que encaminha a própria skin pode entrar em conflito com as skins escolhidas no servidor.
+
+## Qual plugin controla o comando de skin? [#skin-command]
+
+Se o comando `/skin` não aparece ou outro plugin responde, confira qual plugin o registra. Verifique também os filtros de comandos do proxy. Por exemplo, o CMI pode registrar `/skin` e o CommandWhitelist pode limitar os comandos que chegam ao servidor. Se apenas os comandos com URLs falharem, confira os registros do filtro de chat. Compare o resultado em um servidor de teste antes de alterar as regras.
 
 ## Forks e servidores híbridos [#forks-and-hybrid-servers]
 

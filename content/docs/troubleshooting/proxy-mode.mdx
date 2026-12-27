@@ -3,8 +3,7 @@ title: "Proxy mode and the backend API"
 description: "Resolve mode warnings without adding an unnecessary database."
 docType: "how-to"
 appliesTo: "All platforms"
-reviewed: "2026-11-23"
-version: "15.12.6"
+reviewed: "2026-12-27"
 icon: "Network"
 ---
 
@@ -40,6 +39,10 @@ Follow [the backend API guide](/docs/development/proxy-api), then inspect databa
 First correct the platform's forwarding configuration. If detection still fails on a known proxy backend, set `server.proxyMode.detection: ENABLED` there and restart.
 
 Use `DISABLED` only on a standalone server, or on a backend that must manage its own skins. A backend in standalone mode can compete with the proxy for skin changes.
+
+## Does your host provide a proxy even though you run one server? [#hosted-server]
+
+Check proxy mode in `/sr dump` and ask the host where SkinsRestorer runs. If the proxy manages skins, keep `AUTO` on the backend. If the host confirms that your server must manage its own skins, set `server.proxyMode.detection: DISABLED` in the SkinsRestorer configuration, restart and try `/skin` again. Leave the host's forwarding settings in place.
 
 ## Where to run diagnostics
 

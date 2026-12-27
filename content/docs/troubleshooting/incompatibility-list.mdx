@@ -3,8 +3,7 @@ title: "Isolate plugin and platform conflicts"
 description: "Find which profile-changing plugin, mod, or server fork causes a problem."
 docType: "how-to"
 appliesTo: "All platforms"
-reviewed: "2026-10-01"
-version: "15.12.6"
+reviewed: "2026-12-27"
 icon: "Puzzle"
 ---
 
@@ -30,6 +29,10 @@ Keep the tested versions in your report. Do not remove plugins from a live serve
 - A client skin mod can override only that client's appearance.
 
 Inspect the competing integration's current configuration. For example, a login integration that forwards its own skin can conflict with server-selected skins.
+
+## Who handles the skin command? [#skin-command]
+
+If `/skin` is missing or another plugin answers, check which plugin owns the command. Review command filters on the proxy too. For example, CMI can register `/skin` and CommandWhitelist can limit which commands reach a server. If only commands with URLs fail, check the chat filter logs. Compare the same command on a test server before changing any rules.
 
 ## Forks and hybrid servers
 
