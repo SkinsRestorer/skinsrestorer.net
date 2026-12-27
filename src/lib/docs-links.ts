@@ -1,10 +1,7 @@
+import type { DocsMetadata } from "./docs-metadata";
 import { localizeHref, localizePath, type Locale } from "./i18n";
 
-export interface ResolvedLink {
-  url: string;
-  title: string;
-  description?: string;
-}
+export type ResolvedLink = DocsMetadata["links"][string];
 
 interface LinkSource {
   getPageByHref: (

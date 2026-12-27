@@ -120,3 +120,8 @@ export function docFileInfo(file: string) {
   const path = `/docs/${slug}`.replace(/\/$/u, "");
   return { locale, path, slugs: slug.split("/").filter(Boolean) };
 }
+
+/** Each locale has its own files, including pages that use the English text. */
+export function docsMetadataUrl(locale: Locale, slugs: readonly string[]) {
+  return `/api/docs-page/${[locale, ...slugs].map((part) => encodeURIComponent(part)).join("/")}.json`;
+}

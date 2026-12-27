@@ -27,6 +27,7 @@ import { Route as Char123LangChar125GeneratorRouteImport } from './routes/{-$lan
 import { Route as Char123LangChar125PricingRouteImport } from './routes/{-$lang}/pricing'
 import { Route as Char123LangChar125StudioRouteImport } from './routes/{-$lang}/studio'
 import { Route as Char123LangChar125UploadRouteImport } from './routes/{-$lang}/upload'
+import { Route as ApiDocsPageSplatRouteImport } from './routes/api/docs-page.$'
 import { Route as ApiDocsTreeLangRouteImport } from './routes/api/docs-tree.$lang'
 import { Route as ApiSearchLangRouteImport } from './routes/api/search.$lang'
 import { Route as Char123LangChar125DocsSplatRouteImport } from './routes/{-$lang}/docs/$'
@@ -128,6 +129,11 @@ const Char123LangChar125UploadRoute =
     path: '/upload',
     getParentRoute: () => Char123LangChar125RouteRoute,
   } as any)
+const ApiDocsPageSplatRoute = ApiDocsPageSplatRouteImport.update({
+  id: '/api/docs-page/$',
+  path: '/api/docs-page/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiDocsTreeLangRoute = ApiDocsTreeLangRouteImport.update({
   id: '/api/docs-tree/$lang',
   path: '/api/docs-tree/$lang',
@@ -170,6 +176,7 @@ export interface FileRoutesByFullPath {
   '/{-$lang}/studio': typeof Char123LangChar125StudioRoute
   '/{-$lang}/upload': typeof Char123LangChar125UploadRoute
   '/{-$lang}/': typeof Char123LangChar125IndexRoute
+  '/api/docs-page/$': typeof ApiDocsPageSplatRoute
   '/api/docs-tree/$lang': typeof ApiDocsTreeLangRoute
   '/api/search/$lang': typeof ApiSearchLangRoute
   '/{-$lang}/docs/$': typeof Char123LangChar125DocsSplatRoute
@@ -193,6 +200,7 @@ export interface FileRoutesByTo {
   '/{-$lang}/studio': typeof Char123LangChar125StudioRoute
   '/{-$lang}/upload': typeof Char123LangChar125UploadRoute
   '/{-$lang}': typeof Char123LangChar125IndexRoute
+  '/api/docs-page/$': typeof ApiDocsPageSplatRoute
   '/api/docs-tree/$lang': typeof ApiDocsTreeLangRoute
   '/api/search/$lang': typeof ApiSearchLangRoute
   '/{-$lang}/docs/$': typeof Char123LangChar125DocsSplatRoute
@@ -218,6 +226,7 @@ export interface FileRoutesById {
   '/{-$lang}/studio': typeof Char123LangChar125StudioRoute
   '/{-$lang}/upload': typeof Char123LangChar125UploadRoute
   '/{-$lang}/': typeof Char123LangChar125IndexRoute
+  '/api/docs-page/$': typeof ApiDocsPageSplatRoute
   '/api/docs-tree/$lang': typeof ApiDocsTreeLangRoute
   '/api/search/$lang': typeof ApiSearchLangRoute
   '/{-$lang}/docs/$': typeof Char123LangChar125DocsSplatRoute
@@ -244,6 +253,7 @@ export interface FileRouteTypes {
     | '/{-$lang}/studio'
     | '/{-$lang}/upload'
     | '/{-$lang}/'
+    | '/api/docs-page/$'
     | '/api/docs-tree/$lang'
     | '/api/search/$lang'
     | '/{-$lang}/docs/$'
@@ -267,6 +277,7 @@ export interface FileRouteTypes {
     | '/{-$lang}/studio'
     | '/{-$lang}/upload'
     | '/{-$lang}'
+    | '/api/docs-page/$'
     | '/api/docs-tree/$lang'
     | '/api/search/$lang'
     | '/{-$lang}/docs/$'
@@ -291,6 +302,7 @@ export interface FileRouteTypes {
     | '/{-$lang}/studio'
     | '/{-$lang}/upload'
     | '/{-$lang}/'
+    | '/api/docs-page/$'
     | '/api/docs-tree/$lang'
     | '/api/search/$lang'
     | '/{-$lang}/docs/$'
@@ -309,6 +321,7 @@ export interface RootRouteChildren {
   ApiCspReportRoute: typeof ApiCspReportRoute
   DiscordEmbedSplatRoute: typeof DiscordEmbedSplatRoute
   DocsOgSplatRoute: typeof DocsOgSplatRoute
+  ApiDocsPageSplatRoute: typeof ApiDocsPageSplatRoute
   ApiDocsTreeLangRoute: typeof ApiDocsTreeLangRoute
   ApiSearchLangRoute: typeof ApiSearchLangRoute
 }
@@ -441,6 +454,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof Char123LangChar125UploadRouteImport
       parentRoute: typeof Char123LangChar125RouteRoute
     }
+    '/api/docs-page/$': {
+      id: '/api/docs-page/$'
+      path: '/api/docs-page/$'
+      fullPath: '/api/docs-page/$'
+      preLoaderRoute: typeof ApiDocsPageSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/docs-tree/$lang': {
       id: '/api/docs-tree/$lang'
       path: '/api/docs-tree/$lang'
@@ -528,6 +548,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCspReportRoute: ApiCspReportRoute,
   DiscordEmbedSplatRoute: DiscordEmbedSplatRoute,
   DocsOgSplatRoute: DocsOgSplatRoute,
+  ApiDocsPageSplatRoute: ApiDocsPageSplatRoute,
   ApiDocsTreeLangRoute: ApiDocsTreeLangRoute,
   ApiSearchLangRoute: ApiSearchLangRoute,
 }

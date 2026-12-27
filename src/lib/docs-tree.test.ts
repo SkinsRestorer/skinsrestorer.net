@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { afterEach } from "bun:test";
 import { after, before } from "node:test";
 import { readDocsTree } from "./docs-tree";
-import { untilAborted } from "@/test/fakes";
+import { readDocsMetadata } from "./docs-metadata";
+import { runHttpEffect } from "./effect-http";
+import { failedRequest, untilAborted } from "@/test/fakes";
 import { toJson } from "@/test/json";
 import { Effect } from "effect";
 import { effectTest } from "@/tests/effect-test";
@@ -12,7 +14,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-// The browser resolves the relative tree path against the page location.
+// The browser resolves the navigation tree and page URLs against the document.
 before(() => {
   Object.defineProperty(globalThis, "location", {
     value: new URL("https://skinsrestorer.net/docs"),
@@ -82,19 +84,85 @@ effectTest("a response that is not a page tree fails", () =>
   }),
 );
 
-/** Start a read and abort it at once, as the router does on a new navigation. */
-function supersededRead() {
+/** Navigate away while the first request is in flight. */
+function supersededRead(load: (signal: AbortSignal) => Promise<unknown>) {
   const controller = new AbortController();
-  const read = readDocsTree("ru", controller.signal);
-  controller.abort();
-  return read;
+  const requests = serve((_url, init) => {
+    controller.abort();
+    return untilAborted(init?.signal);
+  });
+  return { requests, pending: load(controller.signal) };
 }
 
-effectTest("a superseded navigation cancels the read", () =>
+effectTest("a superseded navigation cancels the tree read", () =>
   Effect.gen(function* () {
-    serve((_url, init) => untilAborted(init?.signal));
-    yield* Effect.promise(() =>
-      assert.rejects(supersededRead(), { name: "AbortError" }),
+    const { pending, requests } = supersededRead((signal) =>
+      readDocsTree("ru", signal),
     );
+    yield* Effect.promise(() =>
+      assert.rejects(pending, { name: "AbortError" }),
+    );
+    assert.equal(requests.length, 1);
+  }),
+);
+
+const readPage = (signal?: AbortSignal) =>
+  runHttpEffect(readDocsMetadata("es", ["installation", "fabric"]), signal);
+
+effectTest("only a missing metadata file means a missing page", () =>
+  Effect.gen(function* () {
+    const missing = serve(() =>
+      Promise.resolve(new Response("<p>Missing</p>", { status: 404 })),
+    );
+    const page = yield* Effect.promise(() => readPage());
+    assert.equal(page, undefined);
+    assert.deepEqual(missing, [
+      "https://skinsrestorer.net/api/docs-page/es/installation/fabric.json",
+    ]);
+
+    for (const response of [
+      new Response("<p>Try later</p>", {
+        status: 503,
+        headers: { "Retry-After": "45" },
+      }),
+      new Response("<p>Bad response</p>"),
+      Response.json({ url: "/es/docs/installation/fabric" }),
+    ]) {
+      const requests = serve(() => Promise.resolve(response));
+      yield* Effect.promise(() =>
+        assert.rejects(readPage(), { status: response.status }),
+      );
+      assert.equal(requests.length, 1);
+    }
+  }),
+);
+
+effectTest(
+  "a dropped metadata read retries once and preserves a later outage",
+  () =>
+    Effect.gen(function* () {
+      let first = true;
+      const requests = serve(() => {
+        if (first) {
+          first = false;
+          return failedRequest(new TypeError("Failed to fetch"));
+        }
+        return Promise.resolve(
+          new Response("<p>Unavailable</p>", { status: 503 }),
+        );
+      });
+      yield* Effect.promise(() => assert.rejects(readPage(), { status: 503 }));
+      assert.equal(requests.length, 2);
+      assert.equal(requests[0], requests[1]);
+    }),
+);
+
+effectTest("a superseded metadata read stops without another request", () =>
+  Effect.gen(function* () {
+    const { requests, pending } = supersededRead(readPage);
+    yield* Effect.promise(() =>
+      assert.rejects(pending, { name: "AbortError" }),
+    );
+    assert.equal(requests.length, 1);
   }),
 );

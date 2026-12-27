@@ -25,15 +25,13 @@
       "allowedVersions": "<0.157"
     },
     {
-      "description": "The static docs build copies the private cache-key format of the static server function middleware. Keep them out of the automerged group, review them, and run the production site tests before merging.",
+      "description": "Review Start and Router together. Verify the prerendered pages and navigation before merging.",
       "matchPackageNames": [
-        "@tanstack/start-static-server-functions",
         "@tanstack/react-start",
         "@tanstack/react-router",
-        "@tanstack/router-generator",
-        "seroval"
+        "@tanstack/router-generator"
       ],
-      "groupName": "TanStack Start static functions",
+      "groupName": "TanStack Start",
       "separateMajorMinor": false,
       "automerge": false
     },

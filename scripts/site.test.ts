@@ -1,4 +1,3 @@
-import { failedRequest } from "@/test/fakes";
 import assert from "node:assert/strict";
 import { version } from "../documentation/verified-release.json";
 import {
@@ -8,11 +7,10 @@ import {
 } from "../src/lib/docs-search-client";
 import { docsTreeUrl } from "../src/lib/docs-tree";
 import { localizedSitePages } from "../src/lib/site-pages";
-import { staticFunctionMiddleware } from "@tanstack/start-static-server-functions";
-import { fromJSON, type SerovalJSON } from "seroval";
+import { docsMetadata } from "../src/lib/docs-metadata";
+import { docsMetadataUrl } from "../src/lib/i18n";
 import { requestSite } from "./lib/site-request";
-import { docsMetadataFunctionId } from "./static-docs";
-import { Cause, Config, Effect, Exit, Option, Schema } from "effect";
+import { Config, Effect, Option, Schema } from "effect";
 import { load, search as queryIndex } from "zbsearch";
 import { toolFilesLayer, walkFiles } from "./lib/runtime";
 import { readTestBody, effectTest, toPromise } from "@/tests/effect-test";
@@ -24,95 +22,6 @@ const baseUrl = await toPromise(
     Effect.map(Option.getOrUndefined),
   ),
 );
-
-function isSerovalJson(value: unknown): value is SerovalJSON {
-  return (
-    typeof value === "object" &&
-    value !== null &&
-    "t" in value &&
-    typeof value.t === "object" &&
-    value.t !== null &&
-    "f" in value &&
-    typeof value.f === "number" &&
-    "m" in value &&
-    Array.isArray(value.m)
-  );
-}
-
-/** Set or, for undefined, remove `NODE_ENV` in the real process environment. */
-function setNodeEnv(value: string | undefined) {
-  if (value === undefined) {
-    // TanStack's static middleware client reads the real NODE_ENV, so the test restores it there.
-    delete process.env.NODE_ENV;
-    return;
-  }
-  // TanStack's static middleware client reads the real NODE_ENV, so the test switches it there.
-  process.env.NODE_ENV = value;
-}
-
-/**
- * Ask TanStack's own static middleware client which cache file a production
- * browser requests, instead of copying its private cache-key formula.
- */
-const staticDocsMetadataPath = Effect.fn("staticDocsMetadataPath")(function* (
-  data: string[],
-) {
-  const client = staticFunctionMiddleware.options.client;
-  assert.ok(client, "Static function middleware has no client handler");
-  const globals = globalThis as { document?: unknown };
-  const environment = yield* Config.String("NODE_ENV").pipe(
-    Config.option,
-    Effect.map(Option.getOrUndefined),
-  );
-  const saved = {
-    fetch: globalThis.fetch,
-    document: globals.document,
-    environment,
-  };
-  // Stop at the request. Decoding the response needs the Start runtime.
-  const stop = new Error("Captured static cache request");
-  let captured: string | undefined;
-  const exit = yield* Effect.acquireUseRelease(
-    Effect.sync(() => {
-      globalThis.fetch = Object.assign(
-        (input: string | URL | Request) => {
-          captured = input instanceof Request ? input.url : String(input);
-          return failedRequest(stop);
-        },
-        { preconnect: saved.fetch.preconnect },
-      );
-      // The client reads the static cache only in a production browser.
-      globals.document = {};
-      setNodeEnv("production");
-    }),
-    () =>
-      // The route validator types this data, but the shared middleware type
-      // does not see it, so call the client handler untyped.
-      Effect.promise(() => {
-        const result: unknown = Reflect.apply(client, undefined, [
-          {
-            data,
-            context: {},
-            serverFnMeta: { id: docsMetadataFunctionId },
-            next: () =>
-              failedRequest(new Error("Static middleware skipped the cache")),
-          },
-        ]);
-        return Promise.resolve(result);
-      }).pipe(Effect.exit),
-    () =>
-      Effect.sync(() => {
-        globalThis.fetch = saved.fetch;
-        globals.document = saved.document;
-        setNodeEnv(saved.environment);
-      }),
-  );
-  if (Exit.isSuccess(exit))
-    assert.fail("Static middleware did not request the cache");
-  const error = Cause.squash(exit.cause);
-  if (error === stop && captured) return captured;
-  return yield* new Cause.UnknownError(error);
-});
 
 const text = (response: Response) => readTestBody(() => response.text());
 const json = (response: Response) =>
@@ -333,23 +242,27 @@ const checkProductionRoutes = Effect.fn("checkProductionRoutes")(function* (
     );
   }
 
-  for (const slugs of [[], ["installation"]]) {
-    const metadataPath = yield* staticDocsMetadataPath(["en", ...slugs]);
-    const response = yield* request(metadataPath);
-    assert.equal(response.status, 200);
-    assert.ok(response.headers.has("etag"));
-    const payload = yield* json(response);
-    assert.ok(isSerovalJson(payload));
-    const metadata = fromJSON<{
-      result: { url: string; title: string; pageTree?: unknown };
-    }>(payload).result;
-    assert.equal(
-      metadata.url,
-      `/docs${slugs.length > 0 ? `/${slugs.join("/")}` : ""}`,
-    );
-    assert.ok(metadata.title);
-    // The navigation tree has its own file per locale.
-    assert.equal(metadata.pageTree, undefined);
+  for (const locale of ["en", "es", "pt-BR", "ru"] as const) {
+    for (const slugs of [[], ["installation"], ["installation", "fabric"]]) {
+      const path = docsMetadataUrl(locale, slugs);
+      const response = yield* request(path);
+      assert.equal(response.status, 200, path);
+      assert.ok(response.headers.has("etag"), path);
+      assert.match(
+        response.headers.get("content-type") ?? "",
+        /application\/json/u,
+        path,
+      );
+      const payload = yield* json(response);
+      const metadata = yield* Schema.decodeUnknownEffect(docsMetadata)(payload);
+      const prefix = locale === "en" ? "" : `/${locale}`;
+      assert.equal(metadata.url, [`${prefix}/docs`, ...slugs].join("/"));
+      assert.equal(metadata.locale, locale);
+      assert.ok(metadata.title);
+      assert.ok(
+        payload && typeof payload === "object" && !("pageTree" in payload),
+      );
+    }
   }
   const tree = yield* request(docsTreeUrl("ru"));
   assert.equal(tree.status, 200);
@@ -392,6 +305,8 @@ const checkProductionRoutes = Effect.fn("checkProductionRoutes")(function* (
     "/ru/docs/not-a-page",
     "/de/docs/installation.mdx",
     "/not-a-page",
+    "/api/docs-page/en/not-a-page.json",
+    "/api/docs-page/de.json",
     "/docs/not-a-page",
     "/docs/not-a-page.mdx",
     "/discord-embed/not-a-page",

@@ -13,34 +13,11 @@ import { EnderDashSponsor } from "@/components/enderdash-sponsor";
 import { Feedback } from "@/components/feedback";
 import { LLMCopyButton, ViewOptions } from "@/components/page-actions";
 import { docsContent } from "@/lib/docs-collection";
-import type { ResolvedLink } from "@/lib/docs-links";
+import type { DocsMetadata } from "@/lib/docs-metadata";
 import type { Locale } from "@/lib/i18n";
 import { useLocale, useT } from "@/lib/i18n-react";
 import { useAtomSuspense } from "@effect/atom-react";
 import { getMDXComponents } from "@/mdx-components";
-
-export interface FooterLink {
-  url: string;
-  name: string;
-  description?: string;
-}
-
-export interface DocsPageData {
-  path: string;
-  url: string;
-  title: string;
-  description: string;
-  full?: boolean;
-  version: string;
-  appliesTo: string;
-  reviewed: string;
-  links: Record<string, ResolvedLink>;
-  contentLocale: Locale;
-  neighbours: {
-    previous?: FooterLink;
-    next?: FooterLink;
-  };
-}
 
 const mdxComponents = getMDXComponents({ a: DocsLink });
 
@@ -81,7 +58,7 @@ function closeTocPopoverOnEscape(event: KeyboardEvent<HTMLDivElement>) {
  * The MDX renderer and its page chrome. Only the docs route imports this
  * module, so other pages do not download it.
  */
-export function DocsPageContent(page: DocsPageData) {
+export function DocsPageContent(page: DocsMetadata) {
   const content = useAtomSuspense(docsContent(page.path)).value;
   const { toc } = use(content.load());
   const MdxContent = content.body;

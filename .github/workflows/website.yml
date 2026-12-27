@@ -139,15 +139,22 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets=v1/workers/default/assets/_build
+          assets=v1/workers/default/assets
           target=".cloudflare/output/$assets"
           carry="$RUNNER_TEMP/chunks"
           previous="$RUNNER_TEMP/previous"
           copy_chunks() {
-            mkdir -p "$2"
-            find "$1" -maxdepth 1 -type f \
+            mkdir -p "$2/_build"
+            find "$1/_build" -maxdepth 1 -type f \
               \( -name '*.js' -o -name '*.css' -o -name '*.woff2' -o -name '*.wasm' \) \
-              -exec cp --update=none -t "$2" -- {} +
+              -exec cp --update=none -t "$2/_build" -- {} +
+            # Tabs on older builds still navigate with TanStack's hashed snapshots.
+            local snapshots=__tsr/staticServerFnCache
+            if [[ -d "$1/$snapshots" ]]; then
+              mkdir -p "$2/$snapshots"
+              find "$1/$snapshots" -maxdepth 1 -type f -name '*.json' \
+                -exec cp --update=none -t "$2/$snapshots" -- {} +
+            fi
           }
 
           copy_chunks "$target" "$carry/$GITHUB_RUN_ID"
@@ -161,7 +168,7 @@ jobs:
           fi
           for run in $runs; do
             source="$previous/$run"
-            if [[ ! -d "$source" ]]; then
+            if [[ ! -d "$source/_build" ]]; then
               # First rollout, missing archive or previously skipped deployment.
               if ! gh run download "$run" --name cloudflare-output --dir "$RUNNER_TEMP/build-$run"; then
                 echo "::warning::Build $run unavailable for open tabs."
