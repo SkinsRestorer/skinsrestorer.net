@@ -22,9 +22,12 @@
       "matchPackageNames": [
         "@tanstack/start-static-server-functions",
         "@tanstack/react-start",
+        "@tanstack/react-router",
+        "@tanstack/router-generator",
         "seroval"
       ],
       "groupName": "TanStack Start static functions",
+      "separateMajorMinor": false,
       "automerge": false
     },
     {
