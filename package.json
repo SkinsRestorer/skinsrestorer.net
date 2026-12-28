@@ -75,7 +75,7 @@
     "@effect/tsgo": "0.79.0",
     "@happy-dom/global-registrator": "^21.0.4",
     "@posthog/rollup-plugin": "^1.6.3",
-    "@secretlint/core": "13.1.0",
+    "@secretlint/core": "15.5.0",
     "@secretlint/secretlint-rule-preset-recommend": "13.1.0",
     "@shadcn/lint": "0.2.5",
     "@tailwindcss/vite": "4.3.5",
