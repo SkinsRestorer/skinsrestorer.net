@@ -68,3 +68,20 @@ test("the guard keeps errors for nodes that a translator did not touch", () => {
     parent.insertBefore(document.createElement("b"), stranger),
   );
 });
+
+test("React can replace an icon nested inside translation wrappers", () => {
+  guardTranslatedDom();
+  const view = render(<GenerateButton pending />);
+  const button = view.container.querySelector("button");
+  const spinner = view.container.querySelector("svg");
+  assert.ok(button && spinner);
+  const wrapper = document.createElementNS(
+    "http://www.w3.org/1999/xhtml",
+    "font",
+  );
+  button.insertBefore(wrapper, spinner);
+  wrapper.insertBefore(spinner, null);
+  view.rerender(<GenerateButton pending={false} />);
+  assert.equal(button.querySelector("svg"), null);
+  view.unmount();
+});

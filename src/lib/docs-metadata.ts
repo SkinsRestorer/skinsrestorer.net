@@ -70,6 +70,7 @@ export function readDocsMetadata(locale: Locale, slugs: readonly string[]) {
       while: (error) =>
         !error.retryAfterSeconds &&
         (error.reason === "transport" ||
+          error.reason === "timeout" ||
           error.status === 502 ||
           error.status === 503 ||
           error.status === 504),

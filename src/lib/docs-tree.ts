@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Option, Schedule, Schema } from "effect";
 import { readHttpJson, runHttpEffect } from "./effect-http";
 import { type Locale, localizePath, splitLocalePath } from "./i18n";
 import type { source } from "./source";
@@ -46,6 +46,13 @@ class DocsTreeLoadError extends Schema.TaggedError<
 export function readDocsTree(locale: Locale, signal?: AbortSignal) {
   return runHttpEffect(
     readHttpJson(docsTreeUrl(locale), serializedDocsTree).pipe(
+      Effect.retry({
+        times: 1,
+        schedule: Schedule.spaced("250 millis"),
+        while: (error) =>
+          !error.retryAfterSeconds &&
+          (error.reason === "transport" || error.reason === "timeout"),
+      }),
       Effect.flatMap((response) =>
         response.ok
           ? Effect.succeed(response.data)

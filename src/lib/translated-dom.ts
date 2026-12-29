@@ -22,6 +22,19 @@ function isDetachedText(node: Node | null, parent: Node): node is Text {
   );
 }
 
+// A translator can wrap an inline icon along with adjacent text. Only
+// follow a chain of translation wrappers back to the expected parent.
+function translationParent(parent: Node, child: Node | null): Node {
+  const direct = child?.parentNode;
+  if (!direct || direct === parent) return parent;
+  let wrapper: Node | null = direct;
+  while (wrapper?.nodeName === "FONT") {
+    wrapper = wrapper.parentNode;
+    if (wrapper === parent) return direct;
+  }
+  return parent;
+}
+
 /** Patch `Node.prototype` once, before React hydrates the page. */
 export function guardTranslatedDom(node: typeof Node = Node) {
   const prototype = node.prototype;
@@ -42,7 +55,7 @@ export function guardTranslatedDom(node: typeof Node = Node) {
     reference: Node | null,
   ): T {
     original.insertBefore.call(
-      this,
+      translationParent(this, reference),
       child,
       isDetachedText(reference, this) ? null : reference,
     );
@@ -52,7 +65,8 @@ export function guardTranslatedDom(node: typeof Node = Node) {
     this: Node,
     child: T,
   ): T {
-    if (!isDetachedText(child, this)) original.removeChild.call(this, child);
+    if (!isDetachedText(child, this))
+      original.removeChild.call(translationParent(this, child), child);
     return child;
   };
 }

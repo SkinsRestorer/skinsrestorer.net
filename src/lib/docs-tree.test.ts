@@ -4,9 +4,16 @@ import { after, before } from "node:test";
 import { readDocsTree } from "./docs-tree";
 import { readDocsMetadata } from "./docs-metadata";
 import { runHttpEffect } from "./effect-http";
-import { failedRequest, untilAborted } from "@/test/fakes";
+import {
+  failedRequest,
+  untilAborted,
+  fakeFetchLayer,
+  never,
+  withFetch,
+} from "@/test/fakes";
 import { toJson } from "@/test/json";
-import { Effect } from "effect";
+import { Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { effectTest } from "@/tests/effect-test";
 
 const originalFetch = globalThis.fetch;
@@ -165,4 +172,42 @@ effectTest("a superseded metadata read stops without another request", () =>
     );
     assert.equal(requests.length, 1);
   }),
+);
+
+effectTest("a dropped sidebar request retries once and restores the tree", () =>
+  Effect.gen(function* () {
+    let first = true;
+    const requests = serve(() => {
+      if (first) {
+        first = false;
+        return failedRequest(new TypeError("Failed to fetch"));
+      }
+      return Promise.resolve(Response.json(tree));
+    });
+    const read = yield* Effect.promise(() => readDocsTree("en"));
+    assert.deepEqual(read, tree);
+    assert.equal(requests.length, 2);
+  }),
+);
+
+effectTest(
+  "metadata retries a timed-out GET once, then respects the response",
+  () =>
+    Effect.gen(function* () {
+      let calls = 0;
+      const pending = yield* readDocsMetadata("es", ["installation"]).pipe(
+        withFetch({
+          fetch: () =>
+            ++calls === 1
+              ? never()
+              : Promise.resolve(new Response(null, { status: 404 })),
+        }),
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust(10_250);
+      const page = yield* Fiber.join(pending);
+      assert.equal(page, undefined);
+      assert.equal(calls, 2);
+    }),
+  { layer: fakeFetchLayer, testServices: true },
 );
