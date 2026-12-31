@@ -1,4 +1,5 @@
 import { Deferred, Effect, Random, Result, Schema } from "effect";
+import { sampleByDistinctId } from "posthog-js/customizations";
 import type { PostHog, PostHogConfig } from "posthog-js";
 import type { AnalyticsEvent, AnalyticsProperties } from "./analytics-events";
 import { redactEditorParams } from "./analytics-redact";
@@ -39,7 +40,9 @@ interface AnalyticsOptions {
   loadPostHog: () => Promise<PostHogClient>;
 }
 
-const diagnosticSampleRate = 0.1;
+const analyticsSampleRate = 0.75;
+const sampleVisitor = sampleByDistinctId(analyticsSampleRate);
+const diagnosticSampleRate = 0.05;
 
 // Draw once when the visitor answers, without setting a cookie or creating an
 // identifier. Keep related measurements on the same page in the same sample.
@@ -71,7 +74,7 @@ export function postHogConfig(draw: number) {
     autocapture: false,
     capture_pageleave: false,
     session_recording: {
-      sampleRate: 0.1,
+      sampleRate: 0.05,
       // Replay snapshots reach before_send uncompressed, so the redaction
       // below also covers texture URLs in recorded pages. The request that
       // carries them is still compressed.
@@ -84,6 +87,10 @@ export function postHogConfig(draw: number) {
     debug: import.meta.env.DEV,
     // Texture links identify a skin; keep them out of events and replays.
     before_send: (event) => {
+      // Replay has its own session sample. Never drop individual snapshots.
+      if (event.event === "$exception" || event.event === "$snapshot")
+        return redactEditorParams(event);
+
       if (
         event.event === "$web_vitals" ||
         (event.event === "skin_library_action_completed" &&
@@ -91,7 +98,18 @@ export function postHogConfig(draw: number) {
       ) {
         if (!sampled) return null;
         event.properties["sample_rate"] = diagnosticSampleRate;
+        return redactEditorParams(event);
       }
+
+      // Keep funnels and return visits together. Cookieless visitors share
+      // one sentinel ID, so use the page draw without storing an identifier.
+      const id: unknown = event.properties["distinct_id"];
+      if (typeof id === "string" && id !== "" && id !== "$posthog_cookieless") {
+        const kept = sampleVisitor(event);
+        return kept ? redactEditorParams(kept) : null;
+      }
+      if (draw >= analyticsSampleRate) return null;
+      event.properties["sample_rate"] = analyticsSampleRate;
       return redactEditorParams(event);
     },
   } satisfies Partial<PostHogConfig>;

@@ -238,15 +238,17 @@ effectTest(
     }),
 );
 
-test("volume controls preserve explicit outcomes and redact texture links in both samples", () => {
-  for (const draw of [0.09, 0.1]) {
+test("cookieless journeys use one page draw without sampling exceptions or replay twice", () => {
+  for (const draw of [0.049, 0.05, 0.749, 0.75]) {
     const config = postHogConfig(draw);
     assert.equal(config.autocapture, false);
     assert.equal(config.capture_pageleave, false);
-    assert.equal(config.capture_performance.web_vitals, draw < 0.1);
+    assert.equal(config.capture_performance.web_vitals, draw < 0.05);
+    assert.equal(config.session_recording.sampleRate, 0.05);
     for (const event of [
       "$pageview",
       "$exception",
+      "$snapshot",
       "skin_command_generated",
       "skin_result_copy_completed",
       "skin_library_action_completed",
@@ -256,30 +258,50 @@ test("volume controls preserve explicit outcomes and redact texture links in bot
         uuid: "test",
         event,
         properties: {
+          distinct_id: "$posthog_cookieless",
           action: "download",
           $current_url: "/upload?texture=private",
         },
       });
-      assert.deepEqual(result?.properties, {
-        action: "download",
-        $current_url: "/upload?texture=redacted",
-      });
+      if (event !== "$exception" && event !== "$snapshot" && draw >= 0.75)
+        assert.equal(result, null);
+      else
+        assert.equal(
+          result?.properties["$current_url"],
+          "/upload?texture=redacted",
+        );
     }
   }
 });
 
-test("only performance events and library selections use the page sample", () => {
+test("returning visitors keep the same funnel sample across page loads", () => {
+  const decisions = new Set<boolean>();
+  for (let i = 0; i < 100; i++) {
+    const properties = { distinct_id: `visitor-${i}` };
+    const capture = (event: string, draw: number) =>
+      postHogConfig(draw).before_send({ uuid: "test", event, properties });
+    const kept = capture("$pageview", 0) !== null;
+    decisions.add(kept);
+    assert.equal(capture("skin_command_generated", 0.99) !== null, kept);
+    assert.equal(capture("skin_result_copy_completed", 0.5) !== null, kept);
+    assert.ok(capture("$exception", 0.99));
+    assert.ok(capture("$snapshot", 0.99));
+  }
+  assert.equal(decisions.size, 2);
+});
+
+test("performance and library selections use a separate five percent sample", () => {
   for (const event of ["$web_vitals", "skin_library_action_completed"]) {
     const input = {
       uuid: "test",
       event,
       properties: { action: "select", $current_url: "/upload?texture=private" },
     };
-    assert.equal(postHogConfig(0.1).before_send(input), null);
-    assert.deepEqual(postHogConfig(0.09).before_send(input)?.properties, {
+    assert.equal(postHogConfig(0.05).before_send(input), null);
+    assert.deepEqual(postHogConfig(0.049).before_send(input)?.properties, {
       action: "select",
       $current_url: "/upload?texture=redacted",
-      sample_rate: 0.1,
+      sample_rate: 0.05,
     });
   }
 });
